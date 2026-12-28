@@ -4,6 +4,7 @@ mod badge;
 mod codes;
 mod commands;
 mod dock;
+mod email_events;
 mod email_menu;
 mod error;
 mod events;
@@ -234,6 +235,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             mcp::mcp_log,
             ai::ai_reply_ideas,
             ai::ai_task_fields,
+            ai::ai_event_fields,
             tasks::todoist_connect,
             tasks::todoist_connect_cancel,
             tasks::todoist_disconnect,
@@ -244,6 +246,14 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             tasks::email_tasks_unsent,
             tasks::email_task_forget,
             tasks::email_task_open,
+            email_events::email_event_start,
+            email_events::email_event_add,
+            email_events::email_event_undo,
+            email_events::email_event_send,
+            email_events::email_events,
+            email_events::email_events_unsent,
+            email_events::email_event_forget,
+            email_events::email_event_open,
             ai::ai_chatgpt_models,
             ai::ai_cancel,
             ai::ai_usage,
@@ -516,6 +526,7 @@ pub fn run() {
                 WorkerTiming::default(),
             );
             mail_core::email_tasks::settle_cut_off(&db.conn())?;
+            mail_core::email_events::settle_cut_off(&db.conn())?;
             let state = AppState::new(
                 db.clone(),
                 http,

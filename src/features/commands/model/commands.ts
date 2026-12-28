@@ -36,6 +36,7 @@ export type ConversationCommandId =
   | "replyAll"
   | "forward"
   | "createTask"
+  | "createEvent"
   | "replyAi"
   | "sendAgain"
   | "summarize"
@@ -129,6 +130,9 @@ export function conversationCommands(
       enabled: one,
       unlisted: !o.tasks,
     },
+    // On the calendar of the account the email is in. No key: a task has
+    // one, and events are rarer (owner, 2026-12-27).
+    { id: "createEvent", title: "Create an event…", enabled: one },
   ];
   const toggle = (t: (typeof TOGGLES)[number], on: Rows = rows): Command => {
     const action = on.length > 0 ? (toggleFor(t.kind, on) ?? undefined) : undefined;
@@ -298,6 +302,7 @@ export const MENU_BAR: MenuSpec[] = [
       "sendAgain",
       "-",
       "createTask",
+      "createEvent",
       "-",
       "archive",
       "trash",

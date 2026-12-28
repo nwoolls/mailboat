@@ -833,9 +833,11 @@ export const commands = {
 	aiReplyIdeas: (threadId: ThreadId, replyingTo: number | null, forward: boolean, requestId: number) => typedError<string[], AppError>(__TAURI_INVOKE("ai_reply_ideas", { threadId, replyingTo, forward, requestId })),
 	/**
 	 *  What an email suggests for a task made from it, for the open form.
-	 *  Empty when that's off (Settings → AI → Tasks).
+	 *  Empty when that's off.
 	 */
 	aiTaskFields: (messageId: MessageId, requestId: number) => typedError<TaskFields, AppError>(__TAURI_INVOKE("ai_task_fields", { messageId, requestId })),
+	/**  The same for an event. */
+	aiEventFields: (messageId: MessageId, requestId: number) => typedError<EventFields, AppError>(__TAURI_INVOKE("ai_event_fields", { messageId, requestId })),
 	/**  Connects Todoist through the browser, and returns the settings with it. */
 	todoistConnect: () => typedError<AppSettings_Serialize, AppError>(__TAURI_INVOKE("todoist_connect")),
 	/**  Stops waiting for the browser. */
@@ -865,6 +867,28 @@ export const commands = {
 	emailTaskForget: (id: EmailTaskId) => typedError<null, AppError>(__TAURI_INVOKE("email_task_forget", { id })),
 	/**  Opens a task in the browser. */
 	emailTaskOpen: (id: EmailTaskId) => typedError<null, AppError>(__TAURI_INVOKE("email_task_open", { id })),
+	/**  What an event's form starts with: the people on the email and its text. */
+	emailEventStart: (messageId: MessageId) => typedError<EventStart, AppError>(__TAURI_INVOKE("email_event_start", { messageId })),
+	/**
+	 *  Saves the form's event. `email_event_send` takes it to the calendar, once
+	 *  it can no longer be undone. `replaces`: the refused event whose form it is.
+	 */
+	emailEventAdd: (event: NewEmailEvent, replaces: number | null) => typedError<EmailEvent, AppError>(__TAURI_INVOKE("email_event_add", { event, replaces })),
+	/**  Undo: false when the event has already gone. */
+	emailEventUndo: (id: EmailEventId) => typedError<boolean, AppError>(__TAURI_INVOKE("email_event_undo", { id })),
+	/**
+	 *  Takes a saved event to its account's calendar. When that fails,
+	 *  `email_events_unsent` has it with the reason.
+	 */
+	emailEventSend: (id: EmailEventId) => typedError<null, AppError>(__TAURI_INVOKE("email_event_send", { id })),
+	/**  The events made from an email, for the line above it. */
+	emailEvents: (messageId: MessageId) => typedError<EmailEvent[], AppError>(__TAURI_INVOKE("email_events", { messageId })),
+	/**  The events still to send, and the ones to ask the person about. */
+	emailEventsUnsent: () => typedError<UnsentEmailEvents, AppError>(__TAURI_INVOKE("email_events_unsent")),
+	/**  Forgets a refused event: its form was closed. */
+	emailEventForget: (id: EmailEventId) => typedError<null, AppError>(__TAURI_INVOKE("email_event_forget", { id })),
+	/**  Opens an event in Google Calendar, in the browser. */
+	emailEventOpen: (id: EmailEventId) => typedError<null, AppError>(__TAURI_INVOKE("email_event_open", { id })),
 	/**  The ChatGPT models Codex offers, for Settings → AI (read afresh). */
 	aiChatgptModels: () => typedError<CodexModel[], AppError>(__TAURI_INVOKE("ai_chatgpt_models")),
 	aiCancel: (requestId: number) => __TAURI_INVOKE<void>("ai_cancel", { requestId }),
@@ -1579,6 +1603,22 @@ export type EditorImageQuery = {
  */
 export type EmailColors = "adapted" | "original";
 
+/**  An event as its email shows it. */
+export type EmailEvent = {
+	id: EmailEventId,
+	title: string,
+	date: string,
+	hours: Hours | null,
+	place: string,
+	/**
+	 *  It is on the calendar, and can be opened there. Until then it waits
+	 *  out its Undo, or is on its way.
+	 */
+	canOpen: boolean,
+};
+
+export type EmailEventId = number;
+
 /**
  *  A right-click on an image or link inside an email, at `x`, `y` in the
  *  window's page coordinates. `image` / `link`: what WebKit found there.
@@ -1611,6 +1651,32 @@ export type EmptiedSpam = {
 	moved: number,
 	/**  Accounts that couldn't be emptied (signed out, offline…). */
 	failed: number,
+};
+
+/**
+ *  What an email suggests for an event's form. `None`: it doesn't say, so
+ *  the form keeps its own default.
+ */
+export type EventFields = {
+	title: string | null,
+	/**  `YYYY-MM-DD`. */
+	date: string | null,
+	/**  `HH:MM`, only with a date. */
+	start: string | null,
+	/**  `HH:MM`, only with a start. */
+	end: string | null,
+	/**  The email names a day and no time at all. */
+	allDay: boolean,
+	place: string | null,
+	notes: string | null,
+};
+
+/**  What the form starts with, besides the subject and the next whole hour. */
+export type EventStart = {
+	/**  Everyone on the email but you. */
+	guests: Address[],
+	/**  The email's text. */
+	notes: string,
 };
 
 /**  What an export holds, before anything is imported. */
@@ -1652,6 +1718,15 @@ export type FillProgress = {
 	 *  unknown, to ask again the next time the view opens.
 	 */
 	failed: boolean,
+};
+
+/**
+ *  When in its day an event is, as `HH:MM` on this computer's clock. One
+ *  that ends before it starts ends the next day.
+ */
+export type Hours = {
+	start: string,
+	end: string,
 };
 
 /**  An account's From addresses (Gmail "Send mail as") changed. */
@@ -2237,6 +2312,26 @@ export type MovedEmail = {
 	removed: string[],
 };
 
+/**  An event as the form has it. */
+export type NewEmailEvent = {
+	messageId: MessageId,
+	title: string,
+	/**  `YYYY-MM-DD`. */
+	date: string,
+	/**  `None`: all day. */
+	hours: Hours | null,
+	place: string,
+	guests: Address[],
+	/**
+	 *  Add the guests to the event, and have Google email them. Without it
+	 *  they stay off it.
+	 */
+	invite: boolean,
+	notes: string,
+	/**  End the notes with a link to the email in Gmail. */
+	link: boolean,
+};
+
 /**  A task as the form has it. */
 export type NewEmailTask = {
 	messageId: MessageId,
@@ -2619,6 +2714,15 @@ export type ReaderSummary = "off" |
 "button" | 
 /**  By itself, for conversations long enough to need one. */
 "auto";
+
+/**  An event that couldn't be added. */
+export type RefusedEmailEvent = {
+	id: EmailEventId,
+	event: NewEmailEvent,
+	threadId: ThreadId,
+	/**  Why, for people. */
+	error: string,
+};
 
 /**  A task that wasn't added, or may not have been. */
 export type RefusedEmailTask = {
@@ -3222,6 +3326,14 @@ export type TranslateAnswer = {
 	source: string | null,
 	/**  Who translated it: "Apple Translation", or the writing provider's name. */
 	by: string,
+};
+
+/**  The events not on a calendar that are still to be dealt with. */
+export type UnsentEmailEvents = {
+	/**  Still to send, oldest first. */
+	waiting: EmailEventId[],
+	/**  To ask the person about, oldest first. */
+	refused: RefusedEmailEvent[],
 };
 
 /**  The tasks not in the task app that are still to be dealt with. */

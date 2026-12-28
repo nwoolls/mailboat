@@ -69,7 +69,7 @@ export function cloudUses(ai: AiSettings): string[] {
     uses.push(`writing and translation (${providerName(ai.writingProvider)})`);
   }
   if (isCloudProvider(ai.fillProvider)) {
-    uses.push(`tasks (${providerName(ai.fillProvider)})`);
+    uses.push(`tasks and events (${providerName(ai.fillProvider)})`);
   }
   return uses;
 }
@@ -114,11 +114,13 @@ export function leavesRows(
   return [
     // Drafts, search words (typed or saved, when a search reaches past the
     // mail stored here), imported mail (`mail_core::import`) and requests for
-    // contacts' photos (`contact_photos`) go to Google too.
+    // contacts' photos (`contact_photos`) go to Google too. Calendar events:
+    // invitations, and the ones you create from an email (`email_events`),
+    // whose guests Google emails if you invite them.
     {
       id: "google",
       where: "Google",
-      gets: "Your mail, contacts, invitations and searches.",
+      gets: "Your mail, contacts, calendar events and searches.",
       now: null,
       change: null,
     },
@@ -220,7 +222,7 @@ export function leavesRows(
       id: "cloudAi",
       where: "Claude or ChatGPT",
       gets: "Mail, drafts and instructions used for AI. The provider may keep or train on this data.",
-      now: uses.length ? `Used for ${uses.join(", ")}.` : "Nothing is set to use a cloud provider.",
+      now: uses.length ? `Used in ${uses.join(", ")}.` : "Nothing is set to use a cloud provider.",
       change: { section: "ai", label: "AI" },
     },
     {
@@ -306,9 +308,10 @@ export function staysOnThisComputer(
     // Templates, per-sender image and color choices and removed suggestions
     // are kept for every account, so removing one keeps them; an account's
     // saved searches, writing style, the lists it left and what its emails
-    // say of tasks made from them (`email_tasks`) go with it.
+    // say of tasks and events made from them (`email_tasks`,
+    // `email_events`) go with it.
     {
-      title: "Templates, searches, tasks and choices",
+      title: "Templates, searches, tasks, events and choices",
       text: "Delete all data removes all of these.",
     },
     { title: "New-mail notifications", text: notificationsLine(settings) },

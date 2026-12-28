@@ -218,13 +218,13 @@ export function AiSection() {
         <WritingStyles />
       </Group>
       <TrainingNote providers={writingTrainingProviders(ai)} />
-      <Group title="Tasks">
+      <Group title="Tasks and events">
         <Row
           label="Fill in from the email"
           description={
             ai.fillProvider && leavesMac(ai.fillProvider)
-              ? `Creating a task from an email sends the conversation to ${PROVIDER_NAMES[ai.fillProvider]}.`
-              : "Suggests the title, date and notes when you create a task."
+              ? `Creating a task or an event sends the conversation to ${PROVIDER_NAMES[ai.fillProvider]}.`
+              : "Suggests the title, date and notes when you create a task or an event."
           }
         >
           <ProviderSelect

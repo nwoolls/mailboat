@@ -128,10 +128,10 @@ describe("what leaves the computer", () => {
       "list summaries (Claude)",
       "conversation summaries (ChatGPT)",
       "writing and translation (Claude)",
-      "tasks (ChatGPT)",
+      "tasks and events (ChatGPT)",
     ]);
     expect(row(settings({ ai }), "cloudAi").now).toBe(
-      "Used for list summaries (Claude), conversation summaries (ChatGPT), writing and translation (Claude), tasks (ChatGPT).",
+      "Used in list summaries (Claude), conversation summaries (ChatGPT), writing and translation (Claude), tasks and events (ChatGPT).",
     );
   });
 
@@ -176,7 +176,9 @@ describe("what leaves the computer", () => {
   });
 
   it("says a search can reach Google, and that updates carry no mail", () => {
-    expect(row(settings(), "google").gets).toBe("Your mail, contacts, invitations and searches.");
+    expect(row(settings(), "google").gets).toBe(
+      "Your mail, contacts, calendar events and searches.",
+    );
     expect(row(settings(), "updates").gets).toBe(
       "Requests for updates and What's new. Nothing from your mail.",
     );
@@ -309,7 +311,7 @@ describe("what stays on the computer", () => {
       "Copied sign-in codes",
       "Apple Intelligence",
       "Saved summaries and translations",
-      "Templates, searches, tasks and choices",
+      "Templates, searches, tasks, events and choices",
       "New-mail notifications",
       "App accounts, analytics and crash reports",
     ]);
@@ -349,7 +351,7 @@ describe("what stays on the computer", () => {
   it("says what removes templates, searches and choices", () => {
     // Not "until you remove the account": templates, removed suggestions and
     // per-sender choices are kept for every account (`sender_image_prefs`).
-    expect(text("Templates, searches, tasks and choices")).toBe(
+    expect(text("Templates, searches, tasks, events and choices")).toBe(
       "Delete all data removes all of these.",
     );
   });

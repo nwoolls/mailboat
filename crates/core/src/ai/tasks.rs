@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 
 use super::context::{self, thread_text, ThreadText};
-use super::prompts::{self, ChatTurn, RewriteStyle, TaskFields, WritingContext};
+use super::prompts::{self, ChatTurn, EventFields, RewriteStyle, TaskFields, WritingContext};
 use super::summaries::{self, Summary, SummaryKind};
 use super::usage::{self, Purpose};
 use super::{ask, AiProvider, Answer, Programs, Prompt, Quality};
@@ -454,14 +454,15 @@ pub async fn reply_ideas(
     Ok((ideas, answer))
 }
 
-/// What the email suggests for a task made from it (Settings → AI → Tasks).
-pub async fn task_fields(
-    db: &Db,
-    gmail: Option<&GmailClient>,
-    programs: &Programs,
-    provider: AiProvider,
-    message: MessageId,
-) -> Result<(TaskFields, Answer)> {
+/// The conversation up to an email that a form is being filled in from.
+struct FormEmail {
+    text: ThreadText,
+    today: jiff::civil::Date,
+    /// The day it was written.
+    written: jiff::civil::Date,
+}
+
+async fn form_email(db: &Db, gmail: Option<&GmailClient>, message: MessageId) -> Result<FormEmail> {
     let today = jiff::ZonedDateTime::now().date();
     let thread: ThreadId = db.conn().query_row(
         "SELECT thread_id FROM messages WHERE id = ?1",
@@ -476,12 +477,42 @@ pub async fn task_fields(
         .map_or(today, |t| {
             t.to_zoned_datetime(jiff::tz::TimeZone::system()).date()
         });
-    let prompt = prompts::task_fields(&text, written, provider);
+    Ok(FormEmail {
+        text,
+        today,
+        written,
+    })
+}
+
+/// What the email suggests for a task made from it (Settings → AI → Tasks
+/// and events).
+pub async fn task_fields(
+    db: &Db,
+    gmail: Option<&GmailClient>,
+    programs: &Programs,
+    provider: AiProvider,
+    message: MessageId,
+) -> Result<(TaskFields, Answer)> {
+    let email = form_email(db, gmail, message).await?;
+    let prompt = prompts::task_fields(&email.text, email.written, provider);
     let answer = ask_recorded(db, programs, provider, Purpose::Task, &prompt, &|_| {}).await?;
-    Ok((
-        prompts::parse_task_fields(&answer.text, &text, today, written),
-        answer,
-    ))
+    let fields = prompts::parse_task_fields(&answer.text, &email.text, email.today, email.written);
+    Ok((fields, answer))
+}
+
+/// The same for an event.
+pub async fn event_fields(
+    db: &Db,
+    gmail: Option<&GmailClient>,
+    programs: &Programs,
+    provider: AiProvider,
+    message: MessageId,
+) -> Result<(EventFields, Answer)> {
+    let email = form_email(db, gmail, message).await?;
+    let prompt = prompts::event_fields(&email.text, email.written, provider);
+    let answer = ask_recorded(db, programs, provider, Purpose::Event, &prompt, &|_| {}).await?;
+    let fields = prompts::parse_event_fields(&answer.text, &email.text, email.today, email.written);
+    Ok((fields, answer))
 }
 
 #[cfg(test)]

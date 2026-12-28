@@ -14432,7 +14432,7 @@ Releasing).*
       too, so a person's own profile photo shows when their contact entry has
       none (owner, 2026-12-21).
 
-- [ ] Create a calendar event from an email. Gmail's "Create event" fills
+- [x] Create a calendar event from an email. Gmail's "Create event" fills
       the title, guests and description from the email. The app already
       reads and answers invitations through Calendar.
       Permission: existing (`events.insert` accepts
@@ -14469,6 +14469,10 @@ Releasing).*
         confident about, are the subject as the title, the next whole hour
         for an hour, no place, and the email's text as notes. The app doesn't
         look for dates itself.
+      Built on 2026-12-27 (`docs/ARCHITECTURE.md` → Events from emails).
+      Settings → AI now has "Tasks and events". The guests can be left out one
+      by one, but the form can't add others. An event that ends before it
+      starts ends on the next day.
 
 - [ ] Waiting on you and waiting on them, like Gmail's nudges *(To Reply
       from the GotEmail and bytemail notes in "Later / unscheduled", and
@@ -14602,6 +14606,14 @@ Releasing).*
         in the README's shortcuts. All of it shows in demo mode: connect Todoist
         in Settings → Integrations, then press `⇧T` on "Can you review the
         onboarding flow?".
+      - Events: the policy's Google Calendar line (`SCOPE_LABELS`) says the app
+        also adds the events you create from an email, and that Google emails
+        the guests if you invite them. The list of what is stored adds each
+        event's title, day, time and place (deleted with the account and by
+        Delete all data). The AI lines name filling in an event. The feature
+        card and the `docs/FEATURES.md` line can cover tasks and events
+        together. All of it shows in demo mode: right-click "Reminder: your
+        cleaning on Thursday" and choose Create an event….
 
 ## 1.0.0
 

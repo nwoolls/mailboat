@@ -36,3 +36,5 @@ export function localStore<T>(key: string, parse: (raw: string | null) => T) {
     },
   };
 }
+
+export type LocalStore<T> = ReturnType<typeof localStore<T>>;

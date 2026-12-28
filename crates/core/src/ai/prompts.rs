@@ -411,14 +411,22 @@ pub struct TaskFields {
 /// out dates itself, which the small ones get wrong.
 const DAYS_NAMED: i64 = 14;
 
+fn day_name(day: Date) -> String {
+    day.strftime("%A %Y-%m-%d").to_string()
+}
+
+/// The days from `written` on, by name.
+fn days_from(written: Date) -> String {
+    let days: Vec<String> = (0..=DAYS_NAMED)
+        .filter_map(|n| written.checked_add(jiff::Span::new().days(n)).ok())
+        .map(day_name)
+        .collect();
+    days.join(", ")
+}
+
 /// A task's title, due date and notes from the conversation's last email.
 /// `written` is the email's date.
 pub fn task_fields(thread: &ThreadText, written: Date, provider: AiProvider) -> Prompt {
-    let name = |d: Date| d.strftime("%A %Y-%m-%d").to_string();
-    let days: Vec<String> = (0..=DAYS_NAMED)
-        .filter_map(|n| written.checked_add(jiff::Span::new().days(n)).ok())
-        .map(name)
-        .collect();
     // The request comes after the email, as in `reply_ideas`.
     let mut input = context::render(thread, context::budget(provider).min(6_000));
     input.push_str(&format!(
@@ -427,8 +435,8 @@ Turn what the latest message above asks of me into one task for my to-do list. A
 Title: what I have to do, as a short command starting with a verb, in at most 10 words; if it asks nothing of me, the word none\n\
 Due: only if the message names a day to do it by: the words it uses for that day, exactly as written there, then an equals sign, then the date as year-month-day; otherwise the word none\n\
 Notes: one or two short sentences with the details I need to do it, such as amounts, places, names or numbers; otherwise the word none",
-        name(written),
-        days.join(", "),
+        day_name(written),
+        days_from(written),
     ));
     Prompt {
         instructions: format!(
@@ -450,45 +458,7 @@ pub fn parse_task_fields(
     today: Date,
     written: Date,
 ) -> TaskFields {
-    let mut found: [String; 3] = Default::default();
-    let mut at: Option<usize> = None;
-    for line in answer.lines() {
-        let line = line.trim().trim_start_matches(['-', '*', '•', ' ']);
-        let label = line.split_once(':').and_then(|(label, rest)| {
-            let label = label.trim_matches(|c: char| c == '*' || c.is_whitespace());
-            let i = ["title", "due", "notes"]
-                .iter()
-                .position(|l| label.eq_ignore_ascii_case(l))?;
-            Some((i, rest.trim_start_matches('*')))
-        });
-        let text = match label {
-            // The first of each counts.
-            Some((i, _)) if !found[i].is_empty() => {
-                at = None;
-                continue;
-            }
-            Some((i, rest)) => {
-                at = Some(i);
-                rest
-            }
-            None => line,
-        };
-        // Notes may go on over lines; the others are one line each.
-        if let Some(i) = at.filter(|i| label.is_some() || *i == 2) {
-            if !found[i].is_empty() && !text.trim().is_empty() {
-                found[i].push('\n');
-            }
-            found[i].push_str(text.trim());
-        }
-    }
-    let [title, due, notes] = found.map(|text| {
-        let text = text.trim_matches(|c: char| c.is_whitespace() || "\"“”".contains(c));
-        let bare = text.trim_end_matches('.');
-        let none = ["", "none", "n/a", "not specified", "not stated"]
-            .iter()
-            .any(|n| bare.eq_ignore_ascii_case(n));
-        (!none).then(|| text.to_string())
-    });
+    let [title, due, notes] = labeled(answer, ["title", "due", "notes"]);
     // Nothing to do, so nothing it says about it counts either.
     let Some(title) = title else {
         return TaskFields::default();
@@ -520,6 +490,307 @@ fn capitalized(text: &str) -> String {
     chars
         .next()
         .map_or_else(String::new, |c| c.to_uppercase().chain(chars).collect())
+}
+
+/// The parts of an answer written as "Label: text" lines, without those that
+/// say there's nothing. The last label's text may go on over lines; the
+/// others are one line each.
+fn labeled<const N: usize>(answer: &str, labels: [&str; N]) -> [Option<String>; N] {
+    let mut found: [String; N] = std::array::from_fn(|_| String::new());
+    let mut at: Option<usize> = None;
+    for line in answer.lines() {
+        let line = line.trim().trim_start_matches(['-', '*', '•', ' ']);
+        let label = line.split_once(':').and_then(|(label, rest)| {
+            let label = label.trim_matches(|c: char| c == '*' || c.is_whitespace());
+            let i = labels.iter().position(|l| label.eq_ignore_ascii_case(l))?;
+            Some((i, rest.trim_start_matches('*')))
+        });
+        let text = match label {
+            // The first of each counts.
+            Some((i, _)) if !found[i].is_empty() => {
+                at = None;
+                continue;
+            }
+            Some((i, rest)) => {
+                at = Some(i);
+                rest
+            }
+            None => line,
+        };
+        if let Some(i) = at.filter(|i| label.is_some() || *i == N - 1) {
+            if !found[i].is_empty() && !text.trim().is_empty() {
+                found[i].push('\n');
+            }
+            found[i].push_str(text.trim());
+        }
+    }
+    found.map(|text| {
+        // One that ends its answer with the word it was told to use for nothing.
+        let text = text.strip_suffix("\nNone").unwrap_or(&text);
+        let text = text.trim_matches(|c: char| c.is_whitespace() || "\"“”".contains(c));
+        let bare = text.trim_end_matches('.');
+        let none = ["", "none", "n/a", "not specified", "not stated"]
+            .iter()
+            .any(|n| bare.eq_ignore_ascii_case(n));
+        (!none).then(|| text.to_string())
+    })
+}
+
+/// What an email suggests for an event's form. `None`: it doesn't say, so
+/// the form keeps its own default.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct EventFields {
+    pub title: Option<String>,
+    /// `YYYY-MM-DD`.
+    pub date: Option<String>,
+    /// `HH:MM`, only with a date.
+    pub start: Option<String>,
+    /// `HH:MM`, only with a start.
+    pub end: Option<String>,
+    /// The email names a day and no time at all.
+    pub all_day: bool,
+    pub place: Option<String>,
+    pub notes: Option<String>,
+}
+
+/// An event's title, time, place and notes from the conversation's last
+/// email. `written` is the email's date.
+pub fn event_fields(thread: &ThreadText, written: Date, provider: AiProvider) -> Prompt {
+    let mut input = context::render(thread, context::budget(provider).min(6_000));
+    input.push_str(&format!(
+        "\n\n---\n\nThe latest message was written on {}. The days from then on: {}.\n\n\
+Turn the plan in the latest message above into one event for my calendar. Answer with six lines:\n\
+Title: what the event is, in at most 8 words, without its day or time\n\
+Day: only if the message names the day it happens: the words it uses for that day, exactly as written there, then an equals sign, then the date as year-month-day; otherwise the word none\n\
+Start: only if the message says what time it starts: that time, as HH:MM on a 24-hour clock; otherwise the word none\n\
+End: only if the message says what time it ends: that time, the same way; otherwise the word none\n\
+Place: where it happens, exactly as the message has it; otherwise the word none\n\
+Notes: one to three short sentences with what is planned and what to bring or prepare; otherwise the word none",
+        day_name(written),
+        days_from(written),
+    ));
+    Prompt {
+        instructions: format!(
+            "You turn an email into a calendar event for the person who received it. \
+Use only facts that appear in the email, and never guess a day, a time or a place. Answer with exactly the six lines asked for, \
+in plain text and in the email's language, with no introduction. {UNTRUSTED}"
+        ),
+        input,
+        quality: Quality::Fast,
+        max_tokens: Some(300),
+    }
+}
+
+/// The fields from the model's answer to `event_fields`. A day, time or
+/// place that the email doesn't name is left out.
+pub fn parse_event_fields(
+    answer: &str,
+    thread: &ThreadText,
+    today: Date,
+    written: Date,
+) -> EventFields {
+    let [title, day, start, end, place, notes] =
+        labeled(answer, ["title", "day", "start", "end", "place", "notes"]);
+    let email = thread
+        .messages
+        .last()
+        .map(|last| format!("{} {}", thread.subject, last.text))
+        .unwrap_or_default();
+    let date = day.and_then(|d| due_date(&d, thread, today, written));
+    // A time says nothing without its day.
+    let named = times_named(&email);
+    let start = match start {
+        _ if date.is_none() => None,
+        Some(time) => clock_time(&time, &named),
+        // Small models can miss it. The email's only time is the event's,
+        // unless it's when to answer by.
+        None => match &named[..] {
+            [t] if !t.either_half && !t.unsettled && !t.deadline => {
+                Some(format!("{:02}:{:02}", t.hour, t.minute))
+            }
+            _ => None,
+        },
+    };
+    let end = end
+        .filter(|_| start.is_some())
+        .and_then(|t| clock_time(&t, &named))
+        .filter(|end| Some(end) != start.as_ref());
+    let email = plain_words(&email);
+    let place = place.filter(|p| {
+        let words = plain_words(p);
+        !words.is_empty() && email.windows(words.len()).any(|w| w == words)
+    });
+    let line = |text: String| context::shorten(&capitalized(text.trim_end_matches('.')), 120);
+    EventFields {
+        title: title.map(line),
+        all_day: date.is_some() && named.is_empty(),
+        date: date.map(|d| d.to_string()),
+        start,
+        end,
+        place: place.map(line),
+        notes: notes.map(|n| context::shorten(&capitalized(&n), 1_000)),
+    }
+}
+
+/// The model's time, as `HH:MM`, when the email names it. "7 pm" is 19:00
+/// whichever half of the day the model gives; for "at 7" the model says which.
+fn clock_time(answer: &str, named: &[NamedTime]) -> Option<String> {
+    let model = times_named(answer).pop()?;
+    // It says "19:00", so what it doesn't say to be in the afternoon isn't.
+    let model = (model.hour, model.minute);
+    let same = |t: &&NamedTime| t.hour % 12 == model.0 % 12 && t.minute == model.1;
+    let settled = || named.iter().filter(|t| !t.unsettled);
+    let time = settled().find(|t| (t.hour, t.minute) == model);
+    let time = match time.or_else(|| settled().find(same))? {
+        t if t.either_half => model,
+        t => (t.hour, t.minute),
+    };
+    Some(format!("{:02}:{:02}", time.0, time.1))
+}
+
+/// A time of day in a text, on a 24-hour clock.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct NamedTime {
+    hour: u8,
+    minute: u8,
+    /// "At 7" or "7:30", which can be in the morning or the evening.
+    either_half: bool,
+    /// One of a choice, as in "at 10 or 11".
+    unsettled: bool,
+    /// "By 5 pm".
+    deadline: bool,
+}
+
+/// The times of day a text names: "7 pm", "7:30 p.m.", "19:30", "at 7",
+/// "7 Uhr", "noon", and both ends of "2 to 4 pm". Other numbers aren't times.
+fn times_named(text: &str) -> Vec<NamedTime> {
+    /// Words a bare hour can follow, in English and the other languages
+    /// `weekday` reads.
+    const AT: [&str; 14] = [
+        "at", "around", "from", "until", "till", "um", "gegen", "ab", "las", "à", "vers", "alle",
+        "às", "om",
+    ];
+    const MONTHS: [&str; 12] = [
+        "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec",
+    ];
+    let tokens = tokens(text);
+    let token = |i: usize| tokens.get(i).map_or("", |t| t.text.as_str());
+    let glued = |i: usize| tokens.get(i).is_some_and(|t| t.glued);
+    let connects = |i: usize| matches!(token(i), "-" | "–" | "—" | "to" | "until" | "or" | "bis");
+    // An hour or minutes: one or two digits.
+    let number = |i: usize| {
+        let digits = token(i);
+        (digits.len() <= 2).then(|| digits.parse::<u8>().ok())?
+    };
+    let mut times: Vec<NamedTime> = Vec::new();
+    // Where the last one ended.
+    let mut ended = 0;
+    let mut i = 0;
+    while i < tokens.len() {
+        let at = i;
+        i += 1;
+        let follows = !times.is_empty() && at == ended + 1 && connects(ended);
+        let word = match token(at) {
+            "noon" | "midday" => Some(12),
+            "midnight" => Some(0),
+            _ => None,
+        };
+        let (hour, minute, either_half) = if let Some(hour) = word {
+            (hour, 0, false)
+        } else {
+            let Some(hour) = number(at) else { continue };
+            // Part of an amount, a date or a name: "$7", "1/7", "B7".
+            let before = at.checked_sub(1).map_or("", token);
+            if glued(at) && !matches!(before, "(" | "-" | "–" | "—" | "~" | "\"") {
+                continue;
+            }
+            let apart = matches!(token(i), ":" | "." | "h") && glued(i) && glued(i + 1);
+            let minute = number(i + 1).filter(|m| apart && token(i + 1).len() == 2 && *m < 60);
+            let dot = minute.is_some() && token(i) == ".";
+            if minute.is_some() {
+                i += 2;
+            }
+            let half = match (token(i), token(i + 1), token(i + 2)) {
+                ("am", ..) => Some((false, 1)),
+                ("pm", ..) => Some((true, 1)),
+                ("a", ".", "m") => Some((false, 3)),
+                ("p", ".", "m") => Some((true, 3)),
+                _ => None,
+            };
+            let clock = matches!(token(i), "uhr" | "h");
+            i += half.map_or(usize::from(clock), |(_, words)| words);
+            let next = token(i);
+            let a_day = matches!(next, "st" | "nd" | "rd" | "th" | "." | "/")
+                && glued(i)
+                && !token(i + 1).is_empty()
+                && glued(i + 1)
+                || matches!(next, "st" | "nd" | "rd" | "th")
+                || MONTHS.iter().any(|m| next.starts_with(m));
+            let bare = AT.contains(&before) || follows || (connects(i) && number(i + 1).is_some());
+            let named = half.is_some()
+                || clock
+                || (minute.is_some() && !dot)
+                || (minute.is_none() && bare && !a_day);
+            match half {
+                _ if !named => continue,
+                Some((pm, _)) if (1..=12).contains(&hour) => (
+                    hour % 12 + if pm { 12 } else { 0 },
+                    minute.unwrap_or(0),
+                    false,
+                ),
+                None if hour < 24 => (hour, minute.unwrap_or(0), (1..=12).contains(&hour)),
+                _ => continue,
+            }
+        };
+        // "At 10 or 11": neither is settled.
+        let choice = follows && token(ended) == "or";
+        if let Some(last) = times.last_mut().filter(|_| choice) {
+            last.unsettled = true;
+        }
+        ended = i;
+        times.push(NamedTime {
+            hour,
+            minute,
+            either_half,
+            unsettled: choice || token(i) == "or",
+            deadline: matches!(at.checked_sub(1).map_or("", token), "by" | "before" | "bis"),
+        });
+    }
+    times
+}
+
+struct Token {
+    text: String,
+    /// Right after the one before, with no space between.
+    glued: bool,
+}
+
+/// A text's words and numbers in lower case, and each other mark by itself.
+fn tokens(text: &str) -> Vec<Token> {
+    let kind = |c: char| match c {
+        c if c.is_ascii_digit() => 1,
+        c if c.is_alphanumeric() => 2,
+        _ => 3,
+    };
+    let mut tokens: Vec<Token> = Vec::new();
+    let mut before = 0;
+    for c in text.chars() {
+        if c.is_whitespace() {
+            before = 0;
+            continue;
+        }
+        let now = kind(c);
+        match tokens.last_mut().filter(|_| now == before && now != 3) {
+            Some(last) => last.text.extend(c.to_lowercase()),
+            None => tokens.push(Token {
+                text: c.to_lowercase().collect(),
+                glued: before != 0,
+            }),
+        }
+        before = now;
+    }
+    tokens
 }
 
 /// The date of a "words = date" answer. The words must be the email's own:
@@ -559,9 +830,12 @@ fn due_date(answer: &str, thread: &ThreadText, today: Date, written: Date) -> Op
     match named.next() {
         // Used twice, it must mean the same day each time.
         Some(Named::Day(day)) if named.all(|n| n == Named::Day(day)) => {
-            // A month the model reads otherwise ("mar" in Spanish) isn't sure.
+            // A short month the model reads otherwise ("mar" in Spanish) isn't
+            // sure. A full name is, whatever date the model works out.
             let agreed = start.iter().all(|at| {
-                !email[at.clone()].iter().any(|w| month(w).is_some())
+                !email[at.clone()]
+                    .iter()
+                    .any(|w| w.len() <= 4 && month(w).is_some())
                     || dated.is_none_or(|(_, d)| d.month() == day.month())
             });
             return (agreed && day >= today).then_some(day);
@@ -1409,9 +1683,9 @@ fn only_what_was_read(line: &str, known: &Known) -> String {
 
 #[cfg(test)]
 mod tests {
-    /// Maya's email of Saturday, December 26, 2026, read the day after.
-    fn task_from(email: &str, answer: &str) -> TaskFields {
-        let thread = ThreadText {
+    /// The conversation of one email from Maya.
+    fn thread_of(email: &str) -> ThreadText {
+        ThreadText {
             subject: "The plan".into(),
             messages: vec![super::super::context::ContextMessage {
                 id: crate::model::MessageId(1),
@@ -1425,10 +1699,14 @@ mod tests {
                 text: email.into(),
             }],
             missing_bodies: vec![],
-        };
+        }
+    }
+
+    /// Written on Saturday, December 26, 2026, and read the day after.
+    fn task_from(email: &str, answer: &str) -> TaskFields {
         parse_task_fields(
             answer,
-            &thread,
+            &thread_of(email),
             "2026-12-27".parse().unwrap(),
             "2026-12-26".parse().unwrap(),
         )
@@ -1495,6 +1773,127 @@ mod tests {
         );
     }
 
+    fn event_from(email: &str, answer: &str) -> EventFields {
+        parse_event_fields(
+            answer,
+            &thread_of(email),
+            "2026-12-27".parse().unwrap(),
+            "2026-12-26".parse().unwrap(),
+        )
+    }
+
+    #[test]
+    fn an_events_fields_are_read_from_the_six_lines() {
+        let email = "Let's meet at the trailhead on Tuesday at 10 and drive up together.";
+        assert_eq!(
+            event_from(
+                email,
+                "Title: cabin trip.\nDay: on Tuesday = 2026-12-29\nStart: 10:00\nEnd: none\n\
+                 Place: the trailhead\nNotes: Meet there.\nDrive up together.\nNone"
+            ),
+            EventFields {
+                title: Some("Cabin trip".into()),
+                date: Some("2026-12-29".into()),
+                start: Some("10:00".into()),
+                end: None,
+                all_day: false,
+                place: Some("The trailhead".into()),
+                notes: Some("Meet there.\nDrive up together.".into()),
+            }
+        );
+        // A place the email doesn't have, and a time without its day.
+        let made_up = event_from(
+            email,
+            "Title: Cabin\nDay: none\nStart: at 10 = 10:00\nEnd: none\nPlace: Room 4B\nNotes: none",
+        );
+        assert_eq!(
+            made_up,
+            EventFields {
+                title: Some("Cabin".into()),
+                ..Default::default()
+            }
+        );
+        assert_eq!(event_from(email, "I can't help."), EventFields::default());
+    }
+
+    #[test]
+    fn an_events_time_is_one_the_email_names() {
+        let start = |email: &str, answer: &str| {
+            event_from(
+                &format!("Tuesday {email}"),
+                &format!("Day: Tuesday = 2026-12-29\nStart: {answer}"),
+            )
+            .start
+        };
+        for (email, answer, time) in [
+            ("at 10", "10:00", "10:00"),
+            ("at 7", "19:00", "19:00"),
+            ("at 7:30.", "19:30", "19:30"),
+            // Which half of the day is the email's to say.
+            ("at 7pm", "07:00", "19:00"),
+            ("at 7:30 p.m.", "7:30 p.m. = 07:30", "19:30"),
+            ("at 7.30pm", "19:30", "19:30"),
+            ("at 12:15 am", "12:15", "00:15"),
+            ("at noon", "00:00", "12:00"),
+            ("um 14:30 Uhr", "14:30", "14:30"),
+            ("um 9 Uhr", "09:00", "09:00"),
+            ("às 14h30", "14:30", "14:30"),
+            ("from 2 to 4 pm", "14:00", "14:00"),
+            ("2–4 pm", "14:00", "14:00"),
+            ("(10 am)", "10 am", "10:00"),
+        ] {
+            assert_eq!(start(email, answer).as_deref(), Some(time), "{email}");
+        }
+        for (email, answer) in [
+            ("after lunch", "13:00"),
+            ("at 10", "11:00"),
+            ("at 10", "at 10 = 09:00"),
+            ("at 10:30", "10:00"),
+            ("at 10 or 11", "10:00"),
+            ("at 10 or 11", "11:00"),
+            ("10 am or 2 pm", "14:00"),
+            ("with 7 people", "07:00"),
+            ("bring $7", "07:00"),
+            ("on slide B7", "07:00"),
+            ("from 5 January", "05:00"),
+            ("at 10", "none"),
+        ] {
+            assert_eq!(start(email, answer), None, "{email}: {answer}");
+        }
+    }
+
+    #[test]
+    fn an_event_is_all_day_only_when_the_email_names_no_time() {
+        let fields = |email: &str, times: &str| {
+            event_from(email, &format!("Day: Tuesday = 2026-12-29\n{times}"))
+        };
+        assert!(fields("The office is closed on Tuesday.", "Start: none").all_day);
+        assert!(!fields("See you Tuesday at 10 or 11.", "Start: none").all_day);
+        assert!(!fields("See you Tuesday at 10.", "Start: 10:00").all_day);
+        // The model missed the only time there is.
+        let missed = |email: &str| fields(email, "Start: none").start;
+        assert_eq!(
+            missed("Tuesday at 9:30 am. Reply C.").as_deref(),
+            Some("09:30")
+        );
+        assert_eq!(missed("Tuesday. Tell me by 5 pm."), None);
+        assert_eq!(missed("Tuesday at 9:30 am or 2 pm."), None);
+        assert_eq!(missed("Tuesday at 9."), None);
+        // Without a day it says nothing.
+        assert!(!event_from("Come by any time.", "Day: none\nStart: none").all_day);
+        // Its end is one the email names, too, and not the start again.
+        let ends = |end: &str| {
+            fields(
+                "Tuesday from 9:30 to 11 pm.",
+                &format!("Start: 21:30\nEnd: {end}"),
+            )
+            .end
+        };
+        assert_eq!(ends("23:00").as_deref(), Some("23:00"));
+        assert_eq!(ends("21:30"), None);
+        assert_eq!(ends("22:00"), None);
+    }
+
     #[test]
     fn a_tasks_day_is_one_the_email_names() {
         let due =
@@ -1507,6 +1906,7 @@ mod tests {
             ("Before January 8.", "January 8 = 2026-01-08", "2027-01-08"),
             ("Before January 8.", "before January-8-2027", "2027-01-08"),
             ("Before January 8.", "January 8 = 2027-01-09", "2027-01-08"),
+            ("Before January 8.", "January 8 = 2026-12-26", "2027-01-08"),
             ("by 14 Jan, please", "14 Jan", "2027-01-14"),
             ("by Thu, Jan 14th at 5", "Jan 14th at 5", "2027-01-14"),
             // Run together, as Apple's model sometimes answers.

@@ -801,6 +801,20 @@ impl FakeGoogle {
                 mb.events.push(body.clone());
                 Ok(body)
             }
+            ("POST", ["events"]) => {
+                if mb.events.iter().any(|e| e["id"] == body["id"]) {
+                    return Err(error(409, "The requested identifier already exists."));
+                }
+                body["htmlLink"] = json!("https://calendar.google.com/calendar/event?eid=demo");
+                mb.events.push(body.clone());
+                Ok(body)
+            }
+            ("GET", ["events", id]) => mb
+                .events
+                .iter()
+                .find(|e| e["id"] == *id)
+                .cloned()
+                .ok_or_else(not_found),
             ("PATCH", ["events", id]) => {
                 let event = mb.events.iter_mut().find(|e| e["id"] == *id);
                 let event = event.ok_or_else(not_found)?;

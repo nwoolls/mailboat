@@ -1,5 +1,6 @@
 import { localStore } from "../../../shared/lib/localStore";
-import { parseTaskPrefs, TASK_PREFS_KEY } from "../model/taskPrefs";
+import { parseFormPrefs } from "../../emailForms/model/emailForm";
 
-/** The task form's Archive checkbox, as last left. */
-export const taskPrefs = localStore(TASK_PREFS_KEY, parseTaskPrefs);
+/** The task form's Archive checkbox, as last left; on at first (owner,
+ *  2026-12-27). */
+export const taskPrefs = localStore("prefs.tasks", parseFormPrefs(true));

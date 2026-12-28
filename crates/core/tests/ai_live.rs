@@ -940,3 +940,109 @@ async fn apple_fills_in_a_task() {
     // The model can miss one now and then, and the form keeps its default.
     assert!(missing.len() <= 1, "missed days: {missing:?}");
 }
+
+/// The same for an event's fields: no wrong day, time or place, and at most
+/// three missed of all that the emails name.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore]
+async fn apple_fills_in_an_event() {
+    use mail_core::ai::context::{ContextMessage, ThreadText};
+    use mail_core::ai::prompts;
+    use mail_core::model::{Address, MessageId};
+    // A Sunday, for emails written the day before.
+    let today: jiff::civil::Date = "2026-12-27".parse().unwrap();
+    let written: jiff::civil::Date = "2026-12-26".parse().unwrap();
+    // Subject, text, and the day, start, end and place they name.
+    type Named = [Option<&'static str>; 4];
+    let emails: [(&str, &str, Named); 9] = [
+        (
+            "Cabin weekend",
+            "Booked it. Let's meet at the trailhead on Friday at 10 am and drive up together. Bring the board games and maybe the good kettle.\n\nJordan",
+            [Some("2027-01-01"), Some("10:00"), None, Some("trailhead")],
+        ),
+        (
+            "Reminder: your cleaning on Thursday",
+            "Hi Maya, this is a reminder of your appointment with Dr. Novak on Thursday at 9:30 am. Please arrive ten minutes early. Reply C to confirm.\n\nBrightside Dental",
+            [Some("2026-12-31"), Some("09:30"), None, Some("Brightside Dental")],
+        ),
+        (
+            "Kiln workshop",
+            "Hello,\n\nYou're signed up for the kiln workshop on January 9 from 2 pm to 4:30 pm at the Fernhill Studio. Wear old clothes.\n\nMs. Alvarez",
+            [Some("2027-01-09"), Some("14:00"), Some("16:30"), Some("Fernhill Studio")],
+        ),
+        (
+            "Quick question about the deck",
+            "Hey, can you look over the slides when you get a chance? Slide 7 has the numbers I'm not sure about.\n\nJordan",
+            [None; 4],
+        ),
+        (
+            "Dinner tomorrow",
+            "Dinner tomorrow at 7 pm at Casa Azul? Priya is coming too.\n\nSam",
+            [Some("2026-12-27"), Some("19:00"), None, Some("Casa Azul")],
+        ),
+        (
+            "Office closed",
+            "The office is closed on January 4 for the move. Please take your plants home before then.",
+            [Some("2027-01-04"), None, None, Some("ffice")],
+        ),
+        (
+            "The Slow Web, issue 41",
+            "This week: why small sites last, a love letter to RSS, and three reader projects. Thanks for reading.",
+            [None; 4],
+        ),
+        (
+            "Catch up?",
+            "It was great to see everyone. We should get coffee some time in the new year, whenever suits you.\n\nPriya",
+            [None; 4],
+        ),
+        (
+            "Elternabend",
+            "Hallo Maya,\n\nder Elternabend ist am Mittwoch um 19:30 in der Aula. Bitte bring den Anmeldebogen mit.\n\nLena",
+            [Some("2026-12-30"), Some("19:30"), None, Some("Aula")],
+        ),
+    ];
+    let programs = programs();
+    let mut wrong = Vec::new();
+    let mut missing = Vec::new();
+    for (subject, text, named) in emails {
+        let person = |name: &str, email: &str| Address {
+            name: Some(name.into()),
+            email: email.into(),
+        };
+        let thread = ThreadText {
+            subject: subject.into(),
+            messages: vec![ContextMessage {
+                id: MessageId(1),
+                from: person("Someone", "someone@x.example"),
+                to: vec![person("Maya Chen", "maya@chen.example")],
+                date: 1_798_300_800_000,
+                mine: false,
+                text: text.into(),
+            }],
+            missing_bodies: vec![],
+        };
+        let prompt = prompts::event_fields(&thread, written, AiProvider::Apple);
+        let started = std::time::Instant::now();
+        let answer = ai::ask(&programs, AiProvider::Apple, &prompt, &|_| {})
+            .await
+            .unwrap();
+        let fields = prompts::parse_event_fields(&answer.text, &thread, today, written);
+        println!(
+            "\n{subject} ({:.1}s)\n{}\n=> {fields:?}",
+            started.elapsed().as_secs_f64(),
+            answer.text
+        );
+        let found = [&fields.date, &fields.start, &fields.end, &fields.place];
+        for (found, named) in found.into_iter().zip(named) {
+            match (found, named) {
+                (None, Some(named)) => missing.push((subject, named)),
+                (Some(found), Some(named)) if found.contains(named) => {}
+                (Some(found), _) => wrong.push((subject, found.clone(), named)),
+                (None, None) => {}
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "wrong: {wrong:?}");
+    // The model can miss one now and then, and the form keeps its default.
+    assert!(missing.len() <= 3, "missed: {missing:?}");
+}

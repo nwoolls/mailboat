@@ -144,7 +144,7 @@ pub fn add(
 }
 
 /// The notes as they're sent, ending with the link.
-fn with_link(notes: &str, link: Option<String>) -> String {
+pub(crate) fn with_link(notes: &str, link: Option<String>) -> String {
     match link {
         Some(link) if notes.is_empty() => link,
         Some(link) => format!("{notes}\n\n{link}"),

@@ -9,6 +9,7 @@ import { imageNotice } from "../model/imageNotice";
 import { ImageNoticeBar, useSenderImages } from "./ImageNoticeBar";
 import { InviteCard } from "./InviteCard";
 import { ShipmentCard } from "./ShipmentCard";
+import { EventCards } from "../../events/ui/EventCards";
 import { TaskCards } from "../../tasks/ui/TaskCards";
 import { AttachmentList } from "./AttachmentList";
 import { useTextZoom } from "../../settings/ui/textSize";
@@ -220,6 +221,7 @@ export function MessageFrame({ messageId }: { messageId: MessageId }) {
       <InviteCard messageId={m.messageId} accountId={m.accountId} />
       {m.shipment && <ShipmentCard shipment={m.shipment} />}
       <TaskCards messageId={m.messageId} />
+      <EventCards messageId={m.messageId} />
       {notice ? (
         <ImageNoticeBar
           className="mb-3"

@@ -23,6 +23,8 @@ pub enum Purpose {
     Translate,
     /// Filling in a task's form from the email.
     Task,
+    /// Filling in an event's form from the email.
+    Event,
 }
 
 impl Purpose {
@@ -35,6 +37,7 @@ impl Purpose {
             Purpose::Rewrite => "rewrite",
             Purpose::Translate => "translate",
             Purpose::Task => "task",
+            Purpose::Event => "event",
         }
     }
 }

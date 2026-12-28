@@ -10,7 +10,7 @@ import { APP_NAME } from "../../../shared/lib/brand";
 
 /**
  * The AI settings with Rust's defaults filled in (Apple for everything;
- * without it, list summaries and filling in tasks off).
+ * without it, list summaries and filling in tasks and events off).
  */
 export type AiChoices = Required<AiSettings>;
 
@@ -88,7 +88,7 @@ export function canWrite(ai: AiChoices, statuses: ProviderStatus[] | undefined):
   return usable(ai, statuses, ai.writingProvider);
 }
 
-/** Who fills in a task's form from its email; null when it's off or not ready. */
+/** Who fills in a task's or an event's form from its email; null when it's off or not ready. */
 export function fillsIn(ai: AiChoices, statuses: ProviderStatus[] | undefined): AiProvider | null {
   return ai.fillProvider && usable(ai, statuses, ai.fillProvider) ? ai.fillProvider : null;
 }
@@ -179,7 +179,7 @@ export function writingTrainingProviders(ai: AiChoices): AiProvider[] {
   return mayTrain(ai, [ai.writingProvider]);
 }
 
-/** Who the Tasks group sends mail to. */
+/** Who the Tasks and events group sends mail to. */
 export function fillTrainingProviders(ai: AiChoices): AiProvider[] {
   return mayTrain(ai, [ai.fillProvider]);
 }

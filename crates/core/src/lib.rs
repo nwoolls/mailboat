@@ -14,6 +14,7 @@ pub mod contact_photos;
 pub mod dates;
 pub mod db;
 pub mod demo;
+pub mod email_events;
 pub mod email_tasks;
 pub mod error;
 pub mod gmail;

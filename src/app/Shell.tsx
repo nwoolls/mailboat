@@ -254,10 +254,19 @@ import {
   useThreads,
   useLicense,
 } from "../shared/lib/queries";
-import type { NewEmailTask, RefusedEmailTask, SavedSearch } from "../platform/tauri/bindings";
-import { taskEmail, type TaskForm } from "../features/tasks/model/task";
+import type {
+  NewEmailEvent,
+  NewEmailTask,
+  RefusedEmailEvent,
+  RefusedEmailTask,
+  SavedSearch,
+} from "../platform/tauri/bindings";
+import { type EmailForm, newestEmail } from "../features/emailForms/model/emailForm";
+import { useSendLater, type Waiting } from "../features/emailForms/ui/useSendLater";
+import { EventDialog } from "../features/events/ui/EventDialog";
+import { EVENTS } from "../features/events/ui/sending";
+import { TASKS } from "../features/tasks/ui/sending";
 import { TaskDialog } from "../features/tasks/ui/TaskDialog";
-import { useSendTasks, type WaitingTask } from "../features/tasks/ui/useSendTasks";
 import {
   draftSelection,
   keepsRead,
@@ -771,9 +780,9 @@ export function Shell() {
   } | null>(null);
   // The email whose mailing list is being left, while its dialog asks.
   const [unsubscribeFor, setUnsubscribeFor] = useState<EmailRef | null>(null);
-  // The task forms to show, one at a time: one the person opened, then any
-  // whose task couldn't be added. `run` tells two for one email apart.
-  const [taskForms, setTaskForms] = useState<(TaskForm & { run: number })[]>([]);
+  // The task and event forms to show, one at a time: one the person opened,
+  // then any whose task or event couldn't be added.
+  const [emailForms, setEmailForms] = useState<OpenForm[]>([]);
   // The conversation being printed (`run` tells two prints of it apart).
   const [printFor, setPrintFor] = useState<{
     threadId: ThreadId;
@@ -1253,7 +1262,7 @@ export function Shell() {
       said = false,
       // Something else done with it, said in the same toast: what the toast
       // says instead, and what its Undo also takes back.
-      also?: { message: string; refused: string } & WaitingTask,
+      also?: { message: string; refused: string } & Waiting,
     ) {
       if (ids.length === 0) return;
       // Marked read or unread by hand: the button follows that from now on,
@@ -1405,12 +1414,12 @@ export function Shell() {
           return result;
         },
         (error: Error) => {
-          // The task waits for this toast's Undo, unless it has gone by now.
-          const task = !undoPressed && also?.hold() ? also : null;
+          // It waits for this toast's Undo, unless it has gone by now.
+          const made = !undoPressed && also?.hold() ? also : null;
           showToast({
             tone: "error",
             message: `${also?.refused ?? `Couldn’t ${actionVerb(action)}`}: ${error.message}`,
-            action: task ? { label: "Undo", undo: true, run: task.undo } : undefined,
+            action: made ? { label: "Undo", undo: true, run: made.undo } : undefined,
           });
           return null;
         },
@@ -1518,62 +1527,84 @@ export function Shell() {
           : undefined,
       });
   };
-  // "Create a task…": the form for one email, or for a conversation's
-  // newest (`taskEmail`). Without a task app yet, where to connect one.
+  // "Create a task…" and "Create an event…": the form for one email, or for
+  // a conversation's newest (`newestEmail`).
   const taskApp = useAppSettings().data?.taskApp ?? null;
-  // Tasks that weren't added: a form each, unless it's open already.
-  const askAboutTasks = (refused: RefusedEmailTask[]) => {
-    for (const task of refused)
-      void unwrap(commands.threadGet(task.threadId)).then(
-        ({ thread, messages }) => {
-          const run = ++taskFormRuns;
-          setTaskForms((forms) =>
-            forms.some((f) => f.refused?.id === task.id)
-              ? forms
-              : [
-                  ...forms,
-                  {
-                    run,
-                    threadId: task.threadId,
-                    messageId: task.task.messageId,
-                    subject: task.task.title,
-                    inInbox: thread.inInbox,
-                    more: messages.length > 1,
-                    refused: task,
-                  },
-                ],
-          );
-        },
-        () => {
-          // Kept in Rust, which asks about it at the next start.
-        },
-      );
-  };
-  const addTask = useSendTasks(askAboutTasks, accountsQuery.isSuccess);
-  const createTask = async (threadId: ThreadId, messageId?: MessageId) => {
-    if (taskApp === null) {
-      setSubscriptions(null);
-      setSettings("integrations");
-      return;
-    }
+  // Ones that weren't added: a form each, unless it's open already.
+  const reopenForm = (
+    threadId: ThreadId,
+    messageId: MessageId,
+    refused:
+      | { kind: "task"; refused: RefusedEmailTask }
+      | { kind: "event"; refused: RefusedEmailEvent },
+  ) =>
+    void unwrap(commands.threadGet(threadId)).then(
+      ({ thread, messages }) => {
+        const run = ++emailFormRuns;
+        setEmailForms((forms) =>
+          forms.some((f) => f.kind === refused.kind && f.refused?.id === refused.refused.id)
+            ? forms
+            : [
+                ...forms,
+                {
+                  run,
+                  threadId,
+                  messageId,
+                  accountId: thread.accountId,
+                  subject: "",
+                  inInbox: thread.inInbox,
+                  more: messages.length > 1,
+                  ...refused,
+                },
+              ],
+        );
+      },
+      () => {
+        // Kept in Rust, which asks about it at the next start.
+      },
+    );
+  const addTask = useSendLater(
+    TASKS,
+    (list) => {
+      for (const refused of list)
+        reopenForm(refused.threadId, refused.task.messageId, { kind: "task", refused });
+    },
+    accountsQuery.isSuccess,
+  );
+  const addEvent = useSendLater(
+    EVENTS,
+    (list) => {
+      for (const refused of list)
+        reopenForm(refused.threadId, refused.event.messageId, { kind: "event", refused });
+    },
+    accountsQuery.isSuccess,
+  );
+  const openEmailForm = async (
+    kind: OpenForm["kind"],
+    threadId: ThreadId,
+    messageId?: MessageId,
+  ) => {
     try {
       const { thread, messages } = await unwrap(commands.threadGet(threadId));
       const email =
-        messageId === undefined ? taskEmail(messages) : messages.find((m) => m.id === messageId);
+        messageId === undefined ? newestEmail(messages) : messages.find((m) => m.id === messageId);
       if (!email) return;
-      const run = ++taskFormRuns;
+      const run = ++emailFormRuns;
       // Pressed twice, it's one form.
-      setTaskForms((forms) =>
+      setEmailForms((forms) =>
         forms.length > 0
           ? forms
           : [
               {
+                kind,
                 run,
                 threadId,
                 messageId: email.id,
+                accountId: thread.accountId,
                 subject: email.subject,
                 inInbox: thread.inInbox,
                 more: messages.length > 1,
+                refused: null,
               },
             ],
       );
@@ -1584,20 +1615,26 @@ export function Shell() {
       });
     }
   };
-  const submitTask = async (
-    form: TaskForm & { run: number },
-    task: NewEmailTask,
-    archive: boolean,
-  ) => {
-    const waiting = await addTask(task, form.refused?.id ?? null);
-    setTaskForms((forms) => forms.filter((f) => f.run !== form.run));
+  // Without a task app yet, where to connect one.
+  const createTask = async (threadId: ThreadId, messageId?: MessageId) => {
+    if (taskApp === null) {
+      setSubscriptions(null);
+      setSettings("integrations");
+      return;
+    }
+    await openEmailForm("task", threadId, messageId);
+  };
+  /** Its form was sent: closed, with one toast for it and the archive. */
+  const formAdded = (form: OpenForm, waiting: Waiting, archive: boolean) => {
+    setEmailForms((forms) => forms.filter((f) => f.run !== form.run));
+    const added = form.kind === "task" ? "Task added" : "Event added";
     if (archive) {
       // One toast for both, whose Undo takes back both.
       const what = form.more ? "conversation" : "email";
       const also = {
         ...waiting,
-        message: `Task added and ${what} archived`,
-        refused: `Task added, but couldn’t archive the ${what}`,
+        message: `${added} and ${what} archived`,
+        refused: `${added}, but couldn’t archive the ${what}`,
       };
       actNow.current(
         { kind: "archive", archived: true },
@@ -1607,16 +1644,19 @@ export function Shell() {
         false,
         also,
       );
-    } else
-      showToast({
-        message: "Task added",
-        action: { label: "Undo", undo: true, run: waiting.undo },
-      });
+    } else showToast({ message: added, action: { label: "Undo", undo: true, run: waiting.undo } });
   };
-  const closeTaskForm = (form: TaskForm & { run: number }) => {
-    setTaskForms((forms) => forms.filter((f) => f.run !== form.run));
-    if (form.refused) void commands.emailTaskForget(form.refused.id);
+  const submitTask = async (form: OpenForm, task: NewEmailTask, archive: boolean) =>
+    formAdded(form, await addTask(task, form.refused?.id ?? null), archive);
+  const submitEvent = async (form: OpenForm, event: NewEmailEvent, archive: boolean) =>
+    formAdded(form, await addEvent(event, form.refused?.id ?? null), archive);
+  const closeEmailForm = (form: OpenForm) => {
+    setEmailForms((forms) => forms.filter((f) => f.run !== form.run));
+    if (!form.refused) return;
+    if (form.kind === "task") void commands.emailTaskForget(form.refused.id);
+    else void commands.emailEventForget(form.refused.id);
   };
+  const emailForm = emailForms[0];
   // One email's own actions (its buttons and menu in the reader, and ⌘K's
   // "This email"), each as the conversation's command does it, for that
   // email alone.
@@ -1637,6 +1677,9 @@ export function Shell() {
     switch (action) {
       case "task":
         void createTask(threadId, messageId);
+        return;
+      case "event":
+        void openEmailForm("event", threadId, messageId);
         return;
       case "reply":
       case "replyAll":
@@ -1959,6 +2002,9 @@ export function Shell() {
       }
       case "createTask":
         if (ids[0] !== undefined) void createTask(ids[0]);
+        return;
+      case "createEvent":
+        if (ids[0] !== undefined) void openEmailForm("event", ids[0]);
         return;
       case "original":
         setOriginalFor(ids[0] === undefined ? null : { threadId: ids[0] });
@@ -3152,6 +3198,7 @@ export function Shell() {
               "replyAi",
               "sendAgain",
               "createTask",
+              "createEvent",
               "summarize",
               "saveAsTemplate",
             ];
@@ -3227,13 +3274,24 @@ export function Shell() {
       {unsubscribeFor !== null && (
         <UnsubscribeDialog email={unsubscribeFor} onClose={() => setUnsubscribeFor(null)} />
       )}
-      {taskForms[0] && (
+      {emailForm?.kind === "task" && (
         <TaskDialog
-          key={taskForms[0].run}
-          form={taskForms[0]}
+          key={emailForm.run}
+          form={emailForm}
+          refused={emailForm.refused}
           provider={fillsIn(ai, aiStatus)}
-          onAdd={(task, archive) => submitTask(taskForms[0]!, task, archive)}
-          onClose={() => closeTaskForm(taskForms[0]!)}
+          onAdd={(task, archive) => submitTask(emailForm, task, archive)}
+          onClose={() => closeEmailForm(emailForm)}
+        />
+      )}
+      {emailForm?.kind === "event" && (
+        <EventDialog
+          key={emailForm.run}
+          form={emailForm}
+          refused={emailForm.refused}
+          provider={fillsIn(ai, aiStatus)}
+          onAdd={(event, archive) => submitEvent(emailForm, event, archive)}
+          onClose={() => closeEmailForm(emailForm)}
         />
       )}
       {originalFor !== null && (
@@ -3380,8 +3438,14 @@ export function Shell() {
   );
 }
 
-/** Numbers the task forms (`taskForms`). */
-let taskFormRuns = 0;
+/** A task's or an event's form. `run` tells two for one email apart. */
+type OpenForm = EmailForm & { run: number } & (
+    | { kind: "task"; refused: RefusedEmailTask | null }
+    | { kind: "event"; refused: RefusedEmailEvent | null }
+  );
+
+/** Numbers the forms (`OpenForm`). */
+let emailFormRuns = 0;
 
 /** Says a saved search couldn't be saved, and why. */
 function savedFailed(e: unknown) {

@@ -148,6 +148,10 @@ import type {
   EmailTask,
   NewEmailTask,
   RefusedEmailTask,
+  EmailEvent,
+  EventFields,
+  NewEmailEvent,
+  RefusedEmailEvent,
   TaskApp,
   TaskFields,
 } from "../../src/platform/tauri/bindings";
@@ -443,6 +447,11 @@ const emailTasks: (EmailTask & { messageId: number })[] = [];
 let refusedTasks: RefusedEmailTask[] = [];
 const sentTasks = new Map<number, NewEmailTask>();
 let leftAsked = false;
+/** The made-up calendar, for events made from emails, the same way. */
+const emailEvents: (EmailEvent & { messageId: number })[] = [];
+let refusedEvents: RefusedEmailEvent[] = [];
+const sentEvents = new Map<number, NewEmailEvent>();
+let calendarGranted = onboardingParams.get("calendar") !== "0";
 const currentSettings = () => answer("settings_get", {}) as object;
 /** `?mode=shell`: whether the account was removed (the fake list then answers empty). */
 let shellAccountRemoved = false;
@@ -936,9 +945,13 @@ const shellAccounts = () => {
     onboardingParams.get("photos") === "demo"
       ? list.map((a) => (a.id === account.id ? { ...a, avatarUrl: OWN_PICTURE } : a))
       : list;
-  return shellLicense === null
+  // `&calendar=0`, until an account signs in again.
+  const allowed = calendarGranted
     ? pictured
-    : pictured.map((a) => ({
+    : pictured.map((a) => ({ ...a, missingPermissions: ["calendar" as const] }));
+  return shellLicense === null
+    ? allowed
+    : allowed.map((a) => ({
         ...a,
         oauthClient: shellClient,
         moving: movingIds.has(a.id),
@@ -1030,6 +1043,7 @@ const answer = (cmd: string, args: unknown): unknown => {
           (window as unknown as { __releaseSignIn?: () => void }).__releaseSignIn = () =>
             done(moved());
         });
+      calendarGranted = true;
       return moved();
     }
     case "account_add_cancel":
@@ -2173,6 +2187,87 @@ const answer = (cmd: string, args: unknown): unknown => {
       }
       return { waiting: left === "waiting" ? [90] : [], refused: [...refusedTasks] };
     }
+    // Events: `__failEvent` refuses the next one sent, `&unsent=event` starts
+    // with one an earlier run left, and `&calendar=0` is an account whose
+    // sign-in doesn't cover the calendar. `&start=held`: the people and text
+    // the form starts with come when the test calls `__startEvent()`.
+    case "email_event_start": {
+      const start = {
+        guests: [
+          { name: "Jordan Park", email: "jordan@x.example" },
+          { name: null, email: "priya@x.example" },
+        ],
+        notes: "Let’s meet at the trailhead on Saturday at 10.",
+      };
+      if (new URLSearchParams(location.search).get("start") !== "held") return start;
+      return new Promise((done) => {
+        (window as unknown as { __startEvent?: () => void }).__startEvent = () => done(start);
+      });
+    }
+    case "email_event_add": {
+      const { event, replaces } = args as { event: NewEmailEvent; replaces: number | null };
+      record(`email_event_add ${JSON.stringify(event)}`);
+      refusedEvents = refusedEvents.filter((e) => e.id !== replaces);
+      const { messageId, title, date, hours, place } = event;
+      const id = sentEvents.size + 1;
+      sentEvents.set(id, event);
+      emailEvents.push({ messageId, id, title, date, hours, place, canOpen: false });
+      return emailEvents.at(-1);
+    }
+    case "email_event_undo": {
+      const { id } = args as { id: number };
+      record(`email_event_undo ${id}`);
+      const at = emailEvents.findIndex((e) => e.id === id && !e.canOpen);
+      if (at >= 0) emailEvents.splice(at, 1);
+      return at >= 0;
+    }
+    case "email_event_send": {
+      const { id } = args as { id: number };
+      record(`email_event_send ${id}`);
+      const at = emailEvents.findIndex((e) => e.id === id);
+      const w = window as unknown as { __failEvent?: string };
+      if (w.__failEvent) {
+        const error = w.__failEvent;
+        w.__failEvent = undefined;
+        emailEvents.splice(at, 1);
+        refusedEvents.push({ id, event: sentEvents.get(id)!, threadId: openedThread ?? 1, error });
+        throw { kind: "network", message: error };
+      }
+      if (at >= 0) emailEvents[at]!.canOpen = true;
+      return null;
+    }
+    case "email_event_forget": {
+      const { id } = args as { id: number };
+      record(`email_event_forget ${id}`);
+      refusedEvents = refusedEvents.filter((e) => e.id !== id);
+      return null;
+    }
+    case "email_event_open":
+      record(`email_event_open ${(args as { id: number }).id}`);
+      return null;
+    case "email_events": {
+      const { messageId } = args as { messageId: number };
+      return emailEvents
+        .filter((e) => e.messageId === messageId)
+        .map(({ id, title, date, hours, place, canOpen }) => ({
+          id,
+          title,
+          date,
+          hours,
+          place,
+          canOpen,
+        }));
+    }
+    case "email_events_unsent":
+      return {
+        waiting: new URLSearchParams(location.search).get("unsent") === "event" ? [90] : [],
+        refused: [...refusedEvents],
+      };
+    case "ai_event_fields":
+      record("ai_event_fields");
+      return new Promise((done) => {
+        (window as unknown as { __fillEvent?: (fields: EventFields) => void }).__fillEvent = done;
+      });
     case "ai_cancel":
       record(`ai_cancel ${(args as { requestId: number }).requestId}`);
       return null;
