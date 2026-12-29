@@ -243,6 +243,8 @@ export const AiIcon = wrap(Sparkles);
 export const RewriteIcon = wrap(MagicWand01);
 export const ShorterIcon = wrap(ArrowShrink02);
 export const FriendlierIcon = wrap(Smile);
+/** React to an email with an emoji. */
+export const ReactIcon = wrap(Smile);
 export const FormalIcon = wrap(Tie);
 export const SpellCheckIcon = wrap(SpellCheck);
 export const TranslateIcon = wrap(Translate);

@@ -170,6 +170,8 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::reply_source,
             commands::message_text,
             commands::message_send,
+            commands::message_react,
+            commands::reaction_emojis,
             commands::draft_save,
             commands::kept_draft_save,
             commands::kept_drafts_list,

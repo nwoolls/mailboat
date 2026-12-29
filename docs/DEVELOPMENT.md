@@ -87,7 +87,8 @@ Newer features to try in the demo:
 - **Details.** "Benefits enrollment closes Friday" went to eight people;
   Details shows them all.
 - **Emoji reactions.** In the work account, open "Fernhill rebrand: round 2
-  feedback": Lena and Jordan each reacted to your email.
+  feedback": Lena and Jordan each reacted to your email. Point at Lena's last
+  email and click the smiley to send one of your own.
 - **Links without tracking codes.** The link in "Autumn notebooks are here"
   carries `utm_` codes; it opens in the browser without them.
 - **Tasks.** The Connect button in Settings → Integrations connects a made-up

@@ -36,12 +36,25 @@ pub struct ContextMessage {
     /// The new part of the message: quoted history and signatures' "--"
     /// tails removed.
     pub text: String,
+    /// The emoji reactions to it, oldest first.
+    pub reactions: Vec<ContextReaction>,
+}
+
+/// Someone's emoji on an email. Gmail sends one as an email of its own.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ContextReaction {
+    /// The email that carried it.
+    pub id: MessageId,
+    pub from: Address,
+    pub mine: bool,
+    pub emoji: String,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ThreadText {
     pub subject: String,
-    /// Oldest first; drafts left out.
+    /// Oldest first; drafts left out. Emoji reactions are on the email they
+    /// answer and never emails here, as for `summaries::newest_message`.
     pub messages: Vec<ContextMessage>,
     /// Messages whose body isn't cached (their snippet stands in).
     pub missing_bodies: Vec<MessageId>,
@@ -91,7 +104,8 @@ pub fn thread_text(conn: &Connection, thread: ThreadId) -> Result<ThreadText> {
     )?);
     let mut stmt = conn.prepare(
         "SELECT m.id, m.from_name, m.from_email, m.to_json, m.internal_date, m.snippet,
-                b.text, b.html, b.message_id IS NOT NULL AND b.parts_version >= ?2
+                b.text, b.html, b.message_id IS NOT NULL AND b.parts_version >= ?2,
+                m.reaction, m.rfc822_message_id, m.in_reply_to
          FROM messages m
          LEFT JOIN message_bodies b ON b.message_id = m.id
          WHERE m.thread_id = ?1
@@ -112,12 +126,30 @@ pub fn thread_text(conn: &Connection, thread: ThreadId) -> Result<ThreadText> {
             r.get::<_, Option<String>>(6)?,
             r.get::<_, Option<String>>(7)?,
             r.get::<_, bool>(8)?,
+            r.get::<_, Option<String>>(9)?,
+            r.get::<_, Option<String>>(10)?,
+            r.get::<_, Option<String>>(11)?,
         ))
     })?;
-    let mut messages = Vec::new();
+    let mut messages: Vec<ContextMessage> = Vec::new();
     let mut missing_bodies = Vec::new();
+    // Each email's Message-ID, and each reaction with the one it answers.
+    let mut named: Vec<Option<String>> = Vec::new();
+    let mut reactions = Vec::new();
     for row in rows {
-        let (id, from, to_json, date, snippet, text, html, has_body) = row?;
+        let (id, from, to_json, date, snippet, text, html, has_body, emoji, name, answers) = row?;
+        let is_mine = mine.contains(&from.email.to_lowercase());
+        if let Some(emoji) = emoji {
+            let reaction = ContextReaction {
+                id,
+                from,
+                mine: is_mine,
+                emoji,
+            };
+            reactions.push((answers, reaction));
+            continue;
+        }
+        named.push(name);
         let body = match (has_body, text, html) {
             (true, Some(t), _) if !t.trim().is_empty() => t,
             (true, _, Some(h)) => html_to_text(&h),
@@ -128,12 +160,23 @@ pub fn thread_text(conn: &Connection, thread: ThreadId) -> Result<ThreadText> {
         };
         messages.push(ContextMessage {
             id,
-            mine: mine.contains(&from.email.to_lowercase()),
+            mine: is_mine,
             from,
             to: serde_json::from_str(&to_json).unwrap_or_default(),
             date,
             text: new_part(&body),
+            reactions: vec![],
         });
+    }
+    for (answers, reaction) in reactions {
+        let answered = |name: &Option<String>| match (&answers, name) {
+            (Some(answers), Some(name)) => crate::mail::reaction::answers(answers, name),
+            _ => false,
+        };
+        // One whose email isn't here says nothing on its own.
+        if let Some(on) = named.iter().position(answered) {
+            messages[on].reactions.push(reaction);
+        }
     }
     Ok(ThreadText {
         subject,
@@ -227,6 +270,7 @@ pub fn source_text(thread: &ThreadText) -> String {
     for m in &thread.messages {
         for name in std::iter::once(&m.from)
             .chain(&m.to)
+            .chain(m.reactions.iter().map(|r| &r.from))
             .filter_map(|a| a.name.as_deref())
         {
             out.push('\n');
@@ -236,6 +280,19 @@ pub fn source_text(thread: &ThreadText) -> String {
         out.push_str(&m.text);
     }
     out
+}
+
+/// "Reactions: 👍 from Maya Chen <…>", as a line of its own, or nothing.
+fn reactions_line(m: &ContextMessage) -> String {
+    if m.reactions.is_empty() {
+        return String::new();
+    }
+    let each = m
+        .reactions
+        .iter()
+        .map(|r| format!("{} from {}", r.emoji, person(&r.from, r.mine)))
+        .collect::<Vec<_>>();
+    format!("Reactions: {}\n", each.join(", "))
 }
 
 /// The conversation as text within `budget` characters. The newest
@@ -251,14 +308,15 @@ pub fn render(thread: &ThreadText, budget: usize) -> String {
     for (n, m) in thread.messages.iter().rev().enumerate() {
         let newest = n == 0 && thread.messages.len() > 1;
         let header = format!(
-            "From: {}\nTo: {}\nDate: {}{}\n\n",
+            "From: {}\nTo: {}\nDate: {}{}\n{}\n",
             person(&m.from, m.mine),
             m.to.iter()
                 .map(|a| person(a, false))
                 .collect::<Vec<_>>()
                 .join(", "),
             when(m.date),
-            if newest { LATEST_MARK } else { "" }
+            if newest { LATEST_MARK } else { "" },
+            reactions_line(m)
         );
         // The newest may take most of the room; each older one a share.
         let cap = if n == 0 {
@@ -393,6 +451,7 @@ mod tests {
             date: 1_792_000_000_000,
             mine: id % 2 == 0,
             text: text.into(),
+            reactions: vec![],
         }
     }
 

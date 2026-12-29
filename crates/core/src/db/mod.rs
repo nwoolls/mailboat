@@ -9,6 +9,7 @@ pub mod query;
 mod schema;
 pub mod store;
 
+use std::collections::HashSet;
 use std::path::Path;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock};
@@ -16,6 +17,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use rusqlite::{params, Connection};
 
+use crate::compose::react::Sending;
 use crate::error::{CoreError, Result};
 use crate::model::AccountId;
 
@@ -25,6 +27,7 @@ pub struct Db {
     seen_version: AtomicI64,
     /// Told when reading an email shows it's a reaction (`on_reaction`).
     on_reaction: OnceLock<Box<dyn Fn(AccountId) + Send + Sync>>,
+    reacting: Mutex<HashSet<Sending>>,
 }
 
 /// The database's file name in the app's data folder.
@@ -95,6 +98,7 @@ impl Db {
             conn: Mutex::new(conn),
             seen_version: AtomicI64::new(version),
             on_reaction: OnceLock::new(),
+            reacting: Mutex::default(),
         })
     }
 
@@ -115,6 +119,12 @@ impl Db {
     /// once, at startup.
     pub fn on_reaction(&self, told: impl Fn(AccountId) + Send + Sync + 'static) {
         let _ = self.on_reaction.set(Box::new(told));
+    }
+
+    /// Your reactions on their way (`compose::react`). When both are needed,
+    /// taken after the database lock.
+    pub(crate) fn reacting(&self) -> MutexGuard<'_, HashSet<Sending>> {
+        self.reacting.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     /// Never called with the database locked.

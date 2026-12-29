@@ -1204,3 +1204,71 @@ async fn a_partly_refused_label_change_says_where_it_ended() {
     );
     assert_eq!(*h.changed.lock().unwrap(), [m.a]);
 }
+
+/// A reaction can be the answer ("Does Friday work?" 👍), so an AI app sees
+/// it, on the email it's for. One in Spam stays hidden, and a reply still
+/// goes to who wrote the email.
+#[tokio::test]
+async fn emoji_reactions_are_on_the_email_they_answer() {
+    let db = Arc::new(Db::open_in_memory().unwrap());
+    let a = add_account(&db, "a", "me@example.com");
+    let thread = add_thread(&db, a, "t1", "Friday", "Does Friday work?", &["INBOX"]);
+    let from = |name: &str, id: &str, label: &str| IncomingMessage {
+        gmail_message_id: id.into(),
+        label_ids: vec![label.into()],
+        internal_date: 2_000,
+        subject: "Re: Friday".into(),
+        from: Some(Address {
+            name: Some(name.into()),
+            email: format!("{}@x.example", name.to_lowercase()),
+        }),
+        in_reply_to: Some("<t1@x.example>".into()),
+        ..Default::default()
+    };
+    let mut email = from("Sam", "t1", "INBOX");
+    email.internal_date = 1_000;
+    email.in_reply_to = None;
+    email.rfc822_message_id = Some("<t1@x.example>".into());
+    store::upsert_thread(
+        &mut db.conn(),
+        a,
+        &IncomingThread {
+            gmail_thread_id: "t1".into(),
+            messages: vec![
+                email,
+                from("Priya", "r1", "INBOX"),
+                from("Jordan", "r2", "SPAM"),
+            ],
+        },
+    )
+    .unwrap();
+    let sql = "UPDATE messages SET reaction = '👍' WHERE gmail_message_id LIKE 'r%'";
+    assert_eq!(db.conn().execute(sql, []).unwrap(), 2);
+    share(&db, &[a], &[a]);
+    let server = MockServer::start().await;
+    let draft = json!({ "id": "d1", "message": { "id": "dm", "threadId": "t1" } });
+    Mock::given(method("POST"))
+        .and(path("/upload/gmail/v1/users/me/drafts"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(draft))
+        .mount(&server)
+        .await;
+    let c = connect(db.clone(), host(Some(server.uri()))).await;
+    let read = call(
+        &c,
+        "read_conversation",
+        json!({ "conversation_id": thread.0 }),
+    )
+    .await;
+    let read: Value = serde_json::from_str(&text(&read)).unwrap();
+    let emails = read["emails"].as_array().unwrap();
+    assert_eq!(emails.len(), 1, "{read}");
+    assert_eq!(emails[0]["text"], "Does Friday work?");
+    assert_eq!(
+        emails[0]["reactions"],
+        json!(["👍 from Priya <priya@x.example>"])
+    );
+    let draft = json!({ "reply_to_conversation_id": thread.0, "body": "Great." });
+    let saved = call(&c, "create_draft", draft).await;
+    assert!(text(&saved).contains("sam@x.example"), "{}", text(&saved));
+    assert!(!text(&saved).contains("priya"), "{}", text(&saved));
+}

@@ -15,6 +15,7 @@ pub mod identities;
 pub mod kept;
 pub mod mime;
 pub mod outside;
+pub mod react;
 
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -299,23 +300,35 @@ pub async fn message_text(db: &Db, gmail: &GmailClient, message: MessageId) -> R
     Ok(body_text(crate::sync::open_body(db, gmail, message).await?))
 }
 
+/// An email's Reply-To, asked of Gmail and remembered if it was synced
+/// before the app read it.
+async fn known_reply_to(db: &Db, gmail: &GmailClient, message: MessageId) -> Result<Vec<Address>> {
+    let o = original(db, message)?;
+    if let Some(list) = o.reply_to {
+        return Ok(list);
+    }
+    let meta = gmail.message_metadata(&o.gmail_message_id).await?;
+    let list = parse::message_to_incoming(&meta).reply_to;
+    // Only the same email: a sync may have given its ID to another one.
+    db.conn().execute(
+        "UPDATE messages SET reply_to_json = ?4
+         WHERE id = ?1 AND account_id = ?2 AND gmail_message_id = ?3",
+        params![
+            message,
+            o.account,
+            o.gmail_message_id,
+            serde_json::to_string(&list)?
+        ],
+    )?;
+    Ok(list)
+}
+
 /// Gathers what a reply or forward needs: the original's people, subject,
 /// date and text. Messages synced before the app read Reply-To have it
 /// fetched now (and remembered); the body is fetched if it isn't cached.
 pub async fn reply_source(db: &Db, gmail: &GmailClient, message: MessageId) -> Result<ReplySource> {
+    let reply_to = known_reply_to(db, gmail, message).await?;
     let o = original(db, message)?;
-    let reply_to = match o.reply_to {
-        Some(list) => list,
-        None => {
-            let meta = gmail.message_metadata(&o.gmail_message_id).await?;
-            let list = parse::message_to_incoming(&meta).reply_to;
-            db.conn().execute(
-                "UPDATE messages SET reply_to_json = ?2 WHERE id = ?1",
-                params![message, serde_json::to_string(&list)?],
-            )?;
-            list
-        }
-    };
     let body = fetch_body(db, gmail, message).await?;
     let html = body.html.as_deref().map(quote_clean);
     let text = body_text(body);
@@ -413,6 +426,19 @@ pub async fn send_with_files(
     msg: &OutgoingMessage,
     carried: &Carried,
 ) -> Result<Option<ThreadId>> {
+    send_out(db, gmail, secrets, msg, carried, None).await
+}
+
+/// [`send_with_files`], or with `reaction` one of Gmail's reactions
+/// ([`react::react`]).
+async fn send_out(
+    db: &Db,
+    gmail: &GmailClient,
+    secrets: &dyn SecretStore,
+    msg: &OutgoingMessage,
+    carried: &Carried,
+    reaction: Option<&str>,
+) -> Result<Option<ThreadId>> {
     validate(db, msg)?;
     // Looked up once: the Reply-To written and the way the email goes come
     // from the same settings, even if they change meanwhile.
@@ -425,6 +451,7 @@ pub async fn send_with_files(
         &msg.bcc,
         carried,
         own_server.as_ref(),
+        reaction,
     )?;
     let sent = match own_server {
         Some(server) => {
@@ -444,11 +471,20 @@ pub async fn send_with_files(
     let Ok(Some(t)) = gmail.thread_metadata(&sent.thread_id).await else {
         return Ok(None);
     };
-    let cached = store::upsert_thread(
-        &mut db.conn(),
-        msg.account_id,
-        &parse::thread_to_incoming(&t),
-    );
+    // One lock, so a reaction is never read as an ordinary email before its
+    // emoji is on it.
+    let mut conn = db.conn();
+    let cached = store::upsert_thread(&mut conn, msg.account_id, &parse::thread_to_incoming(&t));
+    if let (Some(emoji), Ok(_)) = (reaction, &cached) {
+        // Reading its body would find the same emoji later.
+        let marked = conn.execute(
+            "UPDATE messages SET reaction = ?3 WHERE account_id = ?1 AND gmail_message_id = ?2",
+            params![msg.account_id, sent.id, emoji],
+        );
+        if !matches!(marked, Ok(1)) {
+            return Ok(None);
+        }
+    }
     Ok(cached.ok())
 }
 
@@ -480,6 +516,7 @@ async fn send_through(
 /// The RFC 5322 message, and the Gmail thread it joins: a reply joins the
 /// original's thread only when sent from the same account (threads never
 /// merge across accounts).
+#[allow(clippy::too_many_arguments)]
 fn prepare(
     db: &Db,
     msg: &OutgoingMessage,
@@ -488,6 +525,7 @@ fn prepare(
     bcc: &[Address],
     carried: &Carried,
     own_server: Option<&smtp::SmtpIdentity>,
+    reaction: Option<&str>,
 ) -> Result<(Vec<u8>, Option<String>)> {
     let mut files = decode_attachments(&msg.attachments)?;
     files.extend(carried.forwarded.iter().cloned());
@@ -545,6 +583,7 @@ fn prepare(
         inline,
         in_reply_to,
         references,
+        reaction: reaction.map(str::to_string),
     })?;
     Ok((raw, thread))
 }
@@ -598,6 +637,7 @@ pub async fn save_draft_with_files(
         &keep(&msg.bcc),
         carried,
         own_server.as_ref(),
+        None,
     )?;
     let saved = match existing {
         Some(id) => draft_row(&db.conn(), id)?.map(|row| (id, row)),

@@ -14451,6 +14451,13 @@ Releasing).*
       Send and archive. To decide: keep Undo send's toast apart from the
       others, or hold the others back until its wait is over.
 
+- [ ] A message that went out can say it couldn't be sent *(code review of
+      reactions, 2026-12-29)*. If Gmail takes a message and its answer is cut
+      off, or the connection times out, the app reports an ordinary network
+      error, so the person may send it again. A send through an address's
+      own server already says "may have been sent" then. Do the same for
+      `messages.send`, for emails and reactions alike.
+
 - [ ] Two changes to one conversation that both fail can leave it wrong here
       *(found in review of the notification buttons, 2026-12-29)*. Each puts
       the labels back as it found them, and the second found the first's
@@ -14711,8 +14718,9 @@ Releasing).*
         someone in demo mode and close the window: their answer shows a real
         notification.
       - Emoji reactions: a `docs/FEATURES.md` line, and a line on a reader
-        card if one fits. Nothing new leaves the computer. The demo's
-        Fernhill feedback conversation (work account) has two.
+        card if one fits, covering sending one too. A reaction you send
+        goes out like any email from that address. The demo's Fernhill feedback
+        conversation (work account) has two, and takes one of yours.
       - Send-as aliases count as you: nothing on the website or in
         `docs/FEATURES.md`; a line among the smaller changes is enough.
       - Notifications for each account: a `docs/FEATURES.md` line. Nothing
@@ -14958,8 +14966,9 @@ shouldn't wait for one, it moves out again, with a note.*
       closed, with the names of who sent it. The reply stays an ordinary email
       if the email it answers isn't in the conversation or is in the Trash
       without it, if Google's checks on the emoji fail, or if it has files
-      or an invitation. Only the reader folds it away: print, AI apps and the
-      conversation's actions still have every email, and deleting an email
+      or an invitation. AI and AI apps read it on the email it answers too
+      (since "Send an emoji reaction" below). Print and the conversation's
+      actions still have every email, and deleting an email
       leaves the reactions to it, as emails. The app knows a reaction only
       once it has read the email's body, so one that wasn't downloaded yet
       turns into an emoji once it is. Reactions already in the cache are read again
@@ -14969,7 +14978,7 @@ shouldn't wait for one, it moves out again, with a note.*
       with made-up emails in Google's documented format, not yet with a real
       reaction.
 
-- [ ] Send an emoji reaction *(moved from Later, owner, 2026-12-29; follows
+- [x] Send an emoji reaction *(moved from Later, owner, 2026-12-29; follows
       "Gmail's emoji reactions" above)*. Design picked by the owner from
       mockups on 2026-12-29: a smiley beside an email's Reply button, shown
       when the pointer is on the email, and "React…" in the email's ⋯ menu
@@ -14982,6 +14991,20 @@ shouldn't wait for one, it moves out again, with a note.*
       doesn't have you in To or Cc, or after 20 reactions of yours to the same
       email. Demo mode gets it too.
       Permission: existing. Effort: medium
+      Built on 2026-12-29. A reaction goes to everyone on the email, as
+      Reply all does, from the address the email was sent to. It shows on the
+      email at once, but nothing is sent until Undo's time is over. It
+      isn't offered on your own emails, in Spam or the Trash, or where the
+      sender asked for replies at another address, where Gmail doesn't allow
+      one. Gmail also refuses reactions on encrypted emails and where a
+      company's administrator turned them off. The app can't tell, so it
+      offers one there. The list of all emojis starts with the last eight you used, and
+      has each in its default skin tone only. Apps that don't know reactions
+      get an email saying who reacted with which emoji. A new reaction,
+      yours or someone else's, doesn't make AI summarize the conversation
+      again. AI and AI apps read each one on the email it answers ("👍 from
+      Maya Chen").
+      Not yet tried against real Gmail.
 
 ## 1.0.0
 

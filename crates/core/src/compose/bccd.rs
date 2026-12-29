@@ -8,8 +8,15 @@ use crate::unsubscribe::ListHeaders;
 /// Gmail takes these with any dots in the name.
 const GMAIL_DOMAINS: &[&str] = &["gmail.com", "googlemail.com"];
 
+pub(super) fn at_gmail(email: &str) -> bool {
+    let email = email.trim().to_lowercase();
+    email
+        .rsplit_once('@')
+        .is_some_and(|(_, domain)| GMAIL_DOMAINS.contains(&domain))
+}
+
 /// The mailbox an address reaches: no `+tag`, and no dots at Gmail.
-fn mailbox(email: &str) -> String {
+pub(super) fn mailbox(email: &str) -> String {
     let email = email.trim().to_lowercase();
     let Some((name, domain)) = email.rsplit_once('@') else {
         return email;

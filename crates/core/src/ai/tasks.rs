@@ -141,6 +141,14 @@ pub async fn summarize(
         return Ok(Summarized::NotNeeded);
     }
     let text = read_thread(db, gmail, thread).await?;
+    // Reading can show that the newest email was only an emoji reaction: the
+    // cached summary still stands.
+    if !fresh {
+        let cached = summaries::current(&db.conn(), thread, kind)?;
+        if let Some(s) = cached {
+            return Ok(Summarized::Done(s, Answer::default()));
+        }
+    }
     // Reading can wait on downloading bodies, and the conversation may have
     // moved to Spam or Trash meanwhile: nothing from there is sent on its own.
     if automatic && summaries::in_spam_or_trash(&db.conn(), thread)? {

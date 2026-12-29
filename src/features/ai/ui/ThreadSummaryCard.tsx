@@ -27,8 +27,9 @@ export function ThreadSummaryCard({ detail, zoom }: { detail: ThreadDetail; zoom
   const usable = canSummarize(ai, status);
   const threadId = detail.thread.id;
   const requests = useSummaryRequests(threadId);
-  // A summary covers the conversation up to its newest message.
-  const newest = detail.messages.findLast((m) => !m.draft)?.id ?? 0;
+  // A summary covers the conversation up to its newest email. An emoji
+  // reaction isn't one (Rust leaves it out too).
+  const newest = detail.messages.findLast((m) => !m.draft && !m.reaction)?.id ?? 0;
   // Asked for the conversation as it is now: a button press or a menu request
   // covers the newest message it was made at, so mail that arrives afterwards
   // goes back to waiting for a new ask (a cloud summary is a transfer the

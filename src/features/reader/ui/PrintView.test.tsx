@@ -49,6 +49,7 @@ function meta(id: number): MessageMeta {
     labelIds: [],
     unsubscribe: { state: "none" },
     reaction: null,
+    canReact: false,
   };
 }
 

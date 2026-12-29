@@ -23,6 +23,7 @@ function message(over: Partial<MessageMeta>): MessageMeta {
     labelIds: [],
     unsubscribe: { state: "none" },
     reaction: null,
+    canReact: false,
     ...over,
   };
 }

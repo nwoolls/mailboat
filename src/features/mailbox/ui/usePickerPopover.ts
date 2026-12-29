@@ -7,12 +7,14 @@ import { pickerPlace } from "../model/labelPicker";
  * a manual popover in the top layer, like `Menu`, but one that keeps focus
  * in its search field. It stays open while the window is resized, so it
  * moves then: with the button it opened from (`follow`), and always back
- * inside the window, as it does when it grows.
+ * inside the window, as it does when it grows. `trigger`: the button it
+ * opened from, when that button's own click closes it, as in `Menu`.
  */
 export function usePickerPopover(
   anchor: MenuAnchor,
   follow: (() => MenuAnchor | null) | undefined,
   onClose: () => void,
+  trigger?: Element | null,
 ) {
   const ref = useRef<HTMLDivElement>(null);
   const close = useRef(onClose);
@@ -61,7 +63,9 @@ export function usePickerPopover(
     const grown = new ResizeObserver(onResize);
     grown.observe(el);
     const onPointerDown = (e: PointerEvent) => {
-      if (!(e.target instanceof Node && el.contains(e.target))) close.current();
+      const inside =
+        e.target instanceof Node && [el, trigger].some((n) => n?.contains(e.target as Node));
+      if (!inside) close.current();
     };
     const onBlur = () => close.current();
     document.addEventListener("pointerdown", onPointerDown, true);
@@ -75,6 +79,6 @@ export function usePickerPopover(
       cancelAnimationFrame(frame);
       if (el.matches(":popover-open")) el.hidePopover();
     };
-  }, [anchor]);
+  }, [anchor, trigger]);
   return ref;
 }
