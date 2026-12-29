@@ -14695,6 +14695,10 @@ Releasing).*
       - Send and archive: a `docs/FEATURES.md` line with its shortcut.
         Nothing new leaves the computer but the archive, sent to Gmail as
         Archive does. Demo mode can show it on a reply.
+      - Notification buttons: a `docs/FEATURES.md` line, and a line on the
+        notifications card. The change goes to Gmail as it does from the
+        window, so nothing new leaves the computer. A picture needs a real
+        notification from demo mode.
       - Send-as aliases count as you: nothing on the website or in
         `docs/FEATURES.md`; a line among the smaller changes is enough.
 
@@ -14851,13 +14855,27 @@ shouldn't wait for one, it moves out again, with a note.*
       collapsed one that holds a match. Mockup first.
       Permission: none. Effort: medium
 
-- [ ] Buttons on new-mail notifications *(app survey, owner, 2026-12-28)*:
+- [x] Buttons on new-mail notifications *(app survey, owner, 2026-12-28)*:
       Archive, Mark as read and Reply, where Reply opens the app with a
       reply started. macOS, Windows and Linux each do this their own way,
       so each needs its own work and a try on a real computer, and a Linux
       desktop may not show buttons at all. An archive that fails has to
       say so, since the window may be closed.
       Permission: existing (`gmail.modify`). Effort: medium
+      Built on 2026-12-29. Archive and Mark as read act on the whole
+      conversation without opening the window, and one that fails shows a
+      notification with the reason and the same buttons. Offline counts as a
+      failure: it doesn't wait for the connection as a change made in the
+      window does. Reply opens the window with a reply started. The summary
+      of several emails has no buttons. On Windows, a click on a notification
+      opens its conversation too, which it didn't before. Its buttons work
+      only while the app runs, and a notification kept in Windows'
+      notification center after the app quits does nothing.
+- [ ] Try the notification buttons on each system *(owner, from the item
+      above)*: on the Mac (also with the window closed, and with the network
+      off), in the Windows VM (also from the notification center) and on
+      Linux. Tests cover the Linux buttons against a stand-in service, and
+      no test shows a real notification.
 
 - [ ] Warn about a suspicious sender *(app survey, owner, 2026-12-28;
       "Phishing warnings" in the notes under "Later / unscheduled" → From

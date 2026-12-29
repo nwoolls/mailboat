@@ -4,28 +4,149 @@
 //! the click then opens its conversation (`NotificationOpenedEvent`).
 //! On Linux they go to the freedesktop notification service directly, over
 //! one D-Bus connection, for the same reason: the plugin doesn't pass a
-//! click on there either. Elsewhere (Windows), and
-//! when the Mac app isn't running from an app bundle (macOS refuses the
-//! notification center then), the plugin shows them.
+//! click on there either. On Windows they go to its toasts directly: the
+//! plugin forgets a toast once it leaves the screen, and one kept in the
+//! notification center would have buttons that do nothing. When the Mac
+//! app isn't running from an app bundle (macOS refuses the notification
+//! center then), the plugin shows them.
+//!
+//! One about a conversation has buttons (`Button`): Archive and Mark as
+//! read work without opening the window, and Reply opens it.
 
+use mail_core::db::{store, Db};
+use mail_core::gmail::GmailClient;
 use mail_core::mail::notify::Notice;
-use mail_core::model::ThreadId;
+use mail_core::model::{AccountId, ThreadId};
+use mail_core::CoreError;
 use serde::{Deserialize, Serialize};
 use specta::Type;
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 use tauri_specta::Event;
 
-/// A new-mail notification was clicked: show this conversation (`None`:
-/// the "N new messages" summary, which only brings the app forward).
+use crate::events::MailChangedEvent;
+use crate::state::AppState;
+
+/// A new-mail notification was clicked, or its Reply button (`reply`): show
+/// this conversation (`None`: the "N new messages" summary, which only
+/// brings the app forward).
 #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
 #[serde(rename_all = "camelCase")]
 pub struct NotificationOpenedEvent {
     pub thread_id: Option<ThreadId>,
+    pub reply: bool,
+}
+
+/// The buttons on a notification about a conversation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Button {
+    Archive,
+    MarkRead,
+    Reply,
+}
+
+impl Button {
+    const ALL: [Button; 3] = [Button::Archive, Button::MarkRead, Button::Reply];
+
+    /// How the system names it when it's pressed.
+    fn id(self) -> &'static str {
+        match self {
+            Button::Archive => "archive",
+            Button::MarkRead => "markRead",
+            Button::Reply => "reply",
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Button::Archive => "Archive",
+            Button::MarkRead => "Mark as read",
+            Button::Reply => "Reply",
+        }
+    }
+
+    fn from_id(id: &str) -> Option<Button> {
+        Self::ALL.into_iter().find(|b| b.id() == id)
+    }
+}
+
+/// A notification was clicked (`button` is `None`) or one of its buttons
+/// pressed. `show_window` brings the app forward, for those that need it.
+fn pressed(
+    app: &AppHandle,
+    thread: Option<ThreadId>,
+    button: Option<Button>,
+    show_window: impl FnOnce(),
+) {
+    match (button, thread) {
+        (Some(button @ (Button::Archive | Button::MarkRead)), Some(thread)) => {
+            act(app, thread, button)
+        }
+        _ => {
+            show_window();
+            let _ = NotificationOpenedEvent {
+                thread_id: thread,
+                reply: button == Some(Button::Reply),
+            }
+            .emit(app);
+        }
+    }
+}
+
+/// Archives a conversation or marks it read. The window can be closed, so
+/// one that fails says so in a notification of its own.
+fn act(app: &AppHandle, thread: ThreadId, button: Button) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let done = match app.try_state::<AppState>() {
+            Some(state) => {
+                let done = apply(&state.db, |a| state.gmail_for(a), thread, button).await;
+                // After a failure too: the lists may have shown the change.
+                let owner = store::thread_gmail_ref(&state.db.conn(), thread);
+                if let Ok((account, _)) = owner {
+                    let _ = MailChangedEvent::mail(account).emit(&app);
+                }
+                done
+            }
+            None => Err(CoreError::Invalid("the app couldn’t open its mail".into())),
+        };
+        if let Err(e) = done {
+            show(&app, vec![failed_notice(thread, button, &e.to_string())]);
+        }
+    });
+}
+
+async fn apply(
+    db: &Db,
+    gmail_for: impl Fn(AccountId) -> mail_core::Result<GmailClient>,
+    thread: ThreadId,
+    button: Button,
+) -> mail_core::Result<()> {
+    let applied = if button == Button::Archive {
+        mail_core::actions::set_archived(db, gmail_for, &[thread], true).await?
+    } else {
+        mail_core::actions::set_read(db, gmail_for, &[thread], true).await?
+    };
+    applied.error.map_or(Ok(()), Err)
+}
+
+/// Says what couldn't be done and why, with nothing from the email, as the
+/// person may have chosen to keep that out of notifications. It has the
+/// same buttons, so it can be tried again.
+fn failed_notice(thread: ThreadId, button: Button, why: &str) -> Notice {
+    Notice {
+        title: match button {
+            Button::Archive => "Couldn’t archive the conversation",
+            _ => "Couldn’t mark the conversation as read",
+        }
+        .into(),
+        body: why.into(),
+        thread: Some(thread),
+    }
 }
 
 /// Each notification's identifier carries its conversation, so a click
-/// can find it again: `thread:<n>:<thread id or "-">`. macOS only: the
-/// notification plugin used elsewhere can't report clicks.
+/// can find it again: `thread:<n>:<thread id or "-">`. macOS only: Linux
+/// numbers them itself, and a toast on Windows keeps its own handler.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn identifier(seq: u64, thread: Option<ThreadId>) -> String {
     let thread = thread.map_or("-".to_string(), |t| t.0.to_string());
@@ -52,8 +173,7 @@ pub fn install(app: &AppHandle) {
 }
 
 /// Removes the notifications already delivered (and any waiting): they can
-/// hold senders, subjects and sign-in codes. macOS and Linux; the Windows
-/// plugin has no way to take back a toast.
+/// hold senders, subjects and sign-in codes. macOS and Linux only.
 pub fn clear_all() {
     #[cfg(target_os = "macos")]
     if mac::available() {
@@ -76,7 +196,9 @@ pub fn show(app: &AppHandle, notices: Vec<Notice>) {
     for n in notices {
         linux::show(app, n);
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(windows)]
+    toasts::show(app, notices);
+    #[cfg(not(any(target_os = "linux", windows)))]
     {
         use tauri_plugin_notification::NotificationExt;
         for n in notices {
@@ -90,6 +212,61 @@ pub fn show(app: &AppHandle, notices: Vec<Notice>) {
     }
 }
 
+/// Windows' toasts. Pressing one works while the app runs, also once the
+/// toast has moved to the notification center.
+#[cfg(windows)]
+mod toasts {
+    use mail_core::mail::notify::Notice;
+    use tauri::AppHandle;
+    use tauri_winrt_notification::{Duration, Toast};
+
+    use super::{pressed, Button};
+
+    /// The name Windows shows the toast under: the installed app's (its
+    /// installer registers it), or PowerShell's for a build run from its
+    /// `target` folder, which Windows doesn't know. As the notification
+    /// plugin does.
+    fn app_id(app: &AppHandle) -> String {
+        let built_here = std::env::current_exe().ok().is_some_and(|exe| {
+            exe.parent()
+                .is_some_and(|dir| dir.ends_with("target/debug") || dir.ends_with("target/release"))
+        });
+        if built_here {
+            Toast::POWERSHELL_APP_ID.to_string()
+        } else {
+            app.config().identifier.clone()
+        }
+    }
+
+    pub fn show(app: &AppHandle, notices: Vec<Notice>) {
+        let app = app.clone();
+        // Showing one waits a moment, so not on the caller's thread.
+        std::thread::spawn(move || {
+            let id = app_id(&app);
+            for notice in notices {
+                let mut toast = Toast::new(&id)
+                    .title(&notice.title)
+                    .text1(&notice.body)
+                    .duration(Duration::Short);
+                if notice.thread.is_some() {
+                    for button in Button::ALL {
+                        toast = toast.add_button(button.label(), button.id());
+                    }
+                }
+                let app = app.clone();
+                let toast = toast.on_activated(move |action| {
+                    let button = action.as_deref().and_then(Button::from_id);
+                    pressed(&app, notice.thread, button, || {
+                        crate::keep_running::show_window(&app)
+                    });
+                    Ok(())
+                });
+                let _ = toast.show();
+            }
+        });
+    }
+}
+
 #[cfg(target_os = "macos")]
 mod mac {
     use std::sync::atomic::{AtomicU64, Ordering};
@@ -100,16 +277,19 @@ mod mac {
     use objc2::rc::Retained;
     use objc2::runtime::{Bool, NSObject, NSObjectProtocol, ProtocolObject};
     use objc2::{define_class, msg_send, ClassType};
-    use objc2_foundation::{NSBundle, NSError, NSString};
+    use objc2_foundation::{NSArray, NSBundle, NSError, NSSet, NSString};
     use objc2_user_notifications::{
-        UNAuthorizationOptions, UNMutableNotificationContent, UNNotification,
+        UNAuthorizationOptions, UNMutableNotificationContent, UNNotification, UNNotificationAction,
+        UNNotificationActionOptions, UNNotificationCategory, UNNotificationCategoryOptions,
         UNNotificationPresentationOptions, UNNotificationRequest, UNNotificationResponse,
         UNNotificationSound, UNUserNotificationCenter, UNUserNotificationCenterDelegate,
     };
     use tauri::AppHandle;
-    use tauri_specta::Event;
 
-    use super::{identifier, thread_of, NotificationOpenedEvent};
+    use super::{identifier, pressed, thread_of, Button};
+
+    /// The kind of notification that has the buttons.
+    const CONVERSATION: &str = "conversation";
 
     /// For the delegate, which macOS calls with no way to pass state.
     static APP: OnceLock<AppHandle> = OnceLock::new();
@@ -142,7 +322,7 @@ mod mac {
                     | UNNotificationPresentationOptions::Sound,));
             }
 
-            /// Clicked: bring the app forward and open the conversation.
+            /// Clicked, or one of its buttons pressed.
             #[unsafe(method(userNotificationCenter:didReceiveNotificationResponse:withCompletionHandler:))]
             fn did_receive(
                 &self,
@@ -151,12 +331,12 @@ mod mac {
                 done: &DynBlock<dyn Fn()>,
             ) {
                 let id = response.notification().request().identifier().to_string();
+                // A click has an identifier of Apple's, which isn't a button's.
+                let button = Button::from_id(&response.actionIdentifier().to_string());
                 if let Some(app) = APP.get() {
-                    crate::keep_running::show_window(app);
-                    let _ = NotificationOpenedEvent {
-                        thread_id: thread_of(&id),
-                    }
-                    .emit(app);
+                    pressed(app, thread_of(&id), button, || {
+                        crate::keep_running::show_window(app)
+                    });
                 }
                 done.call(());
             }
@@ -183,6 +363,7 @@ mod mac {
         // The center holds its delegate weakly; this one lives as long as
         // the app.
         std::mem::forget(delegate);
+        center.setNotificationCategories(&NSSet::from_retained_slice(&[buttons()]));
         // `Badge` is what lets the Dock show the unread count
         // (`badge.rs`): since macOS 12 the Dock ignores an app's badge
         // unless it asked for it here, and `set_badge_count` still says
@@ -203,6 +384,28 @@ mod mac {
         );
     }
 
+    /// The buttons under a conversation's notification. Those that change
+    /// mail ask for the password when pressed on a locked Mac; Reply brings
+    /// the app forward, which unlocks it too.
+    fn buttons() -> Retained<UNNotificationCategory> {
+        let actions = Button::ALL.map(|button| {
+            UNNotificationAction::actionWithIdentifier_title_options(
+                &NSString::from_str(button.id()),
+                &NSString::from_str(button.label()),
+                match button {
+                    Button::Reply => UNNotificationActionOptions::Foreground,
+                    _ => UNNotificationActionOptions::AuthenticationRequired,
+                },
+            )
+        });
+        UNNotificationCategory::categoryWithIdentifier_actions_intentIdentifiers_options(
+            &NSString::from_str(CONVERSATION),
+            &NSArray::from_retained_slice(&actions),
+            &NSArray::new(),
+            UNNotificationCategoryOptions::empty(),
+        )
+    }
+
     pub fn clear_all() {
         let center = UNUserNotificationCenter::currentNotificationCenter();
         center.removeAllDeliveredNotifications();
@@ -214,6 +417,9 @@ mod mac {
         content.setTitle(&NSString::from_str(&notice.title));
         content.setBody(&NSString::from_str(&notice.body));
         content.setSound(Some(&UNNotificationSound::defaultSound()));
+        if notice.thread.is_some() {
+            content.setCategoryIdentifier(&NSString::from_str(CONVERSATION));
+        }
         let id = identifier(SEQ.fetch_add(1, Ordering::Relaxed), notice.thread);
         let request = UNNotificationRequest::requestWithIdentifier_content_trigger(
             &NSString::from_str(&id),
@@ -434,14 +640,13 @@ mod linux {
     use mail_core::mail::notify::Notice;
     use mail_core::model::ThreadId;
     use tauri::{AppHandle, Manager};
-    use tauri_specta::Event;
     use zbus::blocking::{Connection, MessageIterator};
     use zbus::message::Type;
     use zbus::zvariant::Value;
     use zbus::{MatchRule, Message};
 
     use super::linux_state::{Key, Shown};
-    use super::NotificationOpenedEvent;
+    use super::{pressed, Button};
 
     const NAME: &str = "org.freedesktop.Notifications";
     const PATH: &str = "/org/freedesktop/Notifications";
@@ -511,12 +716,12 @@ mod linux {
         /// Starts listening on `connection`: `on_click` gets the
         /// conversation of a notification of this app's that was clicked
         /// (the "default" action, which GNOME, KDE and most others send for
-        /// a click on it), and the activation token the service sent with
-        /// the click, if any: on Wayland a window comes forward only with
-        /// one.
+        /// a click on it), the button if one was pressed instead, and the
+        /// activation token the service sent with it, if any: on Wayland a
+        /// window comes forward only with one.
         pub fn connect(
             connection: Connection,
-            on_click: impl Fn(Option<ThreadId>, Option<String>) + Send + 'static,
+            on_click: impl Fn(Option<ThreadId>, Option<Button>, Option<String>) + Send + 'static,
         ) -> zbus::Result<Service> {
             Self::start(connection, on_click, None, CALL_LIMIT)
         }
@@ -525,7 +730,7 @@ mod linux {
         #[cfg(test)]
         pub(crate) fn connect_within(
             connection: Connection,
-            on_click: impl Fn(Option<ThreadId>, Option<String>) + Send + 'static,
+            on_click: impl Fn(Option<ThreadId>, Option<Button>, Option<String>) + Send + 'static,
             limit: Duration,
         ) -> zbus::Result<Service> {
             Self::start(connection, on_click, None, limit)
@@ -537,7 +742,7 @@ mod linux {
         #[cfg(test)]
         pub(crate) fn connect_holding(
             connection: Connection,
-            on_click: impl Fn(Option<ThreadId>, Option<String>) + Send + 'static,
+            on_click: impl Fn(Option<ThreadId>, Option<Button>, Option<String>) + Send + 'static,
             hold: Hold,
         ) -> zbus::Result<Service> {
             Self::start(connection, on_click, Some(hold), CALL_LIMIT)
@@ -545,7 +750,7 @@ mod linux {
 
         fn start(
             connection: Connection,
-            on_click: impl Fn(Option<ThreadId>, Option<String>) + Send + 'static,
+            on_click: impl Fn(Option<ThreadId>, Option<Button>, Option<String>) + Send + 'static,
             hold: Option<Hold>,
             limit: Duration,
         ) -> zbus::Result<Service> {
@@ -602,8 +807,11 @@ mod linux {
                             };
                             let token = tokens.remove(&(sender.clone(), id));
                             let thread = listening.lock().unwrap().conversation(&sender, id);
-                            if let (Some(thread), "default") = (thread, action.as_str()) {
-                                on_click(thread, token);
+                            let button = Button::from_id(&action);
+                            if let Some(thread) = thread {
+                                if action == "default" || (button.is_some() && thread.is_some()) {
+                                    on_click(thread, button, token);
+                                }
                             }
                         }
                         Some("ActivationToken") => {
@@ -1038,6 +1246,12 @@ mod linux {
                     hold();
                 }
                 let title = notice.title.clone();
+                // Pairs of an action's name and its label. A service that
+                // shows no buttons ignores them.
+                let mut actions = vec!["default", "Open"];
+                if notice.thread.is_some() {
+                    actions.extend(Button::ALL.iter().flat_map(|b| [b.id(), b.label()]));
+                }
                 let dest = to.clone();
                 let reply = self.call(
                     &to,
@@ -1060,7 +1274,7 @@ mod linux {
                                 mail_core::brand::SHORT_NAME,
                                 title.as_str(),
                                 body.as_str(),
-                                vec!["default", "Open"],
+                                actions,
                                 hints,
                                 -1i32,
                             ),
@@ -1234,39 +1448,8 @@ mod linux {
         let app = app.clone();
         let connection = zbus::blocking::Connection::session().ok()?;
         let service = Arc::new(
-            Service::connect(connection, move |thread_id, token| {
-                if let Some(window) = app.get_webview_window("main") {
-                    let _ = window.unminimize();
-                    let _ = window.show();
-                    match token {
-                        // Activates the window with the service's token
-                        // (xdg-activation on Wayland), at once if it's
-                        // shown or as it's shown. Without a token, GNOME
-                        // leaves it behind the windows in front of it.
-                        Some(token) => {
-                            let shown = window.clone();
-                            let _ = window.run_on_main_thread(move || {
-                                use gtk::glib::prelude::ObjectExt;
-                                use gtk::prelude::{GtkWindowExt, WidgetExt};
-                                if let Ok(gtk) = shown.gtk_window() {
-                                    gtk.set_startup_id(&token);
-                                    // On X11 the ID only sets the window's
-                                    // user time, so it's raised as well;
-                                    // on Wayland a second request would
-                                    // be refused (GNOME then says the app
-                                    // is ready).
-                                    if gtk.display().type_().name() == "GdkX11Display" {
-                                        gtk.present();
-                                    }
-                                }
-                            });
-                        }
-                        None => {
-                            let _ = window.set_focus();
-                        }
-                    }
-                }
-                let _ = NotificationOpenedEvent { thread_id }.emit(&app);
+            Service::connect(connection, move |thread, button, token| {
+                pressed(&app, thread, button, || show_window(&app, token));
             })
             .ok()?,
         );
@@ -1278,6 +1461,42 @@ mod linux {
         }
         *current = Some(Arc::clone(&service));
         Some(service)
+    }
+
+    /// Brings the main window forward, with the activation token the service
+    /// sent for the click, if any.
+    fn show_window(app: &AppHandle, token: Option<String>) {
+        if let Some(window) = app.get_webview_window("main") {
+            let _ = window.unminimize();
+            let _ = window.show();
+            match token {
+                // Activates the window with the service's token
+                // (xdg-activation on Wayland), at once if it's
+                // shown or as it's shown. Without a token, GNOME
+                // leaves it behind the windows in front of it.
+                Some(token) => {
+                    let shown = window.clone();
+                    let _ = window.run_on_main_thread(move || {
+                        use gtk::glib::prelude::ObjectExt;
+                        use gtk::prelude::{GtkWindowExt, WidgetExt};
+                        if let Ok(gtk) = shown.gtk_window() {
+                            gtk.set_startup_id(&token);
+                            // On X11 the ID only sets the window's
+                            // user time, so it's raised as well;
+                            // on Wayland a second request would
+                            // be refused (GNOME then says the app
+                            // is ready).
+                            if gtk.display().type_().name() == "GdkX11Display" {
+                                gtk.present();
+                            }
+                        }
+                    });
+                }
+                None => {
+                    let _ = window.set_focus();
+                }
+            }
+        }
     }
 
     pub fn show(app: &AppHandle, notice: Notice) {
@@ -1313,6 +1532,7 @@ mod linux_tests {
     use zbus::zvariant::OwnedValue;
 
     use super::linux::Service;
+    use super::Button;
 
     /// Who posted each notification still shown; which it issued and which
     /// closes it accepted; which closes to refuse; whether to stop
@@ -1325,6 +1545,8 @@ mod linux_tests {
         issued: Arc<Mutex<Vec<u32>>>,
         /// The bodies posted, as received.
         bodies: Arc<Mutex<Vec<String>>>,
+        /// The actions posted, as received.
+        actions: Arc<Mutex<Vec<Vec<String>>>>,
         closed: Arc<Mutex<Vec<u32>>>,
         /// Every close asked for, and whether it was refused.
         attempts: Arc<Mutex<Vec<(u32, bool)>>>,
@@ -1366,7 +1588,7 @@ mod linux_tests {
             _icon: &str,
             _summary: &str,
             body: &str,
-            _actions: Vec<String>,
+            actions: Vec<String>,
             _hints: HashMap<String, OwnedValue>,
             _timeout: i32,
         ) -> zbus::fdo::Result<u32> {
@@ -1382,6 +1604,7 @@ mod linux_tests {
             owners.insert(id, sender);
             self.issued.lock().unwrap().push(id);
             self.bodies.lock().unwrap().push(body.to_string());
+            self.actions.lock().unwrap().push(actions);
             Ok(id)
         }
 
@@ -1516,7 +1739,7 @@ mod linux_tests {
 
     fn connect(bus: &Bus) -> (Service, mpsc::Receiver<Option<ThreadId>>) {
         let (clicked, clicks) = mpsc::channel();
-        let service = Service::connect(client(bus), move |thread, _token| {
+        let service = Service::connect(client(bus), move |thread, _button, _token| {
             let _ = clicked.send(thread);
         })
         .unwrap();
@@ -1533,7 +1756,7 @@ mod linux_tests {
         eventually("both posted", || service.shown() == [1, 2]);
 
         // Another action, or a notification that isn't the app's: nothing.
-        emit(&server, "ActionInvoked", &(2u32, "reply"));
+        emit(&server, "ActionInvoked", &(2u32, "snooze"));
         emit(&server, "ActionInvoked", &(99u32, "default"));
         // A click, and the close a desktop sends right after it.
         emit(&server, "ActionInvoked", &(1u32, "default"));
@@ -1545,11 +1768,56 @@ mod linux_tests {
     }
 
     #[test]
+    fn only_a_conversation_has_buttons_and_each_says_which_was_pressed() {
+        let Some(bus) = bus() else { return };
+        let fake = Fake::default();
+        let server = serve(&bus, &fake);
+        let (clicked, clicks) = mpsc::channel();
+        let service = Service::connect(client(&bus), move |thread, button, _token| {
+            let _ = clicked.send((thread, button));
+        })
+        .unwrap();
+        service.post(notice(42));
+        service.post(Notice {
+            title: "5 new messages".into(),
+            body: "Inbox".into(),
+            thread: None,
+        });
+        eventually("both posted", || service.shown() == [1, 2]);
+        assert_eq!(
+            *fake.actions.lock().unwrap(),
+            [
+                vec![
+                    "default",
+                    "Open",
+                    "archive",
+                    "Archive",
+                    "markRead",
+                    "Mark as read",
+                    "reply",
+                    "Reply"
+                ],
+                vec!["default", "Open"],
+            ]
+        );
+        // A button the summary doesn't have: nothing.
+        emit(&server, "ActionInvoked", &(2u32, "archive"));
+        for button in Button::ALL {
+            emit(&server, "ActionInvoked", &(1u32, button.id()));
+            assert_eq!(
+                clicks.recv_timeout(Duration::from_secs(5)).unwrap(),
+                (Some(ThreadId(42)), Some(button))
+            );
+        }
+        assert!(clicks.recv_timeout(Duration::from_millis(300)).is_err());
+    }
+
+    #[test]
     fn a_click_carries_the_activation_token_sent_for_it() {
         let Some(bus) = bus() else { return };
         let server = serve(&bus, &Fake::default());
         let (clicked, clicks) = mpsc::channel();
-        let service = Service::connect(client(&bus), move |thread, token| {
+        let service = Service::connect(client(&bus), move |thread, _button, token| {
             let _ = clicked.send((thread, token));
         })
         .unwrap();
@@ -1823,7 +2091,7 @@ mod linux_tests {
     const LIMIT: Duration = Duration::from_millis(300);
 
     fn connect_within(bus: &Bus) -> Service {
-        Service::connect_within(client(bus), |_, _| {}, LIMIT).unwrap()
+        Service::connect_within(client(bus), |_, _, _| {}, LIMIT).unwrap()
     }
 
     /// Roadmap 0.7.0 → Bugs: a service that stays on the bus but never
@@ -2181,7 +2449,7 @@ mod linux_tests {
             let (clicked, clicks) = mpsc::channel();
             let service = Service::connect_holding(
                 client(&bus),
-                move |thread, _token| {
+                move |thread, _button, _token| {
                     let _ = clicked.send(thread);
                 },
                 Box::new(move || {
@@ -2396,5 +2664,24 @@ mod tests {
         );
         assert_eq!(thread_of(&identifier(4, None)), None);
         assert_eq!(thread_of("someone-else:1:42"), None);
+    }
+
+    #[test]
+    fn a_button_is_known_by_its_name_and_a_click_is_none() {
+        for button in Button::ALL {
+            assert_eq!(Button::from_id(button.id()), Some(button));
+        }
+        assert_eq!(
+            Button::from_id("com.apple.UNNotificationDefaultActionIdentifier"),
+            None
+        );
+    }
+
+    #[test]
+    fn a_failure_says_what_and_why_and_can_be_tried_again() {
+        let notice = failed_notice(ThreadId(42), Button::Archive, "network error: offline");
+        assert_eq!(notice.title, "Couldn’t archive the conversation");
+        assert_eq!(notice.body, "network error: offline");
+        assert_eq!(notice.thread, Some(ThreadId(42)));
     }
 }

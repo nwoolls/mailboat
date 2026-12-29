@@ -2422,11 +2422,13 @@ export type NotificationContent =
 "nothing";
 
 /**
- *  A new-mail notification was clicked: show this conversation (`None`:
- *  the "N new messages" summary, which only brings the app forward).
+ *  A new-mail notification was clicked, or its Reply button (`reply`): show
+ *  this conversation (`None`: the "N new messages" summary, which only
+ *  brings the app forward).
  */
 export type NotificationOpenedEvent = {
 	threadId: ThreadId | null,
+	reply: boolean,
 };
 
 /**

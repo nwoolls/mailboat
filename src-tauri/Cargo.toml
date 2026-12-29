@@ -74,6 +74,10 @@ zbus = "5"
 gtk = "0.19"
 
 [target.'cfg(windows)'.dependencies]
+# New-mail notifications that report a click or a button, also from the
+# notification center (src/notifications.rs). Already in the build through
+# the notification plugin, at the same version.
+tauri-winrt-notification = "0.8"
 # Copy on Windows (sign-in codes, tracking numbers, links: src/email_menu.rs).
 # 1Password's clipboard crate, text only (no images, so no image decoder).
 # The Mac uses NSPasteboard, Linux GTK's own clipboard (which keeps serving
@@ -112,7 +116,7 @@ objc2-web-kit = { version = "0.3", default-features = false, features = ["std", 
 # (src/tooltips.rs).
 # NSUserDefaults, NSDictionary and NSValue (NSNumber): spell checking as
 # you type (src/spelling.rs).
-objc2-foundation = { version = "0.3", features = ["NSData", "NSBundle", "NSURL", "NSString", "NSError", "NSArray", "NSGeometry", "NSNotification", "NSOperation", "NSUserDefaults", "NSDictionary", "NSValue", "block2"] }
+objc2-foundation = { version = "0.3", features = ["NSData", "NSBundle", "NSURL", "NSString", "NSError", "NSArray", "NSGeometry", "NSNotification", "NSOperation", "NSUserDefaults", "NSDictionary", "NSValue", "NSSet", "block2"] }
 # SMAppService: the app opening at login (src/login_item.rs), macOS 13 and
 # later. Same family and version as above; only the one class.
 objc2-service-management = { version = "0.3", default-features = false, features = ["std", "SMAppService", "objc2", "objc2-foundation"] }
@@ -125,4 +129,4 @@ objc2-quick-look-ui = { version = "0.3", default-features = false, features = ["
 # New-mail notifications through macOS's own notification center, so a
 # click can open its conversation (src/notifications.rs); the notification
 # plugin can't report clicks on macOS. Same family and version as above.
-objc2-user-notifications = { version = "0.3", default-features = false, features = ["std", "bitflags", "block2", "UNUserNotificationCenter", "UNNotification", "UNNotificationContent", "UNNotificationRequest", "UNNotificationResponse", "UNNotificationSound", "UNNotificationTrigger"] }
+objc2-user-notifications = { version = "0.3", default-features = false, features = ["std", "bitflags", "block2", "UNUserNotificationCenter", "UNNotification", "UNNotificationAction", "UNNotificationCategory", "UNNotificationContent", "UNNotificationRequest", "UNNotificationResponse", "UNNotificationSound", "UNNotificationTrigger"] }

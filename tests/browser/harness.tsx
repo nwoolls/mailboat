@@ -741,7 +741,10 @@ if (new URLSearchParams(location.search).has("importRunning"))
 /** `&summary=live`: the AI summary and mail events behave as in the app. */
 const summaryLive = new URLSearchParams(location.search).get("summary") === "live";
 const mailtoLate = new URLSearchParams(location.search).get("mailto") === "late";
-/** `&syncEvents`: the test sends sync status events (`window.__syncStatus`). */
+/**
+ * `&syncEvents`: the test sends sync status events (`window.__syncStatus`)
+ * and clicks on new-mail notifications (`window.__notificationOpened`).
+ */
 const syncEvents = new URLSearchParams(location.search).has("syncEvents");
 /** `&offerEvents=1` (updates): `window.__offerUpdate(version)` sends Rust's
  *  "update available" event, as a look nobody asked for does. */
@@ -795,6 +798,11 @@ if (summaryLive)
  * (`&syncEvents`, then `window.__syncStatus("authError")`): Google signing
  * it out, and a sync pass working again after sign-in.
  */
+(
+  window as unknown as { __notificationOpened: (threadId: number, reply: boolean) => Promise<void> }
+).__notificationOpened = (threadId, reply) =>
+  emit("notification-opened-event", { threadId, reply });
+
 (window as unknown as { __syncStatus: (status: string) => Promise<void> }).__syncStatus = (
   status,
 ) =>

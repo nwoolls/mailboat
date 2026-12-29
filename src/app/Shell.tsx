@@ -1831,9 +1831,10 @@ export function Shell() {
   // A clicked new-mail notification opens its conversation, as in Mail:
   // in the list if it's there, otherwise from the Inbox (Settings, if
   // open, makes way). Read through a ref so the listener stays put.
-  const openNotified = useRef<(id: ThreadId) => void>(() => {});
+  // Its Reply button starts a reply there too.
+  const openNotified = useRef<(id: ThreadId, reply?: boolean) => void>(() => {});
   useEffect(() => {
-    openNotified.current = (id) => {
+    openNotified.current = (id, reply = false) => {
       setSettings(null);
       setSubscriptions(null);
       if (!threads.some((t) => t.id === id))
@@ -1842,12 +1843,13 @@ export function Shell() {
       setSelectedId(id);
       setCursorId(id);
       setReaderOpen(true);
+      if (reply) void compose.startReply("reply", id);
     };
   });
   useEffect(() => {
     if (!IS_TAURI) return;
     const unlisten = events.notificationOpenedEvent.listen(({ payload }) => {
-      if (payload.threadId !== null) openNotified.current(payload.threadId);
+      if (payload.threadId !== null) openNotified.current(payload.threadId, payload.reply);
     });
     return () => void unlisten.then((fn) => fn());
   }, []);
