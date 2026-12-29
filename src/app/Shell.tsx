@@ -1960,6 +1960,7 @@ export function Shell() {
       case "spam":
         if (command.action) act(command.action, ids);
         return;
+      case "important":
       case "mute":
         if (command.action)
           act(
@@ -2296,6 +2297,21 @@ export function Shell() {
           e.preventDefault();
           act(
             action,
+            rows.map((t) => t.id),
+          );
+        }
+        return;
+      }
+      // Gmail's keys for important and not important: each does one thing,
+      // whatever the rows show, which can be behind (an Undo on its way).
+      // Rust leaves the ones already so alone.
+      if (plain && ["=", "+", "-"].includes(e.key)) {
+        const important = e.key !== "-";
+        const rows = labelableRows(targets);
+        if (rows.length > 0) {
+          e.preventDefault();
+          act(
+            { kind: "important", important },
             rows.map((t) => t.id),
           );
         }
@@ -3253,7 +3269,7 @@ export function Shell() {
             ),
             ...conversationList.filter(
               (c) =>
-                ["mute", "filterLike", "block", "original", "print"].includes(c.id) ||
+                ["important", "mute", "filterLike", "block", "original", "print"].includes(c.id) ||
                 // Only for an email you sent, as in the right-click menu.
                 (c.id === "saveAsTemplate" && c.enabled),
             ),

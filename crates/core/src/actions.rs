@@ -27,6 +27,7 @@ use crate::model::{AccountId, LabelId, LabelKind, MessageId, ThreadId};
 const UNREAD: &str = "UNREAD";
 const INBOX: &str = "INBOX";
 const STARRED: &str = "STARRED";
+const IMPORTANT: &str = "IMPORTANT";
 const TRASH: &str = "TRASH";
 const SPAM: &str = "SPAM";
 
@@ -51,6 +52,9 @@ struct AccountPlan {
     threads: Vec<(ThreadId, String)>,
     add: Vec<String>,
     remove: Vec<String>,
+    /// A thread this holds for is as asked already: it's left alone, and
+    /// nothing is sent for it. Read in `apply`, under the change's own lock.
+    already: Option<fn(&ThreadBefore) -> bool>,
 }
 
 /// What a conversation's row said just before an action changed it, so Undo
@@ -63,6 +67,7 @@ pub struct ThreadBefore {
     pub thread: ThreadId,
     pub unread: bool,
     pub starred: bool,
+    pub important: bool,
     pub in_inbox: bool,
     pub in_trash: bool,
     pub in_spam: bool,
@@ -76,6 +81,7 @@ fn thread_before(conn: &Connection, thread: ThreadId) -> Result<ThreadBefore> {
         thread,
         unread: row.unread,
         starred: row.starred,
+        important: row.important,
         in_inbox: row.in_inbox,
         in_trash: row.in_trash,
         in_spam: row.in_spam,
@@ -170,6 +176,7 @@ fn system_plan(
                 threads,
                 add: add.iter().map(|s| s.to_string()).collect(),
                 remove: remove.iter().map(|s| s.to_string()).collect(),
+                already: None,
             };
             (account, plan)
         })
@@ -204,9 +211,14 @@ async fn apply(
     for (_, plan) in &plans {
         for (thread, _) in &plan.threads {
             let mut saved = Vec::new();
-            let prepared = (|| -> Result<()> {
+            let prepared = (|| -> Result<bool> {
                 let mut conn = db.conn();
-                applied.before.push(thread_before(&conn, *thread)?);
+                let before = thread_before(&conn, *thread)?;
+                let already = plan.already.is_some_and(|already| already(&before));
+                applied.before.push(before);
+                if already {
+                    return Ok(false);
+                }
                 for label in plan.add.iter().chain(&plan.remove) {
                     saved.push(store::label_snapshot(&conn, *thread, label)?);
                 }
@@ -216,12 +228,13 @@ async fn apply(
                 for label in &plan.remove {
                     store::set_thread_label(&mut conn, *thread, label, false)?;
                 }
-                Ok(())
+                Ok(true)
             })();
             match prepared {
-                Ok(()) => {
+                Ok(true) => {
                     snapshots.insert(*thread, saved);
                 }
+                Ok(false) => applied.changed.push(*thread),
                 // Removed by a sync since it was planned (code review): what
                 // changed is put back, it isn't sent, and it counts as
                 // refused; the others still go.
@@ -402,6 +415,31 @@ pub async fn set_starred(
     apply(db, gmail_for, plans, Remote::Modify).await?.finish()
 }
 
+/// Marks threads important, or not (every message, as `set_starred` does).
+/// Gmail also learns from it which mail to mark on its own. One already so
+/// (important when any of its messages is, as its row says) is left alone,
+/// so Undo, which goes by `ThreadBefore`, has nothing to put back there.
+pub async fn set_important(
+    db: &Db,
+    gmail_for: impl Fn(AccountId) -> Result<GmailClient>,
+    threads: &[ThreadId],
+    important: bool,
+) -> Result<Applied> {
+    let mut plans = if important {
+        system_plan(db, threads, &[IMPORTANT], &[])?
+    } else {
+        system_plan(db, threads, &[], &[IMPORTANT])?
+    };
+    for plan in plans.values_mut() {
+        plan.already = Some(if important {
+            |t| t.important
+        } else {
+            |t| !t.important
+        });
+    }
+    apply(db, gmail_for, plans, Remote::Modify).await?.finish()
+}
+
 /// Moves threads to the Trash, or takes them out. Gmail empties the Trash
 /// itself after 30 days; deleting forever needs a broader scope than
 /// the app asks for. The cached copy mirrors what Gmail does: trashing
@@ -471,11 +509,13 @@ pub async fn set_muted(
                 threads,
                 add: vec![label],
                 remove: vec![INBOX.to_string()],
+                already: None,
             },
             Ok(Some(label)) => AccountPlan {
                 threads,
                 add: Vec::new(),
                 remove: vec![label],
+                already: None,
             },
             // No mute label in the account: nothing there is muted.
             Ok(None) => {
@@ -694,6 +734,7 @@ pub async fn move_to_label(
             threads: vec![(thread, gmail_id)],
             add: vec![to.clone()],
             remove: remove.into_iter().collect(),
+            already: None,
         };
         if wholly_trashed {
             out_of_trash.push((account, plan));

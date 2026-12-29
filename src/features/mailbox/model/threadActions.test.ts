@@ -52,6 +52,7 @@ const thread = (id: number, over: Partial<ThreadSummary> = {}): ThreadSummary =>
   inSpam: false,
   signInCode: null,
   muted: false,
+  important: false,
   nudge: null,
   ...over,
 });
@@ -639,6 +640,36 @@ describe("undoActions", () => {
     expect(undoActions({ kind: "trash", trashed: true }, [id(9)], new Map())).toEqual([
       { action: { kind: "trash", trashed: false }, ids: [id(9)] },
     ]);
+  });
+});
+
+describe("Mark as important", () => {
+  const plain = thread(1);
+  const marked = thread(2, { important: true });
+  const mark = { kind: "important", important: true } as const;
+  const unmark = { kind: "important", important: false } as const;
+  it("marks unless every conversation already is, and says so", () => {
+    expect(toggleFor("important", [plain, marked])).toEqual(mark);
+    expect(toggleFor("important", [marked])).toEqual(unmark);
+    expect(actionLabel(unmark)).toBe("Mark as not important");
+    expect(actionMessage(mark, 1)).toBe("Conversation marked important");
+    expect(actionMessage(unmark, 3)).toBe("3 conversations marked not important");
+  });
+  it("leaves only the Important view, when unmarked", () => {
+    const view = { kind: "system", label: "important" } as const;
+    expect(leavesView(unmark, view)).toBe(true);
+    expect(leavesView(mark, view)).toBe(false);
+    expect(leavesView(unmark, inbox)).toBe(false);
+    expect(updateSummary(mark, plain)).toEqual({ ...plain, important: true });
+  });
+  it("is undone by the other, on the ones it changed", () => {
+    const before = new Map([
+      [id(1), plain],
+      [id(2), marked],
+    ]);
+    expect(undoActions(mark, [id(1), id(2)], before)).toEqual([{ action: unmark, ids: [id(1)] }]);
+    expect(undoActions(unmark, [id(1), id(2)], before)).toEqual([{ action: mark, ids: [id(2)] }]);
+    expect(undoMessage(mark, [id(1)], before)).toBe("Conversation marked not important");
   });
 });
 

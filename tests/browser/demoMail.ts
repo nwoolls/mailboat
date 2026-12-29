@@ -134,6 +134,7 @@ export function threadOf(c: DemoConversation, id: number) {
     inSpam: false,
     signInCode: null,
     muted: false,
+    important: c.labels?.includes("IMPORTANT") ?? false,
     nudge: null as {
       kind: "reply" | "waiting";
       messageId: number;

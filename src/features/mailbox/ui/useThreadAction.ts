@@ -186,6 +186,8 @@ function send(ids: ThreadId[], action: ThreadAction): Promise<ThreadsChanged> {
       return unwrap(commands.threadsSetArchived(ids, action.archived));
     case "star":
       return unwrap(commands.threadsSetStarred(ids, action.starred));
+    case "important":
+      return unwrap(commands.threadsSetImportant(ids, action.important));
     case "trash":
       return unwrap(commands.threadsSetTrashed(ids, action.trashed));
     case "spam":

@@ -1032,6 +1032,26 @@ pub async fn threads_set_starred(
     .map_err(AppError::from)
 }
 
+/// Marks threads important, or not. Routed per account like
+/// `threads_set_read`.
+#[tauri::command]
+#[specta::specta]
+pub async fn threads_set_important(
+    state: State<'_, AppState>,
+    thread_ids: Vec<ThreadId>,
+    important: bool,
+) -> CmdResult<ThreadsChanged> {
+    mail_core::actions::set_important(
+        &state.db,
+        |account| state.gmail_for(account),
+        &thread_ids,
+        important,
+    )
+    .await
+    .map(ThreadsChanged::from)
+    .map_err(AppError::from)
+}
+
 /// Moves threads to the Trash, or restores them. Routed per account like
 /// `threads_set_read`.
 #[tauri::command]

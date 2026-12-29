@@ -83,6 +83,8 @@ export const SHORTCUTS: { group: string; keys: [string, string][] }[] = [
       [IS_MAC ? "⌫" : "Delete", "Move to Trash (or Archive, in Settings)"],
       ["u", "Mark as read / unread"],
       ["s", "Star / Unstar"],
+      ["= or +", "Mark as important"],
+      ["-", "Mark as not important"],
       ["!", "Report spam / Not spam"],
       ["v", "Move to a label, Inbox, Spam or Trash"],
       ["l", "Labels"],

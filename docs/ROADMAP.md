@@ -14680,6 +14680,9 @@ Releasing).*
       - The line above Send (no subject, missing attachment, Reply all
         when Bcc'd): a `docs/FEATURES.md` line. Nothing new leaves the
         computer. Demo mode can show the first two in a new message.
+      - Mark as important, or not important: a `docs/FEATURES.md` line with
+        its keys. Nothing new leaves the computer but the change to Gmail,
+        like a star. Demo mode can show it.
       - Send-as aliases count as you: nothing on the website or in
         `docs/FEATURES.md`; a line among the smaller changes is enough.
 
@@ -14800,12 +14803,17 @@ shouldn't wait for one, it moves out again, with a note.*
       conversation must stay in the Inbox.
       Permission: existing (`gmail.modify`). Effort: low to medium
 
-- [ ] Mark as important, or not important *(app survey, owner,
+- [x] Mark as important, or not important *(app survey, owner,
       2026-12-28)*. An action on conversations, with Undo, in the menus and
-      ⌘K. Today the app shows Important and rules can set it, but a person
-      can't. Gmail's keys are `=` or `+` for important and `-` for not
+      ⌘K. The app showed Important and rules could set it, but a person
+      couldn't. Gmail's keys are `=` or `+` for important and `-` for not
       important.
       Permission: existing (`gmail.modify`). Effort: low
+      Built on 2026-12-28: after Star in the right-click and Message menus and
+      ⌘K, and in the toolbar's More menu. A conversation already marked that
+      way is left alone, so Undo doesn't change it either. It isn't offered
+      for a conversation that is only a draft. The row doesn't show the mark,
+      so a toast says what was done.
 
 - [ ] Find in this conversation *(app survey, owner, 2026-12-28)*. ⌘F
       (Ctrl+F on Windows and Linux) opens a small bar in the reader with

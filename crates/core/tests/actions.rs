@@ -460,6 +460,7 @@ async fn before_leaves_out_a_change_gmail_refused() {
             in_trash: false,
             in_spam: false,
             muted: false,
+            important: false,
         }]
     );
 }
@@ -789,6 +790,87 @@ async fn star_and_unstar() {
         .unwrap();
     assert!(!query::thread_summary(&db.conn(), t1).unwrap().starred);
     assert!(in_view(&db, a, starred).is_empty());
+}
+
+/// How many of the conversation's emails have Gmail's IMPORTANT.
+fn important_emails(db: &Db, thread: ThreadId) -> i64 {
+    db.conn()
+        .query_row(
+            "SELECT count(*) FROM message_labels ml JOIN labels l ON l.id = ml.label_id
+             JOIN messages m ON m.id = ml.message_id
+             WHERE m.thread_id = ?1 AND l.gmail_label_id = 'IMPORTANT'",
+            [thread],
+            |r| r.get(0),
+        )
+        .unwrap()
+}
+
+#[tokio::test]
+async fn one_already_important_is_left_alone() {
+    let server = MockServer::start().await;
+    Mock::given(wiremock::matchers::any())
+        .respond_with(ResponseTemplate::new(500))
+        .expect(0)
+        .mount(&server)
+        .await;
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "a");
+    let t1 = load_t1(&db, a);
+    // Gmail marked one of its two emails, as sync can just before the key.
+    store::set_thread_label(&mut db.conn(), t1, "IMPORTANT", true).unwrap();
+    db.conn()
+        .execute(
+            "DELETE FROM message_labels
+             WHERE message_id = (SELECT max(id) FROM messages WHERE thread_id = ?1)
+               AND label_id = (SELECT id FROM labels
+                               WHERE account_id = ?2 AND gmail_label_id = 'IMPORTANT')",
+            rusqlite::params![t1, a],
+        )
+        .unwrap();
+    assert_eq!(important_emails(&db, t1), 1);
+    let gmail_for = |_: AccountId| Ok::<GmailClient, CoreError>(client(&server.uri()).0);
+    let applied = actions::set_important(&db, gmail_for, &[t1], true)
+        .await
+        .unwrap();
+    // Nothing sent and nothing changed; `before` says so, for Undo.
+    assert_eq!(applied.changed, vec![t1]);
+    assert!(applied.before[0].important);
+    assert_eq!(important_emails(&db, t1), 1);
+}
+
+#[tokio::test]
+async fn mark_important_and_not_important() {
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "a");
+    let t1 = load_t1(&db, a);
+    let view = MailView::System {
+        label: SystemLabel::Important,
+    };
+    for (important, body) in [
+        (
+            true,
+            serde_json::json!({ "addLabelIds": ["IMPORTANT"], "removeLabelIds": [] }),
+        ),
+        (
+            false,
+            serde_json::json!({ "addLabelIds": [], "removeLabelIds": ["IMPORTANT"] }),
+        ),
+    ] {
+        let was = query::thread_summary(&db.conn(), t1).unwrap().important;
+        let server = expect_post("/gmail/v1/users/me/threads/t1/modify", Some(body)).await;
+        let gmail_for = |_: AccountId| Ok::<GmailClient, CoreError>(client(&server.uri()).0);
+        let applied = actions::set_important(&db, gmail_for, &[t1], important)
+            .await
+            .unwrap();
+        // For Undo: as it was, not as it is.
+        assert_eq!(applied.before[0].important, was);
+        let now = query::thread_summary(&db.conn(), t1).unwrap();
+        assert_eq!(now.important, important);
+        assert!(now.in_inbox, "it stays where it is");
+        assert_eq!(important_emails(&db, t1), if important { 2 } else { 0 });
+        let listed = in_view(&db, a, view.clone());
+        assert_eq!(listed == vec![t1], important);
+    }
 }
 
 #[tokio::test]

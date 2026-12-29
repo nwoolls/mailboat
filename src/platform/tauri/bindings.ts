@@ -126,6 +126,11 @@ export const commands = {
 	/**  Stars or unstars threads. Routed per account like `threads_set_read`. */
 	threadsSetStarred: (threadIds: ThreadId[], starred: boolean) => typedError<ThreadsChanged, AppError>(__TAURI_INVOKE("threads_set_starred", { threadIds, starred })),
 	/**
+	 *  Marks threads important, or not. Routed per account like
+	 *  `threads_set_read`.
+	 */
+	threadsSetImportant: (threadIds: ThreadId[], important: boolean) => typedError<ThreadsChanged, AppError>(__TAURI_INVOKE("threads_set_important", { threadIds, important })),
+	/**
 	 *  Moves threads to the Trash, or restores them. Routed per account like
 	 *  `threads_set_read`.
 	 */
@@ -3288,6 +3293,7 @@ export type ThreadBefore = {
 	thread: ThreadId,
 	unread: boolean,
 	starred: boolean,
+	important: boolean,
 	inInbox: boolean,
 	inTrash: boolean,
 	inSpam: boolean,
@@ -3348,6 +3354,8 @@ export type ThreadSummary = {
 	signInCode: string | null,
 	/**  Muted (`mute`): carries the app's mute label in its account. */
 	muted: boolean,
+	/**  Has Gmail's IMPORTANT label on any of its emails. */
+	important: boolean,
 	/**
 	 *  Needs the person's reply, or waits on someone else's (`nudges`).
 	 *  Only the app's own lists and reader fill it in (`nudges::mark`).
