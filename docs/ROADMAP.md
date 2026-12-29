@@ -14918,8 +14918,10 @@ shouldn't wait for one, it moves out again, with a note.*
             wrong in a longer name, or a known name put in front of another
             domain counts. A link counts when its text is an address on
             another site, except in mailing lists and quoted emails. Mail
-            from a domain the person knows isn't checked, links included,
-            and that covers a mail service many people share.
+            from a domain the person knows isn't checked, links included.
+            On a mail service anyone can join (Gmail, Yahoo), only an
+            address they've written to, or their own, is skipped (owner,
+            2026-12-29).
       - [ ] Try them on the owner's own mail, on their computer, and count
             how many of the emails they pick are wrong *(needs the owner)*.
             Only the conclusion is written down.

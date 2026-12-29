@@ -50,6 +50,43 @@ const LINK_CHECKERS: &[&str] = &[
     "barracudanetworks.com",
 ];
 
+/// Mail services anyone can get an address at: knowing one of these domains
+/// says nothing about who is writing. By name for those with an ending per
+/// country (`yahoo.co.uk`), by whole domain where the name is a common word.
+/// One that's missing is treated as a company's.
+const SHARED_NAMES: &[&str] = &[
+    "aol",
+    "fastmail",
+    "gmail",
+    "gmx",
+    "googlemail",
+    "hotmail",
+    "icloud",
+    "outlook",
+    "proton",
+    "protonmail",
+    "rocketmail",
+    "yahoo",
+    "yandex",
+    "ymail",
+];
+const SHARED_DOMAINS: &[&str] = &[
+    "hey.com",
+    "live.com",
+    "mac.com",
+    "mail.com",
+    "mail.ru",
+    "me.com",
+    "msn.com",
+    "naver.com",
+    "pm.me",
+    "qq.com",
+    "tuta.com",
+    "web.de",
+    "zoho.com",
+    "zohomail.com",
+];
+
 /// The domains the person deals with (as `site` gives them): their own
 /// accounts', those they've written to, and those that have written to them
 /// for a while. Read once for many emails.
@@ -124,13 +161,15 @@ impl Known {
 }
 
 /// What looks suspicious in one email. Empty for one the person sent, one
-/// from someone they've written to and one from a domain they know.
+/// from someone they've written to and one from a domain they know. On a
+/// shared mail service only the address counts, not the domain.
 pub fn check(conn: &Connection, known: &Known, message: MessageId) -> Result<Vec<Suspicion>> {
     let row: Option<(Option<String>, Option<String>, bool)> = conn
         .query_row(
             "SELECT m.from_email, m.list_json,
                EXISTS (SELECT 1 FROM message_labels ml JOIN labels l ON l.id = ml.label_id
                        WHERE ml.message_id = m.id AND l.gmail_label_id IN ('SENT', 'DRAFT'))
+               OR EXISTS (SELECT 1 FROM accounts a WHERE lower(a.email) = lower(m.from_email))
              FROM messages m WHERE m.id = ?1",
             [message],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
@@ -142,7 +181,8 @@ pub fn check(conn: &Connection, known: &Known, message: MessageId) -> Result<Vec
     let Some(domain) = host_of(&sender).and_then(site) else {
         return Ok(Vec::new());
     };
-    if mine || known.0.contains(&domain) || contacts::wrote_to(conn, &sender)? {
+    let known_company = known.0.contains(&domain) && !is_shared(&domain);
+    if mine || known_company || contacts::wrote_to(conn, &sender)? {
         return Ok(Vec::new());
     }
     let mut found = Vec::new();
@@ -175,7 +215,7 @@ fn is_not_a_list(list_json: Option<&str>) -> bool {
 ///
 /// Left alone: links in a quoted email, text that isn't wholly an address,
 /// the sender's own site (its links can go through a service that counts
-/// clicks), a link that carries the address shown (`?url=https://…`), and
+/// clicks; a shared mail service isn't the sender's), a link that carries the address shown (`?url=https://…`), and
 /// companies' link checkers.
 fn misleading_link(known: &Known, sender: &str, html: &str) -> Option<Suspicion> {
     anchors(html).into_iter().find_map(|(href, text)| {
@@ -189,7 +229,7 @@ fn misleading_link(known: &Known, sender: &str, html: &str) -> Option<Suspicion>
         let goes_to = site(host).unwrap_or_else(|| host.to_string());
         let same_name = split(&shown).map(|s| s.0) == split(&goes_to).map(|s| s.0);
         if same_name
-            || shown == sender
+            || (shown == sender && !is_shared(sender))
             || LINK_CHECKERS.contains(&goes_to.as_str())
             || carries(&target, &shown)
         {
@@ -285,6 +325,11 @@ fn site(host: &str) -> Option<String> {
     }
     let domain = psl::domain_str(&host)?;
     Some(domain.to_string())
+}
+
+/// Whether anyone can get an address at `site`.
+fn is_shared(site: &str) -> bool {
+    SHARED_DOMAINS.contains(&site) || split(site).is_some_and(|s| SHARED_NAMES.contains(&s.0))
 }
 
 /// A site's name and its ending: `example` and `co.uk`.
@@ -591,19 +636,75 @@ mod tests {
         assert_eq!(mail.check(m), []);
     }
 
-    #[test]
-    fn links_are_judged_only_in_mail_known_not_to_be_a_lists() {
-        let mut mail = Mail::new();
-        let m = mail.add("help@somewhere.example", ME, &["INBOX"], 1);
-        let html = "<a href=\"https://evil.test\">https://shop.example</a>";
+    /// Gives an email a body with a link that shows one site and goes to another.
+    fn mislead(mail: &Mail, message: MessageId, shown: &str) {
+        let html = format!("<a href=\"https://evil.test\">https://{shown}</a>");
         mail.0
             .conn()
             .execute(
                 "INSERT INTO message_bodies (message_id, account_id, html, parts_version, fetched_at)
                  VALUES (?1, ?4, ?2, ?3, 0)",
-                params![m, html, store::PARTS_VERSION, mail.1],
+                params![message, html, store::PARTS_VERSION, mail.1],
             )
             .unwrap();
+    }
+
+    #[test]
+    fn a_shared_mail_service_you_know_vouches_for_no_one_on_it() {
+        let mut mail = Mail::new();
+        accounts::upsert(
+            &mail.0.conn(),
+            &accounts::NewAccount {
+                google_sub: "b",
+                email: "alex@gmail.example",
+                display_name: None,
+                avatar_url: None,
+                oauth_client: "default",
+            },
+        )
+        .unwrap();
+        // Someone at a company and someone at each service, written to.
+        for to in ["maya@harborbank.example", "maya@yahoo.example"] {
+            mail.add(ME, to, &["SENT"], 1);
+        }
+        for (from, shown, flagged) in [
+            // A stranger, on the service of the person's own account too.
+            ("jordan@yahoo.example", "shop.example", true),
+            ("jordan@gmail.example", "shop.example", true),
+            // The service's own address shown isn't the sender's own site.
+            ("jordan@yahoo.example", "yahoo.example", true),
+            // The one written to, the person's other account, a colleague
+            // of someone written to.
+            ("Maya@yahoo.example", "shop.example", false),
+            ("alex@gmail.example", "shop.example", false),
+            ("jordan@harborbank.example", "shop.example", false),
+        ] {
+            let m = mail.add(from, ME, &["INBOX"], 2);
+            mislead(&mail, m, shown);
+            let expected = Suspicion::Link {
+                shown: shown.into(),
+                goes_to: "evil.test".into(),
+            };
+            let expected: &[Suspicion] = if flagged { &[expected] } else { &[] };
+            assert_eq!(mail.check(m), expected, "{from} {shown}");
+        }
+    }
+
+    #[test]
+    fn shared_mail_services_are_told_from_companies() {
+        for site in ["gmail.com", "yahoo.co.uk", "live.com"] {
+            assert!(is_shared(site), "{site}");
+        }
+        for site in ["harborbank.example", "live.example", "mygmail.example"] {
+            assert!(!is_shared(site), "{site}");
+        }
+    }
+
+    #[test]
+    fn links_are_judged_only_in_mail_known_not_to_be_a_lists() {
+        let mut mail = Mail::new();
+        let m = mail.add("help@somewhere.example", ME, &["INBOX"], 1);
+        mislead(&mail, m, "shop.example");
         assert_eq!(
             mail.check(m),
             [Suspicion::Link {
