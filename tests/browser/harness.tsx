@@ -2425,6 +2425,11 @@ const answer = (cmd: string, args: unknown): unknown => {
             }
           : {}),
         ...emailChanges.get(m.id),
+        // `window.__reactions = { [email]: [{ emoji, from }] }`: Gmail's
+        // reactions on an email.
+        reactions:
+          (window as unknown as { __reactions?: Record<number, unknown[]> }).__reactions?.[m.id] ??
+          [],
       }));
       const shown = {
         ...kept,

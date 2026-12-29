@@ -428,6 +428,16 @@ pub struct MessageMeta {
     pub label_ids: Vec<LabelId>,
     /// Whether it offers Unsubscribe from its mailing list.
     pub unsubscribe: crate::unsubscribe::Unsubscribe,
+    /// Gmail's emoji reactions to it, oldest first.
+    pub reactions: Vec<Reaction>,
+}
+
+/// One person's emoji on an email (Gmail's reactions).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct Reaction {
+    pub emoji: String,
+    pub from: Address,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]

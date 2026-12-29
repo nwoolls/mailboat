@@ -195,8 +195,21 @@ pub fn calendar_part(payload: &MessagePart) -> Option<CalendarPart> {
         })
 }
 
+/// The emoji, when the message is one of Gmail's reactions
+/// (`mail::reaction`): the message itself or one of its parts, attached
+/// files left out.
+pub fn reaction(payload: &MessagePart) -> Option<String> {
+    inline_text(payload, crate::mail::reaction::MIME_TYPE)
+        .and_then(|json| crate::mail::reaction::read(&json))
+}
+
 fn inline_calendar(part: &MessagePart) -> Option<String> {
-    if part.mime_type.eq_ignore_ascii_case("text/calendar") {
+    inline_text(part, "text/calendar")
+}
+
+/// The text of the first part of a type that came with the payload.
+fn inline_text(part: &MessagePart, mime: &str) -> Option<String> {
+    if part.mime_type.eq_ignore_ascii_case(mime) {
         if let Some(bytes) = part
             .body
             .as_ref()
@@ -207,7 +220,7 @@ fn inline_calendar(part: &MessagePart) -> Option<String> {
             return Some(decode_charset(&bytes, charset.as_deref()));
         }
     }
-    part.parts.iter().find_map(inline_calendar)
+    part.parts.iter().find_map(|p| inline_text(p, mime))
 }
 
 fn attached_calendar(part: &MessagePart) -> Option<String> {

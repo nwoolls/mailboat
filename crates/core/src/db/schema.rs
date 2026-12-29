@@ -970,3 +970,14 @@ CREATE TABLE IF NOT EXISTS nudges_dismissed (
   PRIMARY KEY (account_id, gmail_message_id)
 );
 "#;
+
+/// The emoji of an email that's one of Gmail's reactions (`mail::reaction`),
+/// read with its body. On the message, as a body's row can be large and every
+/// open of a conversation reads this. Reactions cached before this are fetched once more,
+/// found by the text Gmail gives apps that don't show them (in English; one
+/// in another language stays an ordinary email).
+pub const MIGRATION_V48: &str = r#"
+ALTER TABLE messages ADD COLUMN reaction TEXT;
+UPDATE message_bodies SET parts_version = 0
+WHERE message_id IN (SELECT id FROM messages WHERE snippet LIKE '%reacted via Gmail%');
+"#;

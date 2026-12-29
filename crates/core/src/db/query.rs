@@ -11,7 +11,7 @@ use super::{local_search, placeholders};
 use crate::error::{CoreError, Result};
 use crate::model::{
     AccountFilter, AccountId, Address, Category, CategoryCount, Label, LabelId, LabelKind,
-    LabelSidebar, LabelUnread, ListCursor, ListQuery, MailView, MessageMeta, SystemLabel,
+    LabelSidebar, LabelUnread, ListCursor, ListQuery, MailView, MessageMeta, Reaction, SystemLabel,
     ThreadDetail, ThreadId, ThreadPage, ThreadSender, ThreadSummary,
 };
 use crate::nudges::{self, NudgeKind};
@@ -981,9 +981,11 @@ pub fn thread_detail(conn: &Connection, id: ThreadId) -> Result<ThreadDetail> {
         sent_not_draft!(),
         r#", m.list_json,
            EXISTS (SELECT 1 FROM message_labels ml JOIN labels l ON l.id = ml.label_id
-                   WHERE ml.message_id = m.id AND l.gmail_label_id IN ('SPAM', 'TRASH'))
+                   WHERE ml.message_id = m.id AND l.gmail_label_id IN ('SPAM', 'TRASH')),
+           m.rfc822_message_id, m.in_reply_to, m.reaction
          FROM messages m WHERE m.thread_id = ?1 ORDER BY m.internal_date, m.id"#
     ))?;
+    let mut headers: Vec<ReactionHeaders> = Vec::new();
     let rows: Vec<(MessageMeta, Option<String>, bool)> = stmt
         .query_map([id], |r| {
             let to: String = r.get(5)?;
@@ -1019,7 +1021,13 @@ pub fn thread_detail(conn: &Connection, id: ThreadId) -> Result<ThreadDetail> {
                 in_inbox: r.get(15)?,
                 label_ids: label_ids(r.get(16)?),
                 unsubscribe: Unsubscribe::Unknown,
+                reactions: Vec::new(),
             };
+            headers.push(ReactionHeaders {
+                message_id: r.get(21)?,
+                in_reply_to: r.get(22)?,
+                emoji: r.get(23)?,
+            });
             Ok((meta, r.get(19)?, r.get(20)?))
         })?
         .collect::<rusqlite::Result<_>>()?;
@@ -1038,7 +1046,8 @@ pub fn thread_detail(conn: &Connection, id: ThreadId) -> Result<ThreadDetail> {
                 ..meta
             })
         })
-        .collect::<Result<_>>()?;
+        .collect::<Result<Vec<_>>>()?;
+    let messages = with_reactions(messages, &headers);
 
     let mut stmt = conn.prepare(
         "SELECT l.id, l.account_id, l.gmail_label_id, l.name, l.kind, l.color_bg, l.color_fg,
@@ -1055,6 +1064,49 @@ pub fn thread_detail(conn: &Connection, id: ThreadId) -> Result<ThreadDetail> {
         messages,
         labels,
     })
+}
+
+/// What says an email is a reaction, and to which one (`mail::reaction`).
+struct ReactionHeaders {
+    message_id: Option<String>,
+    in_reply_to: Option<String>,
+    emoji: Option<String>,
+}
+
+/// Puts each reaction on the email it answers and takes it out of the
+/// list. One whose email isn't here stays an ordinary email, as in Gmail,
+/// and so does one in the Trash.
+fn with_reactions(mut messages: Vec<MessageMeta>, headers: &[ReactionHeaders]) -> Vec<MessageMeta> {
+    let mut folded = Vec::new();
+    for (i, h) in headers.iter().enumerate() {
+        let (Some(emoji), Some(answered)) = (&h.emoji, &h.in_reply_to) else {
+            continue;
+        };
+        if messages[i].trashed || messages[i].draft {
+            continue;
+        }
+        let target = headers.iter().position(|t| {
+            t.emoji.is_none()
+                && t.message_id
+                    .as_deref()
+                    .is_some_and(|id| crate::mail::reaction::answers(answered, id))
+        });
+        let Some(target) = target else { continue };
+        let reaction = Reaction {
+            emoji: emoji.clone(),
+            from: messages[i].from.clone(),
+        };
+        let shown = &mut messages[target].reactions;
+        // Someone's same emoji twice shows once.
+        if !shown.iter().any(|r| {
+            r.emoji == reaction.emoji && r.from.email.eq_ignore_ascii_case(&reaction.from.email)
+        }) {
+            shown.push(reaction);
+        }
+        folded.push(messages[i].id);
+    }
+    messages.retain(|m| !folded.contains(&m.id));
+    messages
 }
 
 /// Label IDs from a `group_concat` (None when there are none).

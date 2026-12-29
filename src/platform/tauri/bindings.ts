@@ -2308,6 +2308,8 @@ export type MessageMeta = {
 	labelIds: LabelId[],
 	/**  Whether it offers Unsubscribe from its mailing list. */
 	unsubscribe: Unsubscribe,
+	/**  Gmail's emoji reactions to it, oldest first. */
+	reactions: Reaction[],
 };
 
 /**
@@ -2769,6 +2771,12 @@ export type QuietHours = {
 export type QuotePreview = {
 	rule: ImageRule,
 } & SafeMessage;
+
+/**  One person's emoji on an email (Gmail's reactions). */
+export type Reaction = {
+	emoji: string,
+	from: Address,
+};
 
 /**  When the summary above an opened conversation appears. */
 export type ReaderSummary = "off" | 

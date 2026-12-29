@@ -237,3 +237,32 @@ test("after a few seconds: the wait for a conversation hidden early doesn't run 
   await advance(page, 1000);
   await expect.poll(() => reads(page)).toEqual([`threads_set_read:${b}:true`]);
 });
+
+test("a reaction to an email in the open conversation marks it read again", async ({ page }) => {
+  await page.setViewportSize({ width: 1200, height: 800 });
+  await page.goto(URL);
+  const row = (await unreadRows(page))[0]!;
+  const id = await row.getAttribute("data-thread-id");
+  await row.click();
+  await expect.poll(() => reads(page)).toEqual([`threads_set_read:${id}:true`]);
+  await page.keyboard.press("u");
+  await expect.poll(() => reads(page)).toHaveLength(2);
+
+  // Never listed as an email of its own: it shows on the one it answers.
+  await page.evaluate(async () => {
+    const w = window as unknown as {
+      __reactions: Record<string, unknown[]>;
+      __invalidateAll: () => Promise<void>;
+    };
+    const email = document.querySelector<HTMLElement>("section[data-message-id]")!;
+    w.__reactions = {
+      [email.dataset.messageId!]: [
+        { emoji: "👍", from: { name: "Maya Chen", email: "maya@chen.example" } },
+      ],
+    };
+    await w.__invalidateAll();
+  });
+  await expect(page.getByRole("list", { name: "Reactions" })).toBeVisible();
+  await expect.poll(() => reads(page)).toHaveLength(3);
+  expect((await reads(page))[2]).toBe(`threads_set_read:${id}:true`);
+});

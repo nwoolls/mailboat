@@ -591,6 +591,8 @@ pub async fn fetch_body(db: &Db, gmail: &GmailClient, message: MessageId) -> Res
     if !store::set_fetched_body(&mut conn, message, account, &gmail_id, &body, &attachments)? {
         return Err(CoreError::NotFound(format!("message {}", message.0)));
     }
+    let emoji = full.payload.as_ref().and_then(parse::reaction);
+    store::set_reaction(&conn, message, account, &gmail_id, emoji.as_deref())?;
     // Meeting invitations: keep an inline calendar part with the body. An
     // attached-only one is downloaded when the invitation is shown
     // (`calendar::invite_for`), not for every body sync fetches.

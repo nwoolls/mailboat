@@ -635,6 +635,34 @@ pub fn set_calendar(
     Ok(())
 }
 
+/// Records the emoji of a fetched body that's one of Gmail's reactions, or
+/// that it isn't one. Only if the row is still that message, as
+/// `set_fetched_body` explains.
+pub fn set_reaction(
+    conn: &Connection,
+    message: MessageId,
+    account: AccountId,
+    gmail_message_id: &str,
+    emoji: Option<&str>,
+) -> Result<()> {
+    conn.execute(
+        "UPDATE messages SET reaction = ?2
+         WHERE id = ?1 AND account_id = ?3 AND gmail_message_id = ?4",
+        params![message, emoji, account, gmail_message_id],
+    )?;
+    Ok(())
+}
+
+/// Whether a message is one of Gmail's reactions, as far as is known (its
+/// body has to be read first).
+pub fn is_reaction(conn: &Connection, message: MessageId) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM messages WHERE id = ?1 AND reaction IS NOT NULL)",
+        [message],
+        |r| r.get(0),
+    )?)
+}
+
 /// Whether a message has an `.ics` file attached (Google's invitations
 /// do): worth re-reading a body cached before calendar parts were kept.
 pub fn has_calendar_attachment(conn: &Connection, message: MessageId) -> Result<bool> {

@@ -785,10 +785,18 @@ pub struct OpenedMessage {
 #[tauri::command]
 #[specta::specta]
 pub async fn message_open(
+    app: AppHandle,
     state: State<'_, AppState>,
     message_id: MessageId,
 ) -> CmdResult<OpenedMessage> {
-    open_message(&state, message_id, false).await
+    let known = store::is_reaction(&state.db.conn(), message_id)?;
+    let opened = open_message(&state, message_id, false).await?;
+    // Reading it showed it's a reaction: the conversation is read again, to
+    // show it on the email it answers.
+    if !known && store::is_reaction(&state.db.conn(), message_id)? {
+        let _ = MailChangedEvent::mail(opened.account_id).emit(&app);
+    }
+    Ok(opened)
 }
 
 /// A message for printing: as `message_open` gives it, but always with its

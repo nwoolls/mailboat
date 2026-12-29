@@ -31,6 +31,7 @@ import { isMuteLabel } from "../../mailbox/model/mute";
 import { MuteBanner } from "./MuteBanner";
 import { NudgeBanner } from "./NudgeBanner";
 import { nudgeKey, useDismissedNudges } from "../../../shared/lib/dismissedNudges";
+import { Reactions } from "./Reactions";
 import { UnsubscribeLink } from "./Unsubscribe";
 import { EMAIL_LOADING_ATTR, MessageFrame } from "./MessageFrame";
 import { REPLY_STOP, useReaderKeyboard } from "./useReaderKeyboard";
@@ -299,6 +300,10 @@ function ThreadBody({
   const [expanded, setExpanded] = useState<Set<MessageId>>(() =>
     initiallyExpanded(data.messages.filter((m) => !folded.has(m.id))),
   );
+  // The one open turned out to be a reaction, now shown on the email it
+  // answers: what would be open without it opens instead.
+  if (expanded.size > 0 && !data.messages.some((m) => expanded.has(m.id)))
+    setExpanded(initiallyExpanded(data.messages.filter((m) => !folded.has(m.id))));
   // The emails whose Details (everyone, in full) are showing.
   const [detailed, setDetailed] = useState<Set<MessageId>>(() => new Set());
   // Every message opened so far; its body stays mounted when closed.
@@ -324,13 +329,18 @@ function ThreadBody({
     setVisitSeen(visit);
     if (data.thread.unread) setReadRequests((r) => r + 1);
   }
-  if (data.messages.some((m) => !seen.has(m.id))) {
+  // A reaction counts too: a new one never shows as an email of its own.
+  // One that was listed until its email was read has already asked.
+  const reacted = data.messages.reduce((n, m) => n + m.reactions.length, 0);
+  const [reactedSeen, setReactedSeen] = useState(reacted);
+  const gone = data.messages.filter((m) => seen.has(m.id)).length < seen.size;
+  if (gone || reacted !== reactedSeen || data.messages.some((m) => !seen.has(m.id))) {
     const arrived = unreadArrivals(seen, data.messages);
     setSeen(new Set(data.messages.map((m) => m.id)));
-    if (arrived.length > 0) {
+    setReactedSeen(reacted);
+    if (arrived.length > 0) setExpanded(new Set([...expanded, ...arrived]));
+    if (arrived.length > 0 || (reacted > reactedSeen && !gone && data.thread.unread))
       setReadRequests(readRequests + 1);
-      setExpanded(new Set([...expanded, ...arrived]));
-    }
   }
   const { markRead, order } = viewingPrefs.use();
   const threadId = data.thread.id;
@@ -759,6 +769,12 @@ function ThreadBody({
                     </div>
                   )}
                 </Fold>
+                {/* On a closed email too, as the reaction can be what's new. */}
+                {m.reactions.length > 0 && (
+                  <div style={{ zoom }}>
+                    <Reactions reactions={m.reactions} nameOf={(a) => displayName(a, selfEmails)} />
+                  </div>
+                )}
               </section>
             );
           })}

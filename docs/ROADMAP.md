@@ -14695,6 +14695,9 @@ Releasing).*
       - Send and archive: a `docs/FEATURES.md` line with its shortcut.
         Nothing new leaves the computer but the archive, sent to Gmail as
         Archive does. Demo mode can show it on a reply.
+      - Emoji reactions: a `docs/FEATURES.md` line, and a line on a reader
+        card if one fits. Nothing new leaves the computer. No demo email has
+        a reaction, so a picture needs one.
       - Send-as aliases count as you: nothing on the website or in
         `docs/FEATURES.md`; a line among the smaller changes is enough.
 
@@ -14877,12 +14880,24 @@ shouldn't wait for one, it moves out again, with a note.*
       Settings → Privacy may need a row for the list.
       Permission: none. Effort: medium
 
-- [ ] Gmail's emoji reactions *(app survey, owner, 2026-12-28)*. First find
+- [x] Gmail's emoji reactions *(app survey, owner, 2026-12-28)*. First find
       out how a reaction someone sends looks in the app today, and what
       Gmail's API gives for it. Then show it as an emoji on the email it
       answers, with who sent it. Sending one is a separate step, to decide
       after that.
-      Permission: to check. Effort: medium
+      Permission: existing. Effort: medium
+      Built on 2026-12-29. A reaction is a reply with one more part that
+      holds the emoji, and until now it showed as an ordinary email saying
+      that someone reacted. It now shows under the email it answers, open or
+      closed, with the names of who sent it. If that email isn't in the
+      conversation, or Gmail's checks on the emoji fail, the reply stays an
+      ordinary email, as Google asks. The app knows a reaction only once it
+      has read the email's body, so one that wasn't downloaded yet turns into
+      an emoji as it is opened. Reactions already in the cache are read again
+      only if their text is in English. Not handled: the conversation's count
+      and preview in the list still include the reaction. It was tested
+      with made-up emails in Google's documented format, not yet with a real
+      reaction.
 
 ## 1.0.0
 
@@ -14902,6 +14917,12 @@ owner has published 1.0.0 (`docs/DEVELOPMENT.md` → Releasing).*
       pin
 
 ## Later / unscheduled
+
+- [ ] Send an emoji reaction *(owner to decide; follows
+      0.7.0's "Gmail's emoji reactions", 2026-12-29)*. Gmail
+      takes one as a reply with the same extra part, so the existing
+      permission covers it. Google's rules limit who can react to what (not
+      to a mailing list, for example), and the picker needs a mockup.
 
 - [ ] rusqlite 0.44 *(held back on Dependabot's #525, 2026-12-21)*. It
       needs `libsqlite3-sys` 0.41, built on SQLite 3.55.0. The copy in
