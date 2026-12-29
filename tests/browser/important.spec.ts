@@ -23,23 +23,34 @@ async function twoRows(page: Page) {
   return { rows, first: ids[0]!, third: ids[2]! };
 }
 
-test("= marks and - unmarks, each once, and Undo puts it back", async ({ page }) => {
+for (const key of ["=", "+"]) {
+  test(`${key} marks and - unmarks, and Undo puts it back`, async ({ page }) => {
+    const { first } = await twoRows(page);
+    const toast = page.getByRole("status").filter({ hasText: "marked" });
+    await page.keyboard.press(key);
+    await expect(toast).toContainText("Conversation marked important");
+    await expect.poll(() => sent(page)).toEqual([`important=true:${first}`]);
+    await page.keyboard.press("-");
+    await expect(toast).toContainText("Conversation marked not important");
+    const both = [`important=true:${first}`, `important=false:${first}`];
+    await expect.poll(() => sent(page)).toEqual(both);
+    await toast.getByRole("button", { name: "Undo", exact: true }).click();
+    await expect.poll(() => sent(page)).toEqual([...both, `important=true:${first}`]);
+  });
+}
+
+test("= pressed after an Undo still on its way marks it again", async ({ page }) => {
   const { first } = await twoRows(page);
-  const toast = page.getByRole("status").filter({ hasText: "marked" });
-  // Already not important: nothing to do.
-  await page.keyboard.press("-");
+  type Held = { __holdChanges: () => void; __releaseChanges: () => void };
+  await page.evaluate(() => (window as unknown as Held).__holdChanges());
+  await page.keyboard.press("=");
+  const toast = page.getByRole("status");
+  await expect(toast).toContainText("Conversation marked important");
+  await toast.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(toast).toContainText("Conversation marked not important");
   await page.keyboard.press("=");
   await expect(toast).toContainText("Conversation marked important");
-  await expect.poll(() => sent(page)).toEqual([`important=true:${first}`]);
-  // Already important: nothing to do, by either key.
-  await page.keyboard.press("=");
-  await page.keyboard.press("+");
-  await page.keyboard.press("-");
-  await expect(toast).toContainText("Conversation marked not important");
-  await expect
-    .poll(() => sent(page))
-    .toEqual([`important=true:${first}`, `important=false:${first}`]);
-  await toast.getByRole("button", { name: "Undo", exact: true }).click();
+  await page.evaluate(() => (window as unknown as Held).__releaseChanges());
   await expect
     .poll(() => sent(page))
     .toEqual([`important=true:${first}`, `important=false:${first}`, `important=true:${first}`]);

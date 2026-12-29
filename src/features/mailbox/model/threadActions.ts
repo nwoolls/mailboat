@@ -128,17 +128,6 @@ export function toggleFor(
 }
 
 /**
- * The conversations a mark as important (or not) is for: those not already
- * so. Undo then leaves the others alone, and `=` pressed again does nothing.
- */
-export function toMarkImportant<T extends Partial<Pick<ThreadSummary, "important">>>(
-  threads: readonly T[],
-  important: boolean,
-): T[] {
-  return threads.filter((t) => (t.important ?? false) !== important);
-}
-
-/**
  * What the Delete key does, chosen in Settings → Viewing. Unlike `#` and
  * `e` it never undoes: Delete on conversations already in Trash (or
  * already archived) does nothing rather than bringing them back.
@@ -419,7 +408,7 @@ function alreadyDone(action: ThreadAction, was: StateBefore): boolean {
     // Not spam also moves to the Inbox, so it can change a row without Spam.
     case "spam":
       return false;
-    // Only conversations not already so are sent (`toMarkImportant`).
+    // Rust leaves one already so alone (`set_important`).
     case "important":
       return action.important === (was.important ?? !action.important);
     // Undo of a Mute has always left out the ones muted before (and of an

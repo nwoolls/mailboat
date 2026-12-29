@@ -126,7 +126,6 @@ import {
   deleteKeyAction,
   markPartlyTrashed,
   toggleFor,
-  toMarkImportant,
 } from "../features/mailbox/model/threadActions";
 import { LabelPicker } from "../features/mailbox/ui/LabelPicker";
 import { MoveMenu } from "../features/mailbox/ui/MoveMenu";
@@ -1961,6 +1960,7 @@ export function Shell() {
       case "spam":
         if (command.action) act(command.action, ids);
         return;
+      case "important":
       case "mute":
         if (command.action)
           act(
@@ -1968,15 +1968,6 @@ export function Shell() {
             labelableRows(rows).map((t) => t.id),
           );
         return;
-      case "important": {
-        const action = command.action;
-        if (action?.kind === "important")
-          act(
-            action,
-            toMarkImportant(labelableRows(rows), action.important).map((t) => t.id),
-          );
-        return;
-      }
       case "move": {
         const button = moveMenuButton();
         const at = labelsAt ?? (button ? anchorBelow(button) : null);
@@ -2312,10 +2303,11 @@ export function Shell() {
         return;
       }
       // Gmail's keys for important and not important: each does one thing,
-      // so on conversations already so it does nothing.
+      // whatever the rows show, which can be behind (an Undo on its way).
+      // Rust leaves the ones already so alone.
       if (plain && ["=", "+", "-"].includes(e.key)) {
         const important = e.key !== "-";
-        const rows = toMarkImportant(labelableRows(targets), important);
+        const rows = labelableRows(targets);
         if (rows.length > 0) {
           e.preventDefault();
           act(

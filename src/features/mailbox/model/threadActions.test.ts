@@ -25,7 +25,6 @@ import {
   rowLeavesView,
   selectionAfterUndo,
   toggleFor,
-  toMarkImportant,
   undoActions,
   undoMessage,
   updateSummary,
@@ -655,10 +654,6 @@ describe("Mark as important", () => {
     expect(actionLabel(unmark)).toBe("Mark as not important");
     expect(actionMessage(mark, 1)).toBe("Conversation marked important");
     expect(actionMessage(unmark, 3)).toBe("3 conversations marked not important");
-  });
-  it("is only for the ones not already so", () => {
-    expect(toMarkImportant([plain, marked], true)).toEqual([plain]);
-    expect(toMarkImportant([plain, marked], false)).toEqual([marked]);
   });
   it("leaves only the Important view, when unmarked", () => {
     const view = { kind: "system", label: "important" } as const;
