@@ -224,7 +224,14 @@ describe("mail requests while the computer is offline", () => {
     const id = 1 as ThreadId;
     // Rust had it in the Trash before the move.
     const archived = answers["threadsSetArchived"] as ThreadsChanged;
-    const flags = { unread: false, starred: false, inInbox: false, inSpam: false, muted: false };
+    const flags = {
+      unread: false,
+      starred: false,
+      inInbox: false,
+      inSpam: false,
+      muted: false,
+      important: false,
+    };
     answers["threadsSetArchived"] = {
       ...archived,
       before: [{ thread: id, ...flags, inTrash: true }],

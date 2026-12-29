@@ -373,6 +373,8 @@ pub struct ThreadSummary {
     pub sign_in_code: Option<String>,
     /// Muted (`mute`): carries the app's mute label in its account.
     pub muted: bool,
+    /// Has Gmail's IMPORTANT label on any of its emails.
+    pub important: bool,
     /// Needs the person's reply, or waits on someone else's (`nudges`).
     /// Only the app's own lists and reader fill it in (`nudges::mark`).
     pub nudge: Option<crate::nudges::Nudge>,

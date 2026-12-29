@@ -17,6 +17,7 @@ export type ThreadAction =
   | { kind: "read"; read: boolean }
   | { kind: "archive"; archived: boolean }
   | { kind: "star"; starred: boolean }
+  | { kind: "important"; important: boolean }
   | { kind: "trash"; trashed: boolean }
   | { kind: "spam"; spam: boolean }
   | { kind: "mute"; muted: boolean }
@@ -29,7 +30,7 @@ export type ThreadAction =
   | { kind: "move"; to: Label; keep: LabelId[]; fromSpamTrash: boolean };
 
 type Flags = Pick<ThreadSummary, "unread" | "starred" | "inInbox" | "inTrash" | "inSpam"> &
-  Partial<Pick<ThreadSummary, "muted">> & {
+  Partial<Pick<ThreadSummary, "muted" | "important">> & {
     partlyTrashed?: true;
   };
 
@@ -101,7 +102,7 @@ export function labelToggle(
  * (e.g. star all unless every one is already starred).
  */
 export function toggleFor(
-  kind: "read" | "archive" | "star" | "trash" | "spam" | "mute",
+  kind: "read" | "archive" | "star" | "important" | "trash" | "spam" | "mute",
   threads: Flags[],
 ): ThreadAction | null {
   if (threads.length === 0) return null;
@@ -114,6 +115,8 @@ export function toggleFor(
       return { kind, archived: threads.some((t) => t.inInbox) };
     case "star":
       return { kind, starred: threads.some((t) => !t.starred) };
+    case "important":
+      return { kind, important: threads.some((t) => !t.important) };
     case "trash":
       if (threads.some((t) => t.partlyTrashed)) return null;
       return { kind, trashed: threads.some((t) => !t.inTrash) };
@@ -122,6 +125,17 @@ export function toggleFor(
     case "mute":
       return { kind, muted: threads.some((t) => !t.muted) };
   }
+}
+
+/**
+ * The conversations a mark as important (or not) is for: those not already
+ * so. Undo then leaves the others alone, and `=` pressed again does nothing.
+ */
+export function toMarkImportant<T extends Partial<Pick<ThreadSummary, "important">>>(
+  threads: readonly T[],
+  important: boolean,
+): T[] {
+  return threads.filter((t) => (t.important ?? false) !== important);
 }
 
 /**
@@ -164,6 +178,8 @@ export function leavesView(action: ThreadAction, view: MailView): boolean {
       return action.spam ? system !== "spam" : system === "spam";
     case "star":
       return !action.starred && system === "starred";
+    case "important":
+      return !action.important && system === "important";
     // Muting archives, as Gmail's Mute does; unmuting leaves it where it
     // is (the mute label's own view is read again after the action).
     case "mute":
@@ -223,6 +239,8 @@ export function updateSummary(action: ThreadAction, t: ThreadSummary): ThreadSum
       return { ...t, inInbox: !action.archived, inTrash: action.archived ? t.inTrash : false };
     case "star":
       return { ...t, starred: action.starred };
+    case "important":
+      return { ...t, important: action.important };
     case "trash":
       // Gmail drops INBOX when it trashes, and untrash leaves it out.
       return { ...t, inTrash: action.trashed, inInbox: action.trashed ? false : t.inInbox };
@@ -375,7 +393,7 @@ export type StateBefore = Pick<
   ThreadSummary,
   "unread" | "starred" | "inInbox" | "inTrash" | "inSpam"
 > &
-  Partial<Pick<ThreadSummary, "muted">>;
+  Partial<Pick<ThreadSummary, "muted" | "important">>;
 
 /**
  * Whether a conversation was already as `action` leaves it, so the action
@@ -401,6 +419,9 @@ function alreadyDone(action: ThreadAction, was: StateBefore): boolean {
     // Not spam also moves to the Inbox, so it can change a row without Spam.
     case "spam":
       return false;
+    // Only conversations not already so are sent (`toMarkImportant`).
+    case "important":
+      return action.important === (was.important ?? !action.important);
     // Undo of a Mute has always left out the ones muted before (and of an
     // Unmute, those not muted).
     case "mute":
@@ -544,6 +565,8 @@ export function inverse(action: Exclude<ThreadAction, { kind: "move" }>): Thread
       return { kind: "archive", archived: !action.archived };
     case "star":
       return { kind: "star", starred: !action.starred };
+    case "important":
+      return { kind: "important", important: !action.important };
     case "trash":
       return { kind: "trash", trashed: !action.trashed };
     case "spam":
@@ -571,6 +594,9 @@ export function actionMessage(action: ThreadAction, count: number): string | nul
       return action.trashed ? `${what} moved to Trash` : `${what} restored from Trash`;
     case "spam":
       return action.spam ? `${what} reported as spam` : `${what} marked not spam`;
+    // The row doesn't show it, so the toast says it.
+    case "important":
+      return `${what} marked ${action.important ? "important" : "not important"}`;
     // Short, as the other actions' lines are: the open conversation's
     // banner says what Mute does and that it needs the app open (owner).
     case "mute":
@@ -618,6 +644,8 @@ export function actionLabel(action: ThreadAction): string {
       return action.archived ? "Archive" : "Move to Inbox";
     case "star":
       return action.starred ? "Star" : "Unstar";
+    case "important":
+      return action.important ? "Mark as important" : "Mark as not important";
     case "trash":
       return action.trashed ? "Move to Trash" : "Restore from Trash";
     case "spam":
@@ -640,6 +668,8 @@ export function actionVerb(action: ThreadAction): string {
       return action.archived ? "archive" : "move to Inbox";
     case "star":
       return action.starred ? "star" : "unstar";
+    case "important":
+      return action.important ? "mark as important" : "mark as not important";
     case "trash":
       return action.trashed ? "move to Trash" : "restore from Trash";
     case "spam":
@@ -673,6 +703,8 @@ export function partlyRefusedMessage(
         return action.archived ? `archive ${n}` : `move ${n} to Inbox`;
       case "star":
         return `${action.starred ? "star" : "unstar"} ${n}`;
+      case "important":
+        return `mark ${n} as ${action.important ? "important" : "not important"}`;
       case "trash":
         return action.trashed ? `move ${n} to Trash` : `restore ${n} from Trash`;
       case "spam":

@@ -27,6 +27,7 @@ use crate::model::{AccountId, LabelId, LabelKind, MessageId, ThreadId};
 const UNREAD: &str = "UNREAD";
 const INBOX: &str = "INBOX";
 const STARRED: &str = "STARRED";
+const IMPORTANT: &str = "IMPORTANT";
 const TRASH: &str = "TRASH";
 const SPAM: &str = "SPAM";
 
@@ -63,6 +64,7 @@ pub struct ThreadBefore {
     pub thread: ThreadId,
     pub unread: bool,
     pub starred: bool,
+    pub important: bool,
     pub in_inbox: bool,
     pub in_trash: bool,
     pub in_spam: bool,
@@ -76,6 +78,7 @@ fn thread_before(conn: &Connection, thread: ThreadId) -> Result<ThreadBefore> {
         thread,
         unread: row.unread,
         starred: row.starred,
+        important: row.important,
         in_inbox: row.in_inbox,
         in_trash: row.in_trash,
         in_spam: row.in_spam,
@@ -398,6 +401,22 @@ pub async fn set_starred(
         system_plan(db, threads, &[STARRED], &[])?
     } else {
         system_plan(db, threads, &[], &[STARRED])?
+    };
+    apply(db, gmail_for, plans, Remote::Modify).await?.finish()
+}
+
+/// Marks threads important, or not (every message, as `set_starred` does).
+/// Gmail also learns from it which mail to mark on its own.
+pub async fn set_important(
+    db: &Db,
+    gmail_for: impl Fn(AccountId) -> Result<GmailClient>,
+    threads: &[ThreadId],
+    important: bool,
+) -> Result<Applied> {
+    let plans = if important {
+        system_plan(db, threads, &[IMPORTANT], &[])?
+    } else {
+        system_plan(db, threads, &[], &[IMPORTANT])?
     };
     apply(db, gmail_for, plans, Remote::Modify).await?.finish()
 }

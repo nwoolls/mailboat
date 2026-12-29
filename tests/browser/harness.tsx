@@ -355,6 +355,7 @@ const shellChanges = new Map<
   number,
   {
     starred?: boolean;
+    important?: boolean;
     muted?: boolean;
     unread?: boolean;
     inInbox?: boolean;
@@ -907,7 +908,7 @@ function threadsChanged(ids: number[], what: string) {
     error: refused.length > 0 ? error : null,
     before: shellRows()
       .filter((t) => ids.includes(t.id))
-      .map(({ id, unread, starred, inInbox, inTrash, inSpam, muted }) => ({
+      .map(({ id, unread, starred, inInbox, inTrash, inSpam, muted, important }) => ({
         thread: id,
         unread,
         starred,
@@ -915,6 +916,7 @@ function threadsChanged(ids: number[], what: string) {
         inTrash,
         inSpam,
         muted,
+        important,
       })),
     labels: [],
     moved: [],
@@ -1735,6 +1737,7 @@ const answer = (cmd: string, args: unknown): unknown => {
       };
     }
     case "threads_set_starred":
+    case "threads_set_important":
     case "threads_set_archived":
     case "threads_set_muted":
     case "threads_set_read": {
@@ -1742,6 +1745,7 @@ const answer = (cmd: string, args: unknown): unknown => {
       const a = args as {
         threadIds: number[];
         starred?: boolean;
+        important?: boolean;
         read?: boolean;
         archived?: boolean;
         muted?: boolean;
@@ -1760,6 +1764,7 @@ const answer = (cmd: string, args: unknown): unknown => {
         a.threadIds,
         Object.entries({
           starred: a.starred,
+          important: a.important,
           read: a.read,
           archived: a.archived,
           muted: a.muted,
@@ -1771,6 +1776,7 @@ const answer = (cmd: string, args: unknown): unknown => {
       for (const id of result.changed) {
         const now = shellChanges.get(id) ?? {};
         if (a.starred !== undefined) now.starred = a.starred;
+        if (a.important !== undefined) now.important = a.important;
         if (a.read !== undefined) now.unread = !a.read;
         if (a.archived !== undefined) now.inInbox = !a.archived;
         if (a.muted !== undefined) now.muted = a.muted;

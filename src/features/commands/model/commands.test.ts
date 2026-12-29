@@ -18,6 +18,7 @@ const row = (over: Partial<Parameters<typeof conversationCommands>[0][number]> =
   inSpam: false,
   signInCode: null,
   muted: false,
+  important: false,
   onlyDraft: false,
   inSent: false,
   ...over,
@@ -91,6 +92,23 @@ describe("conversationCommands", () => {
 
 const byId = (rows: ReturnType<typeof row>[], o = none) =>
   new Map(conversationCommands(rows, o).map((c) => [c.id, c]));
+
+describe("Mark as important", () => {
+  it("comes after Star, with the key that would do something", () => {
+    const list = conversationCommands([row()], none);
+    const at = list.findIndex((c) => c.id === "important");
+    expect(list[at - 1]?.id).toBe("star");
+    expect(list[at]).toMatchObject({ title: "Mark as important", key: "=", enabled: true });
+    expect(byId([row({ important: true })]).get("important")).toMatchObject({
+      title: "Mark as not important",
+      key: "-",
+    });
+    expect(MENU_BAR.find((m) => m.title === "Message")?.items).toContain("important");
+  });
+  it("isn't for a conversation that is only a draft", () => {
+    expect(byId([row({ onlyDraft: true })]).get("important")?.enabled).toBe(false);
+  });
+});
 
 describe("Mute", () => {
   it("follows Labels, on Gmail's key, and names what it will do", () => {

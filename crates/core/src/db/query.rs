@@ -178,7 +178,9 @@ const THREAD_COLUMNS: &str = concat!(
           WHERE tl.thread_id = t.id AND l.kind = 'user' AND l.name = '",
     // `mute::LABEL`, which a const can't be spliced from (a test checks).
     env!("BRAND_NAME"),
-    ": Muted')"
+    ": Muted'),
+  EXISTS (SELECT 1 FROM thread_labels tl JOIN labels l ON l.id = tl.label_id
+          WHERE tl.thread_id = t.id AND l.gmail_label_id = 'IMPORTANT')"
 );
 
 /// How long a sign-in code is worth showing on its row: codes expire in
@@ -211,6 +213,7 @@ fn thread_from_row(row: &Row<'_>) -> rusqlite::Result<ThreadSummary> {
         // Filled in by `add_code`, which needs the newest message.
         sign_in_code: None,
         muted: row.get(16)?,
+        important: row.get(17)?,
         // Filled in by `nudges::mark`, which reads the settings.
         nudge: None,
     })

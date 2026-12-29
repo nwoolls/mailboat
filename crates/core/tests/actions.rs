@@ -460,6 +460,7 @@ async fn before_leaves_out_a_change_gmail_refused() {
             in_trash: false,
             in_spam: false,
             muted: false,
+            important: false,
         }]
     );
 }
@@ -789,6 +790,40 @@ async fn star_and_unstar() {
         .unwrap();
     assert!(!query::thread_summary(&db.conn(), t1).unwrap().starred);
     assert!(in_view(&db, a, starred).is_empty());
+}
+
+#[tokio::test]
+async fn mark_important_and_not_important() {
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "a");
+    let t1 = load_t1(&db, a);
+    let view = MailView::System {
+        label: SystemLabel::Important,
+    };
+    for (important, body) in [
+        (
+            true,
+            serde_json::json!({ "addLabelIds": ["IMPORTANT"], "removeLabelIds": [] }),
+        ),
+        (
+            false,
+            serde_json::json!({ "addLabelIds": [], "removeLabelIds": ["IMPORTANT"] }),
+        ),
+    ] {
+        let was = query::thread_summary(&db.conn(), t1).unwrap().important;
+        let server = expect_post("/gmail/v1/users/me/threads/t1/modify", Some(body)).await;
+        let gmail_for = |_: AccountId| Ok::<GmailClient, CoreError>(client(&server.uri()).0);
+        let applied = actions::set_important(&db, gmail_for, &[t1], important)
+            .await
+            .unwrap();
+        // For Undo: as it was, not as it is.
+        assert_eq!(applied.before[0].important, was);
+        let now = query::thread_summary(&db.conn(), t1).unwrap();
+        assert_eq!(now.important, important);
+        assert!(now.in_inbox, "it stays where it is");
+        let listed = in_view(&db, a, view.clone());
+        assert_eq!(listed == vec![t1], important);
+    }
 }
 
 #[tokio::test]

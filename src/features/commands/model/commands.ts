@@ -29,7 +29,7 @@ export type Command = {
   action?: ThreadAction;
 };
 
-export type ToggleKind = "archive" | "trash" | "read" | "star" | "spam" | "mute";
+export type ToggleKind = "archive" | "trash" | "read" | "star" | "important" | "spam" | "mute";
 
 export type ConversationCommandId =
   | "reply"
@@ -70,7 +70,15 @@ export type CommandId = ConversationCommandId | AppCommandId;
 
 type Rows = Pick<
   ThreadSummary,
-  "unread" | "inInbox" | "starred" | "inTrash" | "inSpam" | "onlyDraft" | "inSent" | "muted"
+  | "unread"
+  | "inInbox"
+  | "starred"
+  | "inTrash"
+  | "inSpam"
+  | "onlyDraft"
+  | "inSent"
+  | "muted"
+  | "important"
 >[];
 
 const TOGGLES: { kind: ToggleKind; key: string; accel?: string; idle: string }[] = [
@@ -89,7 +97,7 @@ const TOGGLES: { kind: ToggleKind; key: string; accel?: string; idle: string }[]
  * them are off, so a menu shortcut can't archive mid-sentence. The AI ones
  * are on while their provider is ready (Settings → AI).
  */
-/** The rows Mute and Move to act on: Gmail puts no label on a draft, so a
+/** The rows Mute, Mark as important and Move to act on: Gmail puts no label on a draft, so a
  *  conversation that is only a draft is left out (menus, ⌘K, `m` and `v`). */
 export function labelableRows<T extends Pick<ThreadSummary, "onlyDraft">>(rows: readonly T[]): T[] {
   return rows.filter((r) => !r.onlyDraft);
@@ -145,7 +153,17 @@ export function conversationCommands(
       action,
     };
   };
-  commands.push(...TOGGLES.map((t) => toggle(t)));
+  // Gmail's keys: `=` marks and `-` unmarks, so the menu shows the one that
+  // would do something. Mail has no such action, so no menu bar shortcut.
+  // Not for a draft, as Mute.
+  const important = toggle(
+    { kind: "important", key: "=", idle: "Mark as important" },
+    labelableRows(rows),
+  );
+  if (important.action?.kind === "important" && !important.action.important) important.key = "-";
+  commands.push(
+    ...TOGGLES.flatMap((t) => (t.kind === "star" ? [toggle(t), important] : [toggle(t)])),
+  );
   commands.push(
     // Gmail's key. No menu bar shortcut: Mail's own Move to has none.
     { id: "move", title: "Move to…", key: "v", enabled: some && labelableRows(rows).length > 0 },
@@ -308,6 +326,7 @@ export const MENU_BAR: MenuSpec[] = [
       "trash",
       "read",
       "star",
+      "important",
       "spam",
       "move",
       "labels",

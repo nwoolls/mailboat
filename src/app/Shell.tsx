@@ -126,6 +126,7 @@ import {
   deleteKeyAction,
   markPartlyTrashed,
   toggleFor,
+  toMarkImportant,
 } from "../features/mailbox/model/threadActions";
 import { LabelPicker } from "../features/mailbox/ui/LabelPicker";
 import { MoveMenu } from "../features/mailbox/ui/MoveMenu";
@@ -1967,6 +1968,15 @@ export function Shell() {
             labelableRows(rows).map((t) => t.id),
           );
         return;
+      case "important": {
+        const action = command.action;
+        if (action?.kind === "important")
+          act(
+            action,
+            toMarkImportant(labelableRows(rows), action.important).map((t) => t.id),
+          );
+        return;
+      }
       case "move": {
         const button = moveMenuButton();
         const at = labelsAt ?? (button ? anchorBelow(button) : null);
@@ -2296,6 +2306,20 @@ export function Shell() {
           e.preventDefault();
           act(
             action,
+            rows.map((t) => t.id),
+          );
+        }
+        return;
+      }
+      // Gmail's keys for important and not important: each does one thing,
+      // so on conversations already so it does nothing.
+      if (plain && ["=", "+", "-"].includes(e.key)) {
+        const important = e.key !== "-";
+        const rows = toMarkImportant(labelableRows(targets), important);
+        if (rows.length > 0) {
+          e.preventDefault();
+          act(
+            { kind: "important", important },
             rows.map((t) => t.id),
           );
         }
@@ -3253,7 +3277,7 @@ export function Shell() {
             ),
             ...conversationList.filter(
               (c) =>
-                ["mute", "filterLike", "block", "original", "print"].includes(c.id) ||
+                ["important", "mute", "filterLike", "block", "original", "print"].includes(c.id) ||
                 // Only for an email you sent, as in the right-click menu.
                 (c.id === "saveAsTemplate" && c.enabled),
             ),
