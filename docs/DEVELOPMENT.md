@@ -320,8 +320,13 @@ it's installed and the system allows it (`docs/AI.md`).
 
 ```sh
 bun run check:quick   # while working: only what changed, fast tests only
-bun run check         # everything (format, lint, types, Vitest, clippy, cargo test, Playwright); before committing
+bun run check         # everything (format, lint, types, Vitest, clippy, cargo test, Playwright)
 ```
+
+Before a push, run the checks for what the branch changed: a change to docs
+needs only `bun run check:privacy` and `bun run fmt:check`, and one to the
+interface needs all of `bun run check`. The table at the top of `AGENTS.md`
+has the rest.
 
 `bun run check` (`scripts/check.sh`) runs the web checks and the Rust checks
 side by side and prints each one's output when both are done, then runs the
