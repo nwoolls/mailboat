@@ -227,7 +227,69 @@ async fn a_server_error_while_sending_is_not_retried() {
     )
     .await
     .unwrap_err();
-    assert!(matches!(err, CoreError::Api { status: 503, .. }), "{err:?}");
+    assert!(matches!(err, CoreError::MaybeSent(_)), "{err:?}");
+}
+
+/// A server that takes one whole request, then writes `answer` and hangs up.
+async fn hangs_up_after(answer: &'static str) -> String {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let uri = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let (mut socket, _) = listener.accept().await.unwrap();
+        let mut request = String::new();
+        let mut buffer = [0; 4096];
+        // The upload ends with its closing boundary.
+        while !request.ends_with("--\r\n") {
+            let read = socket.read(&mut buffer).await.unwrap();
+            request.push_str(&String::from_utf8_lossy(&buffer[..read]));
+        }
+        socket.write_all(answer.as_bytes()).await.unwrap();
+    });
+    uri
+}
+
+async fn failed_send(uri: &str) -> CoreError {
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "a");
+    let (gmail, _) = client(uri);
+    let message = outgoing(a, "a@x.example", None);
+    compose::send(&db, &gmail, &MemoryStore::default(), &message)
+        .await
+        .unwrap_err()
+}
+
+#[tokio::test]
+async fn a_send_whose_answer_is_lost_may_have_gone() {
+    for answer in [
+        // No answer, and one cut off partway.
+        "",
+        "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: 90\r\n\r\n{\"id\":",
+    ] {
+        let err = failed_send(&hangs_up_after(answer).await).await;
+        assert!(
+            matches!(err, CoreError::MaybeSent(_)),
+            "{answer:?}: {err:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_send_that_never_reached_gmail_or_was_refused_didnt_go() {
+    // Nothing listens there any more.
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let nowhere = format!("http://{}", listener.local_addr().unwrap());
+    drop(listener);
+    let err = failed_send(&nowhere).await;
+    assert!(matches!(err, CoreError::Network(_)), "{err:?}");
+
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(400))
+        .mount(&server)
+        .await;
+    let err = failed_send(&server.uri()).await;
+    assert!(matches!(err, CoreError::Api { status: 400, .. }), "{err:?}");
 }
 
 #[tokio::test]

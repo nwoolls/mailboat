@@ -567,8 +567,9 @@ impl GmailClient {
     ///
     /// Never retried after the request may have reached Google (timeouts,
     /// server errors): the mail might have gone, and a retry would send it
-    /// twice. Rate limits and connection failures happen before Gmail
-    /// accepts anything, so those still retry.
+    /// twice. Those fail as [`CoreError::MaybeSent`]. Rate limits and
+    /// connection failures happen before Gmail accepts anything, so those
+    /// still retry.
     pub async fn send_message(&self, raw: &[u8], thread_id: Option<&str>) -> Result<MessageRef> {
         let metadata = match thread_id {
             Some(thread) => serde_json::json!({ "threadId": thread }),
@@ -580,7 +581,7 @@ impl GmailClient {
             "messages/send",
             &metadata,
             raw,
-            Retry::OnlyUnsent,
+            Retry::Mail,
         )
         .await
     }
@@ -1010,7 +1011,10 @@ impl GmailClient {
                 retry,
             )
             .await?;
-        response.json().await.map_err(net_error)
+        response.json().await.map_err(|e| match retry {
+            Retry::Mail => maybe_sent(),
+            _ => net_error(e),
+        })
     }
 
     /// `threads.modify`: add/remove labels on every message of a thread.
@@ -1281,6 +1285,10 @@ impl GmailClient {
                     attempt += 1;
                     continue;
                 }
+                Err(e) if retry == Retry::Mail && !e.is_connect() && !e.is_builder() => {
+                    self.log(&format!("sending broke off: {}", net_error(e)));
+                    return Err(maybe_sent());
+                }
                 Err(e) => return Err(net_error(e)),
             };
             let status = response.status();
@@ -1316,6 +1324,13 @@ impl GmailClient {
                 tokio::time::sleep(self.retry.delay(attempt, retry_after)).await;
                 attempt += 1;
                 continue;
+            }
+            if retry == Retry::Mail && status.is_server_error() {
+                self.log(&format!(
+                    "sending broke off: HTTP {status}: {}",
+                    diagnostic(&body)
+                ));
+                return Err(maybe_sent());
             }
             return Err(match status {
                 StatusCode::UNAUTHORIZED => CoreError::Auth(error_message(&body)),
@@ -1454,8 +1469,20 @@ fn received(response: &Response, total: usize) -> Result<usize> {
 enum Retry {
     /// Reads and idempotent changes: any transient failure.
     Transient,
-    /// Sending mail: only failures where Google certainly didn't act.
+    /// Making something new: only failures where Google certainly didn't act.
     OnlyUnsent,
+    /// Sending mail: as `OnlyUnsent`, and a failure where Google may have
+    /// acted says so (`CoreError::MaybeSent`).
+    Mail,
+}
+
+/// Sending broke off once Google may have had the email.
+fn maybe_sent() -> CoreError {
+    CoreError::MaybeSent(
+        "The connection to Gmail broke while the email was being sent, so it may have gone. \
+         Look in Sent before sending it again."
+            .into(),
+    )
 }
 
 /// 429 and 5xx are retryable, and so are 403s whose reason is a rate limit

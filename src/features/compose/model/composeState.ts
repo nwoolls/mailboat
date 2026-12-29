@@ -9,7 +9,7 @@ export type ComposeEntry = {
   sending: boolean;
   error: string | null;
   /**
-   * Sending broke off after the message was handed to its mail server, so
+   * Sending broke off after the message was handed over, so
    * it may have gone (`maybe_sent`): the note above it says so until it is
    * sent or discarded. Editing doesn't clear it.
    */
@@ -247,9 +247,9 @@ export function setSaved(
 }
 
 /**
- * What a failed send reopens with. Through an address's own mail server,
- * sending can break off after the server had the email (`maybe_sent`):
- * then it may have gone, so the note above the message says so and Send
+ * What a failed send reopens with. Sending can break off after Gmail, or an
+ * address's own mail server, had the email (`maybe_sent`): then it may have
+ * gone, so the note above the message says so and Send
  * reads "Send anyway". Anything else is an error, and nothing was sent.
  */
 export function sendFailure(e: unknown): {

@@ -38,8 +38,8 @@ pub enum CoreError {
     /// An AI provider failed or refused; the message says why, for people.
     #[error("{0}")]
     Ai(String),
-    /// Sending through the person's own mail server broke off after the
-    /// message was handed over (`smtp`), or a task app stopped answering
+    /// Sending broke off after the message was handed over, to Gmail
+    /// (`GmailClient::send_message`) or an own mail server (`smtp`), or a task app stopped answering
     /// once it had the task (`todoist`): it may have gone, so it must not
     /// be sent again on its own. The message says so, for people.
     #[error("{0}")]
