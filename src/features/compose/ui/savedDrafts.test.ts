@@ -1,4 +1,4 @@
-import { beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { OpenedDraft } from "../../../platform/tauri/bindings";
 
 const calls = vi.hoisted(() => ({
@@ -7,6 +7,7 @@ const calls = vi.hoisted(() => ({
   draftDelete: vi.fn(),
   draftDiscard: vi.fn(),
   identitiesList: vi.fn(),
+  messageSend: vi.fn(),
 }));
 const toast = vi.hoisted(() => vi.fn());
 vi.mock("../../../platform/tauri/bindings", async (original) => ({
@@ -96,4 +97,61 @@ it("a draft discarded during a save says so if the saved copy can't be deleted",
     tone: "error",
     message: "Couldn’t delete the draft from Gmail: No connection",
   });
+});
+
+/** A message written, saved as draft 7 and being sent, in Undo's wait. */
+async function sending() {
+  const { renderHook } = await import("@testing-library/react");
+  const { createElement } = await import("react");
+  const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query");
+  const compose = await import("./useCompose");
+  const { result } = renderHook(() => compose.useComposeActions([]), {
+    wrapper: ({ children }) =>
+      createElement(QueryClientProvider, { client: new QueryClient() }, children),
+  });
+  const state = renderHook(() => compose.useComposeState()).result;
+  calls.draftSave.mockImplementation(() => ok(7));
+  const { act } = await import("@testing-library/react");
+  await act(() => result.current.startNew(1));
+  const id = await lastId();
+  act(() => compose.updateDraft(id, (d) => ({ ...d, subject: "Written" })));
+  await act(() => compose.saveOpenDrafts());
+  vi.useFakeTimers();
+  act(() => result.current.send(state.current.cards[0]!.draft));
+  return { ...compose, act, open: () => state.current.cards.length };
+}
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+// Independent review: opened from its conversation during Undo's wait, the
+// same message could be sent twice.
+it("a message being sent can't be opened from its saved draft", async () => {
+  const { resumeDraft, act, open } = await sending();
+  await act(async () => expect(await resumeDraft(70)).toBe("gone"));
+  expect(open()).toBe(0);
+  // Undone, it's open again, and its saved draft opens that one.
+  const undo = toast.mock.lastCall![0].action.run as () => void;
+  act(undo);
+  await act(async () => expect(await resumeDraft(70)).toBe("opened"));
+  expect(open()).toBe(1);
+});
+
+it("a saved draft that finishes opening after it was sent stays closed", async () => {
+  const { resumeDraft, act, open } = await sending();
+  calls.messageSend.mockImplementation(() => ok(null));
+  let answer = () => {};
+  calls.draftOpen.mockImplementationOnce(
+    () => new Promise((done) => (answer = () => done({ status: "ok", data: opened }))),
+  );
+  const opening = resumeDraft(70);
+  await act(() => vi.advanceTimersByTimeAsync(30_000));
+  expect(calls.messageSend).toHaveBeenCalledOnce();
+  answer();
+  await act(async () => expect(await opening).toBe("gone"));
+  expect(open()).toBe(0);
+  // A later draft can get the same ID, and opens.
+  await act(async () => expect(await resumeDraft(71)).toBe("opened"));
+  expect(open()).toBe(1);
 });

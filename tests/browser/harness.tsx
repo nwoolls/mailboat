@@ -2411,7 +2411,12 @@ const answer = (cmd: string, args: unknown): unknown => {
             messages: detail.messages.filter((m) => !dropped.includes(m.id)),
           }
         : detail;
-      const messages = withUnsubscribe(kept.messages).map((m) => ({
+      // `window.__newReply = true`: another email has come in since, unread.
+      const last = kept.messages.at(-1)!;
+      const came = (window as unknown as { __newReply?: boolean }).__newReply
+        ? [{ ...last, id: 99_001, unread: true, draft: false }]
+        : [];
+      const messages = withUnsubscribe([...kept.messages, ...came]).map((m) => ({
         ...m,
         ...(aliasSender
           ? {
@@ -2727,9 +2732,15 @@ const answer = (cmd: string, args: unknown): unknown => {
       record("kept_draft_delete");
       return null;
     }
-    case "message_send":
+    case "message_send": {
       record("message_send");
+      // `window.__failSend = "message"`: the next one isn't sent.
+      const w = window as unknown as { __failSend?: string };
+      const refusal = w.__failSend;
+      w.__failSend = undefined;
+      if (refusal) throw { kind: "network", message: refusal };
       return null;
+    }
     case "draft_save":
       record("draft_save");
       // The body last saved, for tests of what a draft keeps.

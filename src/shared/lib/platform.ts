@@ -61,9 +61,16 @@ export function primaryKey(e: Pick<KeyboardEvent, "metaKey" | "ctrlKey">, mac = 
   return mac ? e.metaKey : e.ctrlKey;
 }
 
+/**
+ * Return's symbol, as macOS's menus show it. The character after it
+ * (U+FE0E) asks for the plain symbol: alone, some web engines draw it as a
+ * blue emoji (owner, 2026-12-28).
+ */
+export const RETURN = "↩\uFE0E";
+
 /** Keys whose names differ between the platforms' labels. */
 const KEY_NAMES: Record<string, [mac: string, other: string]> = {
-  Enter: ["↩", "Enter"],
+  Enter: [RETURN, "Enter"],
   Backspace: ["⌫", "Backspace"],
   Delete: ["⌦", "Delete"],
   Space: ["Space", "Space"],

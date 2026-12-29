@@ -207,6 +207,22 @@ export function rowLeavesView(
   return !(movesOut && inTrashView && !t.inTrash);
 }
 
+/**
+ * The rows without conversations a Send and archive is taking out of the
+ * view. They're archived in Gmail only once the reply is sent, and until
+ * then the lists keep them, so Undo or a failed send has nothing to put back.
+ */
+export function withoutLeaving(
+  threads: ThreadSummary[],
+  leaving: ReadonlySet<ThreadId>,
+  view: MailView,
+): ThreadSummary[] {
+  if (!leavesView({ kind: "archive", archived: true }, view)) return threads;
+  return threads.some((t) => leaving.has(t.id))
+    ? threads.filter((t) => !leaving.has(t.id))
+    : threads;
+}
+
 /** What's left of a conversation's or email's labels after a move. */
 const movedLabels = (action: Extract<ThreadAction, { kind: "move" }>, had: readonly LabelId[]) => [
   ...had.filter((id) => id !== action.to.id && action.keep.includes(id)),

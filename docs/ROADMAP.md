@@ -14443,6 +14443,13 @@ Releasing).*
       moves up just enough and covers the pointer. In a shorter window it
       scrolls, and the arrow keys keep the highlighted item in view. An open
       menu also moves back inside when the window is made smaller.
+- [ ] Another toast takes Undo send away *(found in the Send and archive
+      review, 2026-12-28)*. The app shows one toast at a time, so a second
+      message sent, an archive, or an earlier message's "Message sent"
+      replaces "Sending…" while its Undo could still stop it. The message
+      then goes with no way left to undo it. Any send does this, not only
+      Send and archive. To decide: keep Undo send's toast apart from the
+      others, or hold the others back until its wait is over.
 
 ### If there's room
 
@@ -14683,6 +14690,9 @@ Releasing).*
       - Mark as important, or not important: a `docs/FEATURES.md` line with
         its keys. Nothing new leaves the computer but the change to Gmail,
         like a star. Demo mode can show it.
+      - Send and archive: a `docs/FEATURES.md` line with its shortcut.
+        Nothing new leaves the computer but the archive, sent to Gmail as
+        Archive does. Demo mode can show it on a reply.
       - Send-as aliases count as you: nothing on the website or in
         `docs/FEATURES.md`; a line among the smaller changes is enough.
 
@@ -14796,12 +14806,22 @@ shouldn't wait for one, it moves out again, with a note.*
       or originals) could take the same name in Downloads, so one file
       replaced the other. A name is now taken as the file is created.
 
-- [ ] Send and archive *(app survey, owner, 2026-12-28)*. A second way to
-      send a reply, which also archives the conversation. To decide: where
-      it goes beside Send, its shortcut, and what Undo send does (it should
-      bring the conversation back to the Inbox too). If the send fails, the
-      conversation must stay in the Inbox.
+- [x] Send and archive *(app survey, owner, 2026-12-28)*. A second way to
+      send a reply, which also archives the conversation. Undo send brings
+      the conversation back to the Inbox too, and if the send fails, it
+      stays in the Inbox.
       Permission: existing (`gmail.modify`). Effort: low to medium
+      Built on 2026-12-28 from a mockup: an arrow beside Send on replies and
+      forwards, with Send and archive in its menu (⇧⌘↩, or Ctrl+Shift+Enter).
+      The conversation leaves the Inbox at once, but Gmail is asked to
+      archive it only once the reply is sent. A send that fails says so in a
+      toast with an Open button. If a new unread email has synced into the
+      conversation by the time the archive's turn comes, it stays in the
+      Inbox. The review found that a reply that failed to send, or was
+      undone, replaced another one started in the same conversation meanwhile
+      (after a plain Send too). It now opens in a card of its own. It also
+      found that a reply's saved draft could be opened again while the reply
+      was being sent, and then sent twice. It no longer opens.
 
 - [x] Mark as important, or not important *(app survey, owner,
       2026-12-28)*. An action on conversations, with Undo, in the menus and

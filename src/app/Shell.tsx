@@ -123,6 +123,7 @@ import {
   nextAfterRemoval,
   selectionAfterUndo,
   type ThreadAction,
+  withoutLeaving,
   deleteKeyAction,
   markPartlyTrashed,
   toggleFor,
@@ -195,7 +196,7 @@ import { senderSearch } from "../features/subscriptions/model/subscriptions";
 import { SubscriptionsPage } from "../features/subscriptions/ui/SubscriptionsPage";
 import { SettingsTitleBar } from "../features/settings/ui/SettingsTitleBar";
 import { accountForNew, type Draft } from "../features/compose/model/draft";
-import { openCardEntry } from "../features/compose/model/composeState";
+import { type ComposeEntry, openCardEntry } from "../features/compose/model/composeState";
 import { ComposeCard } from "../features/compose/ui/ComposeCard";
 import { useSignIn } from "../features/accounts/ui/useSignIn";
 import { SignedOutNotices, useSignedOutNotices } from "../features/accounts/ui/SignedOutNotices";
@@ -390,6 +391,8 @@ function useIgnoreStrayDrops() {
 /** How long without a `dragover` before a file drag counts as gone. */
 const FILE_DRAG_PAUSE_MS = 400;
 
+/** Send and archive: how long "Message sent" waits for the archive, to say both. */
+const ARCHIVE_WAIT_MS = 3000;
 /** How long the search text must stay the same before Gmail is asked. */
 const SEARCH_SETTLE_MS = 700;
 
@@ -601,6 +604,8 @@ export function Shell() {
   // A saved search for unread mail keeps what's read during a visit, as
   // Unread does (the text being edited too).
   const keepsReadHere = keepsReadRowsOf(selection.view, savedSearches);
+  // The conversations of a Send and archive still on its way.
+  const [sentAway, setSentAway] = useState<readonly { thread: ThreadId }[]>([]);
   const threadsQuery = useThreads(selection, settingsKnown || !inboxShown, keepsReadHere);
   // In the Trash, a conversation only partly there gets no Trash action
   // (`markPartlyTrashed`). While the list still shows the previous view's
@@ -609,15 +614,19 @@ export function Shell() {
   const standingIn = threadsQuery.isPlaceholderData;
   const threads = useMemo(
     () =>
-      withoutDismissed(
-        markPartlyTrashed(
-          threadsQuery.data?.pages.flatMap((p) => p.threads) ?? [],
-          inTrashView || standingIn,
+      withoutLeaving(
+        withoutDismissed(
+          markPartlyTrashed(
+            threadsQuery.data?.pages.flatMap((p) => p.threads) ?? [],
+            inTrashView || standingIn,
+          ),
+          dismissedNudges,
+          selection.view,
         ),
-        dismissedNudges,
+        new Set(sentAway.map((a) => a.thread)),
         selection.view,
       ),
-    [threadsQuery.data, inTrashView, standingIn, dismissedNudges, selection.view],
+    [threadsQuery.data, inTrashView, standingIn, dismissedNudges, sentAway, selection.view],
   );
   // Past the last cached page, ask Gmail for older mail. Not while the
   // list is refreshing or standing in for the previous view.
@@ -1252,6 +1261,23 @@ export function Shell() {
     },
     [mutateThreads],
   );
+  /** Moves on from conversations leaving the view, as Settings → Viewing says. */
+  const moveOn = useCallback(
+    (leaving: readonly ThreadId[]) => {
+      const removed = new Set(leaving);
+      const moved = moveAfterRemoval(
+        threads,
+        removed,
+        { previewed: selectedId, selected: cursorId, previewing: readerOpen },
+        viewingPrefs.get().afterRemoval,
+      );
+      setSelectedId(moved.previewed);
+      setCursorId(moved.selected);
+      // Picks on rows that stay are kept (code review).
+      setChecked((current) => unpick(current, removed));
+    },
+    [threads, selectedId, cursorId, readerOpen],
+  );
   /**
    * Runs an action on the chosen conversations (or `ids`). If they leave
    * the current view, the next conversation is chosen as Settings → Viewing
@@ -1289,20 +1315,7 @@ export function Shell() {
       };
       const leaving = ids.filter((id) => leaves(action, id));
       // An Undo moves on once, for all its steps (`moveOnAfterUndo`).
-      if (leaving.length > 0 && !fromUndo) {
-        const removed = new Set(leaving);
-        const { afterRemoval } = viewingPrefs.get();
-        const moved = moveAfterRemoval(
-          threads,
-          removed,
-          { previewed: selectedId, selected: cursorId, previewing: readerOpen },
-          afterRemoval,
-        );
-        setSelectedId(moved.previewed);
-        setCursorId(moved.selected);
-        // Picks on rows that stay are kept (code review).
-        setChecked((current) => unpick(current, removed));
-      }
+      if (leaving.length > 0 && !fromUndo) moveOn(leaving);
       // Undo, from a toast made in an earlier render: what this render
       // knew is chosen may have changed since (code review), so each moves
       // on from what it is now, as before the collapsed preview was kept.
@@ -1457,7 +1470,7 @@ export function Shell() {
             : undefined,
         });
     },
-    [mutateThreads, undoLabels, selection.view, threads, selectedId, cursorId, readerOpen],
+    [mutateThreads, undoLabels, selection.view, threads, moveOn],
   );
   // For work that acts once Gmail has answered (Move to a new label): by
   // then the open conversation, or the view, may have changed.
@@ -1864,6 +1877,86 @@ export function Shell() {
         }),
     );
   }, [accountsLoaded]);
+  /**
+   * Send and archive: the conversation leaves the list at once, but Gmail is
+   * told to archive it only once the reply is sent. Until then nothing has
+   * changed there or in the cache, so Undo, a failed send or quitting leaves
+   * it in the Inbox.
+   */
+  const sendAndArchive = ({ draft, popped }: ComposeEntry) => {
+    const id = draft.threadId;
+    if (id === null) return compose.send(draft);
+    const archive: ThreadAction = { kind: "archive", archived: true };
+    const wasOpen = selectedId === id && readerOpen;
+    // One per send: a second one from the same conversation keeps it hidden.
+    const away = { thread: id };
+    const back = () => setSentAway((all) => all.filter((a) => a !== away));
+    const emails = () =>
+      unwrap(commands.threadGet(id)).then(
+        (d) => d.messages,
+        () => null,
+      );
+    // What the reader shows now, if it's loaded: anything newer is unseen.
+    const seen = queryClient.getQueryData<ThreadDetail>(keys.thread(id))?.messages;
+    const before = seen ? Promise.resolve(seen) : emails();
+    setSentAway((all) => [...all, away]);
+    if (leavesView(archive, selection.view)) moveOn([id]);
+    const notArchived = (why: string) => {
+      back();
+      showToast({
+        tone: "error",
+        message: `Message sent, but couldn’t archive the conversation: ${why}`,
+      });
+    };
+    let cameIn = false;
+    // One that arrived while it was being sent hasn't been seen. Checked
+    // when the archive's turn comes, which offline can be much later.
+    const nothingNew = async () => {
+      const [had, has] = await Promise.all([before, emails()]);
+      if (!had || !has) throw new Error("it couldn’t be read");
+      cameIn = has.some((m) => m.unread && !had.some((h) => h.id === m.id));
+      if (cameIn) throw new Error("a new email came in");
+    };
+    const archiveSent = async () => {
+      let waiting = true;
+      const archived = mutateThreads({ ids: [id], action: archive, check: nothingNew }).then(
+        () => {
+          back();
+          if (waiting) showToast({ message: "Message sent and conversation archived" });
+        },
+        (error: Error) => {
+          if (!cameIn) return notArchived(error.message);
+          back();
+          showToast({
+            message: "Message sent. A new email came in, so the conversation stays in the Inbox.",
+          });
+        },
+      );
+      // Offline, the archive waits for the connection. The reply has gone,
+      // so that's said, and an update waiting to restart the app goes on.
+      const late = new Promise<void>((done) => {
+        window.setTimeout(done, ARCHIVE_WAIT_MS);
+      }).then(() => "late" as const);
+      if ((await Promise.race([archived, late])) === "late") {
+        waiting = false;
+        showToast({ message: "Message sent" });
+      }
+    };
+    compose.send(draft, {
+      sent: archiveSent,
+      undone: () => {
+        back();
+        // A popped-out reply is back in its own card.
+        if (popped && !wasOpen) return;
+        setSettings(null);
+        setSubscriptions(null);
+        setSelectedId(id);
+        setReaderOpen(true);
+      },
+      failed: back,
+      open: () => openNotified.current(id),
+    });
+  };
   const [panesRef, panesWidth] = useElementWidth<HTMLDivElement>();
   const resizeSidebar = (w: number) =>
     saveLayout({ ...layout, sidebarWidth: clampWidth(w, SIDEBAR_WIDTH.min, SIDEBAR_WIDTH.max) });
@@ -3006,7 +3099,9 @@ export function Shell() {
                             void compose.startReply(kind, detail.thread.id, { inTrashView })
                           }
                           onSwitch={(id, kind) => void compose.switchKind(id, kind)}
-                          onSend={(entry) => void compose.send(entry.draft)}
+                          onSend={(entry, archive) =>
+                            archive ? sendAndArchive(entry) : compose.send(entry.draft)
+                          }
                         />
                       )}
                     />
@@ -3174,7 +3269,7 @@ export function Shell() {
           entry={openCard}
           identities={identities}
           accounts={accountList}
-          onSend={() => void compose.send(openCard.draft)}
+          onSend={(archive) => (archive ? sendAndArchive(openCard) : compose.send(openCard.draft))}
           onSwitch={(id, kind) => void compose.switchKind(id, kind)}
         />
       )}

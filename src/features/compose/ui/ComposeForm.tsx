@@ -57,6 +57,7 @@ import { useStuck } from "../../../shared/ui/useStuck";
 import { assistantGoal, stuckAfterScroll } from "../model/stickToEnd";
 import { accelLabel, imeKey, primaryKey } from "../../../shared/lib/platform";
 import { ComposerTemplates } from "../../templates/ui/ComposerTemplates";
+import { SendMenu } from "./SendMenu";
 import { SubjectLine, useSubjectLine } from "./SubjectLine";
 import { selectFirstField } from "../../templates/ui/fieldNode";
 
@@ -127,7 +128,8 @@ export function ComposeForm({
   /** In the reader, under the conversation: no subject, the text grows. */
   inline?: boolean;
   onChange: (change: (d: Draft) => Draft) => void;
-  onSend: () => void;
+  /** `archive`: Send and archive, which only a reply or forward offers. */
+  onSend: (archive: boolean) => void;
   onDiscard: () => void;
   /** Offered for replies that can turn into another kind. */
   onSwitchKind?: (kind: ReplyKind) => void;
@@ -164,8 +166,11 @@ export function ComposeForm({
   };
   // What Send asked about before sending: the kinds of warning the line
   // above it shows, less those fixed since, and `key`, the message as it
-  // was then (what "Send anyway" is for).
-  const [asked, setAsked] = useState<{ kinds: string[]; key: string } | null>(null);
+  // was then (what "Send anyway" is for). `archive`: it was asked for by
+  // Send and archive, which "Send anyway" then goes on with.
+  const [asked, setAsked] = useState<{ kinds: string[]; key: string; archive: boolean } | null>(
+    null,
+  );
   const warnings = asked ? sendWarnings(draft).filter((w) => asked.kinds.includes(w.kind)) : [];
   // All fixed: Send asks afresh, rather than the line coming back mid-word.
   if (asked && warnings.length === 0) setAsked(null);
@@ -531,7 +536,7 @@ export function ComposeForm({
   // the subject (another template in, a field filled) asks again, and so
   // does a warning the line didn't show. Typing a subject or adding a file
   // doesn't: the line offers those itself, so what's left goes at once.
-  const trySend = (anyway = false) => {
+  const trySend = ({ anyway = false, archive = false } = {}) => {
     // An image still being read isn't in the message yet: sending now
     // would leave it out.
     const why =
@@ -544,11 +549,11 @@ export function ComposeForm({
     const key = shownFor(draft);
     const shown = anyway && asked?.key === key && found.every((w) => asked.kinds.includes(w.kind));
     if (found.length > 0 && !shown) {
-      setAsked({ kinds: found.map((w) => w.kind), key });
+      setAsked({ kinds: found.map((w) => w.kind), key, archive });
       return;
     }
     setAsked(null);
-    onSend();
+    onSend(archive);
   };
   /**
    * Does what the line's first button says, for its first warning. The
@@ -579,6 +584,8 @@ export function ComposeForm({
         editor?.commands.focus();
     }
   };
+  // Send and archive: only in a conversation there is to archive.
+  const canArchive = draft.kind !== "new" && draft.threadId !== null;
   const discard = () => (hasChanges(draft) ? setConfirming(true) : onDiscard());
   const account = accounts.find((a) => a.id === draft.accountId);
   const message = problem ?? error;
@@ -672,7 +679,7 @@ export function ComposeForm({
       onKeyDown={(e) => {
         if (e.key === "Enter" && primaryKey(e) && !imeKey(e)) {
           e.preventDefault();
-          trySend();
+          trySend({ archive: canArchive && e.shiftKey });
         }
         if (e.key === "j" && primaryKey(e) && assistant) {
           e.preventDefault();
@@ -842,7 +849,7 @@ export function ComposeForm({
             </button>
             <button
               type="button"
-              onClick={() => trySend(true)}
+              onClick={() => trySend({ anyway: true, archive: asked?.archive })}
               className="h-6 shrink-0 rounded-md bg-background-base px-2.5 text-content ring-1 ring-stroke hover:bg-selection"
             >
               Send anyway
@@ -853,15 +860,25 @@ export function ComposeForm({
           {editor && <RewriteButton editor={editor} threadId={draft.threadId} />}
         </FormatBar>
         <div className="flex shrink-0 items-center gap-3 px-4 pt-1 pb-3">
-          <button
-            type="submit"
-            disabled={sending || cantSend}
-            title={`Send (${accelLabel("Cmd+Enter")})`}
-            className="h-7 rounded-md bg-accent px-3.5 font-medium text-white hover:brightness-110 disabled:opacity-60"
-          >
-            {/* "Send anyway" is the line's own button while it's up. */}
-            {sending ? "Sending…" : entry.maybeSent && !warnings[0] ? "Send anyway" : "Send"}
-          </button>
+          <div className="flex shrink-0">
+            <button
+              type="submit"
+              disabled={sending || cantSend}
+              title={`Send (${accelLabel("Cmd+Enter")})`}
+              className={`h-7 bg-accent font-medium text-white hover:brightness-110 disabled:opacity-60 ${
+                canArchive ? "rounded-l-md pr-3 pl-3.5" : "rounded-md px-3.5"
+              }`}
+            >
+              {/* "Send anyway" is the line's own button while it's up. */}
+              {sending ? "Sending…" : entry.maybeSent && !warnings[0] ? "Send anyway" : "Send"}
+            </button>
+            {canArchive && (
+              <SendMenu
+                disabled={sending || cantSend}
+                onSendAndArchive={() => trySend({ archive: true })}
+              />
+            )}
+          </div>
           {updateFirst && <InstallButton />}
           {!message && entry.save && entry.save !== "kept" && (
             <span className="text-xs text-content/45" role="status">

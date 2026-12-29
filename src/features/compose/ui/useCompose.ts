@@ -136,6 +136,15 @@ export function draftFinished(message: MessageId): boolean {
 function finish(entry: S.ComposeEntry | undefined) {
   if (entry?.draft.resumedFrom != null) finishedDrafts.add(entry.draft.resumedFrom);
 }
+
+/**
+ * Messages being sent, Undo's wait included. Their saved draft can still be
+ * in the conversation: opened from there, the same message could be sent
+ * twice. Only until they're sent, as a later draft can get the same ID.
+ */
+type Leaving = { savedId: () => DraftId | null; saving: Promise<Saved>; back: boolean };
+const leaving = new Set<Leaving>();
+
 /** How a save went: in Gmail, kept on this computer (`keep`), or neither. */
 type Saved = "gmail" | "kept" | "failed";
 type SaveSlot = {
@@ -375,18 +384,28 @@ export function closeKeepingDraft(id: number) {
 
 /**
  * How reopening a draft went: opened, gone (Gmail no longer had that copy
- * and the conversation was read again; nothing to tell the person), or
+ * and the conversation was read again, or it's being sent; nothing to tell
+ * the person), or
  * failed (an error was shown).
  */
 export type ResumeOutcome = "opened" | "gone" | "failed";
 
 /** Opens a saved draft (from its conversation) for editing. */
 export async function resumeDraft(messageId: MessageId): Promise<ResumeOutcome> {
+  const leavingBefore = [...leaving];
   try {
     const opened = await unwrap(commands.draftOpen(messageId));
     // Its own signature is told apart from one it only ends with; without
     // the list, none is (it stays in the text, under the image rule).
     const identities = await unwrap(commands.identitiesList()).catch(() => []);
+    // Being sent, or sent while this was opening. A save still going on
+    // says which draft it is.
+    const sending = [...leavingBefore, ...leaving];
+    await Promise.all(sending.map((l) => l.saving));
+    if (sending.some((l) => !l.back && l.savedId() === opened.draft)) {
+      finishedDrafts.add(messageId);
+      return "gone";
+    }
     // After the last wait, so opening it twice at once still opens one.
     const already = [...state.cards, ...state.replies].find(
       (e) => e.draft.savedId === opened.draft,
@@ -494,6 +513,17 @@ function couldNotDelete(e: unknown) {
     message: `Couldn’t delete the draft from Gmail: ${e instanceof Error ? e.message : String(e)}`,
   });
 }
+
+/** What Send and archive does with the conversation as sending goes on. */
+export type AfterSend = {
+  /** Sent: archives it and says how that went. An update waits for this. */
+  sent: () => Promise<void>;
+  /** Not sent after all: the conversation comes back. */
+  undone: () => void;
+  failed: () => void;
+  /** Shows the conversation, where a reply that failed is open again. */
+  open: () => void;
+};
 
 /** Opens, replies and sends. Needs the accounts to know each one's address. */
 export function useComposeActions(accounts: Account[]) {
@@ -686,7 +716,7 @@ export function useComposeActions(accounts: Account[]) {
    * Undo puts it back as it was; if sending then fails, it reopens with
    * the error.
    */
-  const send = useCallback((draft: Draft) => {
+  const send = useCallback((draft: Draft, then?: AfterSend) => {
     const entry = S.entryById(state, draft.id);
     if (!entry) return;
     // No more saving: the pending save is dropped, and one in flight is
@@ -694,6 +724,16 @@ export function useComposeActions(accounts: Account[]) {
     const pending = slot(draft.id);
     window.clearTimeout(pending.timer);
     const inFlight = pending.running ?? Promise.resolve<Saved>("gmail");
+    // The latest saved ID, if a save finished meanwhile.
+    const latestId = () => pending.savedId ?? entry.draft.savedId;
+    const gone: Leaving = { savedId: latestId, saving: inFlight, back: false };
+    leaving.add(gone);
+    /** Not sent after all: the entry to put back on screen. */
+    const comeBack = (): S.ComposeEntry => {
+      gone.back = true;
+      leaving.delete(gone);
+      return { ...entry, draft: { ...entry.draft, savedId: latestId() } };
+    };
     finish(entry);
     set(S.close(state, draft.id));
     forgetChat(draft.id);
@@ -709,30 +749,33 @@ export function useComposeActions(accounts: Account[]) {
       saves.delete(draft.id);
       inFlight
         .then(() => {
-          // The latest saved ID, if a save finished meanwhile.
-          const savedId = pending.savedId ?? entry.draft.savedId;
-          return unwrap(
-            commands.messageSend(toOutgoing({ ...draft, savedId }, composingPrefs.get().style)),
-          );
+          const outgoing = { ...draft, savedId: latestId() };
+          return unwrap(commands.messageSend(toOutgoing(outgoing, composingPrefs.get().style)));
         })
         .then(async () => {
+          leaving.delete(gone);
           await dropKept(draft.id);
-          showToast({ message: "Message sent" });
+          // Sent, so nothing past here may reopen it as a failed send.
+          if (then) await then.sent().catch(() => {});
+          else showToast({ message: "Message sent" });
         })
         .catch((e: unknown) => {
+          then?.failed();
+          const back = comeBack();
+          // Its conversation was left behind, so the toast leads back to it.
+          const action = then && { label: "Open", run: then.open };
           // Only an update helps: said on the message, which is kept here.
           if (isRetired(e)) {
-            const savedId = pending.savedId ?? entry.draft.savedId;
-            const back = { ...entry, draft: { ...entry.draft, savedId } };
             set(S.reopen(state, back, S.sendFailure(e).error));
             void saveNow(draft.id);
+            if (action) showToast({ tone: "error", message: S.sendFailure(e).toast, action });
             return;
           }
           const failed = S.sendFailure(e);
-          set(S.reopen(state, entry, failed.error, failed.maybeSent));
+          set(S.reopen(state, back, failed.error, failed.maybeSent));
           // Its copy here must say that it may have been sent.
           if (kept.has(draft.id)) void saveNow(draft.id);
-          showToast({ tone: "error", message: failed.toast });
+          showToast({ tone: "error", message: failed.toast, action });
         })
         .finally(over);
     }, holdMs);
@@ -752,8 +795,8 @@ export function useComposeActions(accounts: Account[]) {
           }
           undone = true;
           window.clearTimeout(timer);
-          const savedId = pending.savedId ?? entry.draft.savedId;
-          set(S.reopen(state, { ...entry, draft: { ...entry.draft, savedId } }));
+          set(S.reopen(state, comeBack()));
+          then?.undone();
           over();
         },
       },

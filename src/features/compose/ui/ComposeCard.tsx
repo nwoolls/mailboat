@@ -24,6 +24,7 @@ import {
   useViewport,
 } from "./useCompose";
 import { imeKey } from "../../../shared/lib/platform";
+import { fromNestedLayer } from "../model/lineKeys";
 
 /**
  * A new message, in a card floating over the lower right of the window
@@ -43,7 +44,7 @@ export function ComposeCard({
   entry: ComposeEntry;
   identities: Identity[];
   accounts: Account[];
-  onSend: () => void;
+  onSend: (archive: boolean) => void;
   /** Turns a reply into another kind, keeping its text (as inline). */
   onSwitch: (id: number, kind: ReplyKind) => void;
 }) {
@@ -138,8 +139,8 @@ export function ComposeCard({
       onKeyDown={(e) => {
         // Esc minimises, never discards. Fields that use Esc first (the
         // suggestion list) stop it before it gets here.
-        // (A dialog inside, like Discard's, handles its own Escape.)
-        if (e.key === "Escape" && !imeKey(e) && !(e.target as Element).closest("dialog")) {
+        // (A dialog or menu inside, like Discard's, handles its own Escape.)
+        if (e.key === "Escape" && !imeKey(e) && !fromNestedLayer(e.target, e.currentTarget)) {
           e.preventDefault();
           e.stopPropagation();
           minimizeCard(draft.id);

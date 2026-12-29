@@ -28,6 +28,7 @@ import {
   undoActions,
   undoMessage,
   updateSummary,
+  withoutLeaving,
   withAction,
   withDetailAction,
 } from "./threadActions";
@@ -914,5 +915,19 @@ describe("Move to a label", () => {
     expect(partlyRefusedMessage(move(), 1, 3, "no")).toBe(
       "Couldn’t move 1 of 3 conversations to “Travel”: no",
     );
+  });
+});
+
+describe("withoutLeaving", () => {
+  const rows = [thread(1), thread(2)];
+  const away = new Set([thread(1).id]);
+  it("hides a conversation being sent and archived from the Inbox only", () => {
+    expect(withoutLeaving(rows, away, { kind: "system", label: "inbox" })).toEqual([rows[1]]);
+    const tab = { kind: "inboxCategory", category: "primary" } as const;
+    expect(withoutLeaving(rows, away, tab)).toEqual([rows[1]]);
+    expect(withoutLeaving(rows, away, { kind: "allMail" })).toBe(rows);
+  });
+  it("keeps the same rows when none is leaving", () => {
+    expect(withoutLeaving(rows, new Set(), { kind: "system", label: "inbox" })).toBe(rows);
   });
 });
