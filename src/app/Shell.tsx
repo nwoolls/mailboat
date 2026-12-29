@@ -1906,21 +1906,18 @@ export function Shell() {
   useEffect(() => {
     if (!IS_TAURI || !accountsLoaded) return;
     // Two presses' answers can come back in the other order.
-    let takes = 0;
     let newest = 0;
     return listenThenDrain(
       (handler) => events.notificationOpenedEvent.listen(handler),
-      () => {
-        const take = ++takes;
+      () =>
         void unwrap(commands.notificationOpenedTake()).then(
           (asked) => {
-            if (!asked || take < newest) return;
-            newest = take;
+            if (!asked || asked.order < newest) return;
+            newest = asked.order;
             openNotified.current(asked.threadId, asked.reply);
           },
           () => {},
-        );
-      },
+        ),
     );
   }, [accountsLoaded]);
   useEffect(() => {

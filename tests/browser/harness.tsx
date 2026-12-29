@@ -838,7 +838,8 @@ if (summaryLive)
  * as in Rust. A test sets that before the page loads for one that started
  * the app.
  */
-type Notified = { threadId: number; reply: boolean };
+type Notified = { threadId: number; reply: boolean; order: number };
+let notifiedPresses = 0;
 const notifiedWindow = window as unknown as {
   __notificationWaiting?: Notified | null;
   __holdNotified?: boolean;
@@ -846,7 +847,7 @@ const notifiedWindow = window as unknown as {
   __openNotified: (threadId: number, reply?: boolean) => Promise<void>;
 };
 notifiedWindow.__openNotified = (threadId, reply = false) => {
-  notifiedWindow.__notificationWaiting = { threadId, reply };
+  notifiedWindow.__notificationWaiting = { threadId, reply, order: ++notifiedPresses };
   return emit("notification-opened-event");
 };
 

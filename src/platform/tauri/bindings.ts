@@ -731,6 +731,8 @@ export const commands = {
 	threadId: ThreadId,
 	/**  Its Reply button: with a reply started. */
 	reply: boolean,
+	/**  Higher for a later press. */
+	order: number,
 } | null, AppError>(__TAURI_INVOKE("notification_opened_take")),
 	/**
 	 *  Which app opens `mailto:` links (Settings → General). Off the UI
@@ -2478,6 +2480,8 @@ export type NotificationOpened = {
 	threadId: ThreadId,
 	/**  Its Reply button: with a reply started. */
 	reply: boolean,
+	/**  Higher for a later press. */
+	order: number,
 };
 
 /**

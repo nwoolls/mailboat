@@ -75,12 +75,15 @@ pub async fn apply(
     about: About,
     button: Button,
 ) -> Done {
+    let known = about.find(&db.conn()).ok().flatten();
     let _turn = turns.take(&about.google_sub).await;
     let found = about.find(&db.conn()).ok().flatten();
     let Some((account, thread)) = found else {
+        // Nothing is said when its account went while it waited, as below.
+        let went = known.is_some_and(|(a, _)| accounts::get(&db.conn(), a).is_err());
         return Done {
             account: None,
-            failure: Some(failed_notice(None, button, "It’s no longer in the app.")),
+            failure: (!went).then(|| failed_notice(None, button, GONE)),
         };
     };
     let applied = if button == Button::Archive {
@@ -103,6 +106,9 @@ pub async fn apply(
         }),
     }
 }
+
+/// Why nothing happens when the cache doesn't have the conversation.
+pub const GONE: &str = "It’s no longer in the app.";
 
 const OFF: &str = "This account is off in Settings → Accounts.";
 
@@ -314,13 +320,8 @@ mod tests {
         conversation(&db, "g42");
         let (google, gmail) = held(|| CoreError::Auth("ended".into()), 0);
         let turns = Turns::default();
-        let press = apply(
-            &db,
-            |_| Ok(gmail.clone()),
-            &turns,
-            about(42),
-            Button::Archive,
-        );
+        // The second still waits its turn when the data goes.
+        let press = |button| apply(&db, |_| Ok(gmail.clone()), &turns, about(42), button);
         let wipe = async {
             for _ in 0..20 {
                 tokio::task::yield_now().await;
@@ -328,9 +329,12 @@ mod tests {
             crate::db::erase::erase_all(&mut db.conn()).unwrap();
             google.go.add_permits(1);
         };
-        let (done, ()) = tokio::join!(press, wipe);
-        assert_eq!(done.failure, None);
-        assert_eq!(done.account, None);
+        let (first, second, ()) =
+            tokio::join!(press(Button::Archive), press(Button::MarkRead), wipe);
+        for done in [first, second] {
+            assert_eq!(done.failure, None);
+            assert_eq!(done.account, None);
+        }
     }
 
     /// Whether any email of the conversation has the label.

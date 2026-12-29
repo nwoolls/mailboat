@@ -134,8 +134,21 @@ export function draftFinished(message: MessageId): boolean {
   return finishedDrafts.has(message);
 }
 
+/**
+ * Those of them that were only closed, so they're still in Drafts: Reply
+ * goes on with one, rather than starting a second.
+ */
+const keptDrafts = new Set<MessageId>();
+
 function finish(entry: S.ComposeEntry | undefined) {
-  if (entry?.draft.resumedFrom != null) finishedDrafts.add(entry.draft.resumedFrom);
+  const from = entry?.draft.resumedFrom;
+  if (from == null) return;
+  finishedDrafts.add(from);
+  keptDrafts.delete(from);
+}
+
+function stillInDrafts(entry: S.ComposeEntry | undefined) {
+  if (entry?.draft.resumedFrom != null) keptDrafts.add(entry.draft.resumedFrom);
 }
 
 /**
@@ -388,6 +401,7 @@ export function closeKeepingDraft(id: number) {
     // Nothing new to save. Just close: a reopened draft stays in Drafts
     // as it was (only Discard deletes), and an empty new one never saved.
     finish(entry);
+    stillInDrafts(entry);
     set(S.close(state, id));
     forgetChat(id);
     saves.delete(id);
@@ -400,8 +414,10 @@ export function closeKeepingDraft(id: number) {
   forgetChat(id);
   const saving = saveNow(id).then((how) => {
     saves.delete(id);
-    if (how === "gmail") showToast({ message: "Saved to Drafts" });
-    else {
+    if (how === "gmail") {
+      stillInDrafts(entry);
+      showToast({ message: "Saved to Drafts" });
+    } else {
       const savedId = s.savedId ?? entry.draft.savedId;
       set(
         S.reopen(
@@ -654,7 +670,9 @@ export function useComposeActions(accounts: Account[]) {
         }
         // A reply saved in this conversation is the one to go on with; the
         // reader may not have reopened it yet (a notification's Reply).
-        const saved = detail.messages.findLast((m) => m.draft && !draftFinished(m.id));
+        const saved = detail.messages.findLast(
+          (m) => m.draft && (!draftFinished(m.id) || keptDrafts.has(m.id)),
+        );
         if (
           kind === "reply" &&
           messageId === undefined &&
@@ -663,7 +681,10 @@ export function useComposeActions(accounts: Account[]) {
           !S.replyIn(state, threadId) &&
           !S.poppedReplyIn(state, threadId)
         ) {
-          if ((await resumeDraft(saved.id)) === "opened" || superseded()) return;
+          // One that couldn't be opened said so, and isn't offered again:
+          // Reply pressed once more starts a new one.
+          keptDrafts.delete(saved.id);
+          if ((await resumeDraft(saved.id)) !== "gone" || superseded()) return;
         }
         // Fetching its text can show that the newest email is an emoji
         // reaction. Unless it was chosen, the reply answers the email that's

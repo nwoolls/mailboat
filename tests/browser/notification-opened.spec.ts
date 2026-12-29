@@ -69,6 +69,7 @@ test("Reply on a notification that started the app works once the mail is there"
     (window as unknown as { __notificationWaiting: unknown }).__notificationWaiting = {
       threadId,
       reply: true,
+      order: 1,
     };
   }, id);
   await page.reload();
@@ -163,4 +164,24 @@ test("Reply goes on with a reply saved in the conversation", async ({ page }) =>
   await expect(text).toBeFocused();
   await expect(text).toContainText("Saved earlier");
   await expect(reply(page)).toHaveCount(1);
+});
+
+test("Reply goes on with a saved reply that was closed", async ({ page }) => {
+  await expect(page.getByRole("option").nth(2)).toBeVisible();
+  await page.evaluate(() => {
+    const w = window as unknown as Held;
+    w.__savedReply = true;
+    w.__draftHtml = "<p>Saved earlier</p>";
+  });
+  await open(page, false);
+  await expect(reply(page)).toContainText("Saved earlier");
+  await page.getByRole("button", { name: "Pop out" }).click();
+  const card = page.locator("[data-compose-card]");
+  await expect(card).toContainText("Saved earlier");
+  await card.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(reply(page)).toHaveCount(0);
+  await open(page, true);
+  await expect(reply(page).getByRole("textbox", { name: "Message" })).toContainText(
+    "Saved earlier",
+  );
 });

@@ -17,7 +17,7 @@ use std::sync::Mutex;
 
 use mail_core::db::Db;
 use mail_core::mail::notify::{About, Notice};
-use mail_core::mail::notify_actions::{apply, failed_notice, Button, Done, Turns};
+use mail_core::mail::notify_actions::{apply, failed_notice, Button, Done, Turns, GONE};
 use mail_core::model::ThreadId;
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -39,24 +39,60 @@ pub struct NotificationOpened {
     pub thread_id: ThreadId,
     /// Its Reply button: with a reply started.
     pub reply: bool,
+    /// Higher for a later press.
+    pub order: u32,
 }
 
 /// The latest notification pressed that the window hasn't taken yet. It
 /// waits here, as one can start the app (macOS), before the window listens.
 #[derive(Default)]
-pub struct Opened(Mutex<Option<(About, bool)>>);
+pub struct Opened(Mutex<Waiting>);
+
+#[derive(Default)]
+struct Waiting {
+    /// How many were pressed so far.
+    presses: u32,
+    latest: Option<(About, bool)>,
+}
 
 impl Opened {
-    /// The conversation to show; none once taken, or when the cache doesn't
-    /// have it.
-    pub fn take(&self, db: &Db) -> mail_core::Result<Option<NotificationOpened>> {
-        let pressed = self.0.lock().unwrap().take();
-        let Some((about, reply)) = pressed else {
-            return Ok(None);
-        };
-        let found = about.find(&db.conn())?;
-        Ok(found.map(|(_, thread_id)| NotificationOpened { thread_id, reply }))
+    fn press(&self, about: About, reply: bool) {
+        let mut waiting = self.0.lock().unwrap();
+        waiting.presses += 1;
+        waiting.latest = Some((about, reply));
     }
+
+    /// The conversation to show; none once taken, or when the cache doesn't
+    /// have it. Then Reply says why nothing opened (the notice).
+    fn take(&self, db: &Db) -> mail_core::Result<(Option<NotificationOpened>, Option<Notice>)> {
+        let (order, pressed) = {
+            let mut waiting = self.0.lock().unwrap();
+            (waiting.presses, waiting.latest.take())
+        };
+        let Some((about, reply)) = pressed else {
+            return Ok((None, None));
+        };
+        let Some((_, thread_id)) = about.find(&db.conn())? else {
+            let notice = reply.then(|| failed_notice(None, Button::Reply, GONE));
+            return Ok((None, notice));
+        };
+        let opened = NotificationOpened {
+            thread_id,
+            reply,
+            order,
+        };
+        Ok((Some(opened), None))
+    }
+}
+
+/// What the window shows for the notification pressed last, if it hasn't
+/// taken it yet.
+pub fn take_opened(app: &AppHandle, db: &Db) -> mail_core::Result<Option<NotificationOpened>> {
+    let (opened, notice) = app.state::<Opened>().take(db)?;
+    if let Some(notice) = notice {
+        show(app, vec![notice]);
+    }
+    Ok(opened)
 }
 
 /// A notification was clicked (`button` is `None`) or one of its buttons
@@ -76,7 +112,7 @@ fn pressed(
             show_window();
             if let Some(about) = about {
                 let reply = button == Some(Button::Reply);
-                *app.state::<Opened>().0.lock().unwrap() = Some((about, reply));
+                app.state::<Opened>().press(about, reply);
                 let _ = NotificationOpenedEvent.emit(app);
             }
         }
@@ -2643,18 +2679,26 @@ mod tests {
     fn one_that_waits_is_taken_once_and_only_if_the_cache_has_it() {
         let db = Db::open_in_memory().unwrap();
         let opened = Opened::default();
-        assert_eq!(opened.take(&db).unwrap(), None);
-        *opened.0.lock().unwrap() = Some((about(42), true));
-        assert_eq!(opened.take(&db).unwrap(), None);
+        assert_eq!(opened.take(&db).unwrap(), (None, None));
+        // Gone from the cache: Reply says so, a click only opened the app.
+        opened.press(about(42), true);
+        let (none, notice) = opened.take(&db).unwrap();
+        assert_eq!(none, None);
+        assert_eq!(notice.unwrap().title, "Couldn’t open the reply");
+        opened.press(about(42), false);
+        assert_eq!(opened.take(&db).unwrap(), (None, None));
 
-        let thread = conversation(&db, "g42");
-        *opened.0.lock().unwrap() = Some((about(42), true));
-        let taken = Some(NotificationOpened {
-            thread_id: thread,
+        // The later of two, with its place in the order they were pressed in.
+        let thread_id = conversation(&db, "g42");
+        opened.press(about(7), false);
+        opened.press(about(42), true);
+        let taken = NotificationOpened {
+            thread_id,
             reply: true,
-        });
-        assert_eq!(opened.take(&db).unwrap(), taken);
-        assert_eq!(opened.take(&db).unwrap(), None);
+            order: 4,
+        };
+        assert_eq!(opened.take(&db).unwrap(), (Some(taken), None));
+        assert_eq!(opened.take(&db).unwrap(), (None, None));
     }
 
     /// An account with one conversation.

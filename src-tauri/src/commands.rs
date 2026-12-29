@@ -2832,10 +2832,10 @@ pub fn mailto_take(queue: State<'_, crate::mail_handler::MailtoQueue>) -> Vec<Ma
 #[tauri::command(async)]
 #[specta::specta]
 pub fn notification_opened_take(
+    app: AppHandle,
     state: State<'_, AppState>,
-    opened: State<'_, crate::notifications::Opened>,
 ) -> CmdResult<Option<crate::notifications::NotificationOpened>> {
-    Ok(opened.take(&state.db)?)
+    Ok(crate::notifications::take_opened(&app, &state.db)?)
 }
 
 /// The folder the taskbar icon's menu asked for, if any (see `jump_list`).
