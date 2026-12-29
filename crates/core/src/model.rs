@@ -63,6 +63,9 @@ pub struct Account {
     /// The app switched route and this account hasn't signed in on the new
     /// one yet: it waits for that sign-in (docs/PAID.md → Switching route).
     pub moving: bool,
+    /// Whether it shows notifications (Settings → Accounts), while they're
+    /// on for new mail at all.
+    pub notifications: bool,
 }
 
 /// Optional Google permissions, by the feature that needs them.

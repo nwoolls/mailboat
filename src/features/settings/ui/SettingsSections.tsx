@@ -29,6 +29,7 @@ import {
   useSetOpenAtLogin,
   useSaveAppSettings,
   useSetAccountColor,
+  useSetAccountNotifications,
   useLicense,
   useSmtpIdentities,
 } from "../../../shared/lib/queries";
@@ -437,6 +438,9 @@ function AccountGroup({
 }) {
   const colors = useAppInfo().data?.accountColors ?? [];
   const setColor = useSetAccountColor();
+  const setNotifications = useSetAccountNotifications();
+  // Settings → Notifications: off there is off for every account.
+  const notifies = useAppSettings().data?.newMailNotifications ?? true;
   // Gmail's own; those with their own mail server have a row of their own.
   const addresses = (useIdentities().data ?? []).filter(
     (i) => i.accountId === account.id && !i.smtp,
@@ -471,6 +475,25 @@ function AccountGroup({
                     tone: "error",
                     message: `Couldn’t change the color: ${errorText(e)}`,
                   }),
+              },
+            )
+          }
+        />
+      </Row>
+      <Row
+        label="Notifications"
+        description={notifies ? undefined : "Off for all accounts in Settings → Notifications."}
+      >
+        <Toggle
+          label={`Notifications for ${account.email}`}
+          on={account.notifications}
+          disabled={!notifies}
+          onChange={(on) =>
+            setNotifications.mutate(
+              { account: account.id, on },
+              {
+                onError: (e) =>
+                  showToast({ tone: "error", message: `Couldn’t save: ${errorText(e)}` }),
               },
             )
           }

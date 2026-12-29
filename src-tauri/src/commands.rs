@@ -2524,6 +2524,21 @@ pub fn account_set_color(
     Ok(accounts::set_color(&state.db.conn(), account_id, &color)?)
 }
 
+/// Turns an account's notifications on or off (Settings → Accounts).
+#[tauri::command]
+#[specta::specta]
+pub fn account_set_notifications(
+    state: State<'_, AppState>,
+    account_id: AccountId,
+    on: bool,
+) -> CmdResult<Account> {
+    Ok(accounts::set_notifications(
+        &state.db.conn(),
+        account_id,
+        on,
+    )?)
+}
+
 /// Saves how the AI writing assistant writes for an account (Settings → AI
 /// → Writing style); at most `AppInfo::writing_style_max` characters.
 #[tauri::command]
@@ -2978,6 +2993,7 @@ mod tests {
             missing_permissions: Vec::new(),
             writing_style: String::new(),
             moving: false,
+            notifications: true,
         }
     }
 

@@ -30,6 +30,7 @@ const account = (id: number, email: string, writingStyle = ""): Account => ({
   missingPermissions: [],
   writingStyle,
   moving: false,
+  notifications: true,
 });
 
 afterEach(async () => {

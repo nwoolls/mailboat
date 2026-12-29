@@ -29,6 +29,7 @@ const accounts: Account[] = [
     missingPermissions: [],
     writingStyle: "",
     moving: false,
+    notifications: true,
   },
   {
     id: 2,
@@ -40,6 +41,7 @@ const accounts: Account[] = [
     missingPermissions: [],
     writingStyle: "",
     moving: false,
+    notifications: true,
   },
 ];
 const work = (id: number, accountId: number): Label => ({

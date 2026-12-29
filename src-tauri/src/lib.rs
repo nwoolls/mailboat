@@ -191,6 +191,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::image_cache_size,
             commands::image_cache_clear,
             commands::account_set_color,
+            commands::account_set_notifications,
             commands::account_set_writing_style,
             commands::notification_settings_open,
             commands::invite_card,

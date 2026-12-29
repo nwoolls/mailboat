@@ -600,6 +600,8 @@ export const commands = {
 	imageCacheClear: () => typedError<null, AppError>(__TAURI_INVOKE("image_cache_clear")),
 	/**  Marks an account's rows with another colour from `AppInfo::account_colors`. */
 	accountSetColor: (accountId: AccountId, color: string) => typedError<Account, AppError>(__TAURI_INVOKE("account_set_color", { accountId, color })),
+	/**  Turns an account's notifications on or off (Settings → Accounts). */
+	accountSetNotifications: (accountId: AccountId, on: boolean) => typedError<Account, AppError>(__TAURI_INVOKE("account_set_notifications", { accountId, on })),
 	/**
 	 *  Saves how the AI writing assistant writes for an account (Settings → AI
 	 *  → Writing style); at most `AppInfo::writing_style_max` characters.
@@ -1033,6 +1035,11 @@ export type Account = {
 	 *  one yet: it waits for that sign-in (docs/PAID.md → Switching route).
 	 */
 	moving: boolean,
+	/**
+	 *  Whether it shows notifications (Settings → Accounts), while they're
+	 *  on for new mail at all.
+	 */
+	notifications: boolean,
 };
 
 /**  Which accounts a query covers. A single-account view is `Only` with one ID. */

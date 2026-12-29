@@ -12,6 +12,7 @@ const account = (id: number, email: string): Account => ({
   missingPermissions: [],
   writingStyle: "",
   moving: false,
+  notifications: true,
 });
 const label = (id: number, accountId: number, name: string): Label => ({
   id,

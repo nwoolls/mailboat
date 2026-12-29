@@ -21,7 +21,7 @@ pub struct NewAccount<'a> {
 }
 
 const COLUMNS: &str =
-    "id, email, display_name, avatar_url, color, oauth_client, granted_scopes, writing_style, moving_from IS NOT NULL";
+    "id, email, display_name, avatar_url, color, oauth_client, granted_scopes, writing_style, moving_from IS NOT NULL, notifications";
 
 fn from_row(row: &Row<'_>) -> rusqlite::Result<Account> {
     Ok(Account {
@@ -34,6 +34,7 @@ fn from_row(row: &Row<'_>) -> rusqlite::Result<Account> {
         missing_permissions: missing(row.get::<_, Option<String>>(6)?.as_deref()),
         writing_style: row.get(7)?,
         moving: row.get(8)?,
+        notifications: row.get(9)?,
     })
 }
 
@@ -278,6 +279,18 @@ pub fn set_color(conn: &Connection, id: AccountId, color: &str) -> Result<Accoun
     let changed = conn.execute(
         "UPDATE accounts SET color = ?2 WHERE id = ?1",
         params![id, color],
+    )?;
+    if changed == 0 {
+        return Err(CoreError::NotFound(format!("account {}", id.0)));
+    }
+    get(conn, id)
+}
+
+/// Turns an account's notifications on or off.
+pub fn set_notifications(conn: &Connection, id: AccountId, on: bool) -> Result<Account> {
+    let changed = conn.execute(
+        "UPDATE accounts SET notifications = ?2 WHERE id = ?1",
+        params![id, on],
     )?;
     if changed == 0 {
         return Err(CoreError::NotFound(format!("account {}", id.0)));

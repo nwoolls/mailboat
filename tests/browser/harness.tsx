@@ -973,6 +973,9 @@ function squarePicture(fill: string): string {
 /** The personal account's profile picture with `&photos=demo`. */
 const OWN_PICTURE = squarePicture("#e76f51");
 
+/** Accounts whose notifications are off (`account_set_notifications`). */
+const silencedIds = new Set<number>();
+
 const shellAccounts = () => {
   const list =
     shellAccountRemoved || onboardingParams.get("accounts") === "0"
@@ -981,10 +984,11 @@ const shellAccounts = () => {
         ? [account, workAccount]
         : [account];
   // `&photos=demo`: the personal account has a Google profile picture.
-  const pictured =
+  const pictured = (
     onboardingParams.get("photos") === "demo"
       ? list.map((a) => (a.id === account.id ? { ...a, avatarUrl: OWN_PICTURE } : a))
-      : list;
+      : list
+  ).map((a) => ({ ...a, notifications: !silencedIds.has(a.id) }));
   // `&calendar=0`, until an account signs in again.
   const allowed = calendarGranted
     ? pictured
@@ -1562,6 +1566,13 @@ const answer = (cmd: string, args: unknown): unknown => {
     case "accounts_list":
       if (harnessMode === "shell") return shellAccounts();
       return onboardingAccounts ? [account] : [];
+    case "account_set_notifications": {
+      const { accountId, on } = args as { accountId: number; on: boolean };
+      record(`account_set_notifications:${accountId}:${on}`);
+      if (on) silencedIds.delete(accountId);
+      else silencedIds.add(accountId);
+      return shellAccounts().find((a) => a.id === accountId);
+    }
     case "account_remove":
       record("account_remove");
       shellAccountRemoved = true;

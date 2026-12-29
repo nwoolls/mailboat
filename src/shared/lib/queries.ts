@@ -1209,6 +1209,16 @@ export function useSetAccountColor() {
   });
 }
 
+/** Turns an account's notifications on or off (Settings → Accounts). */
+export function useSetAccountNotifications() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ account, on }: { account: AccountId; on: boolean }) =>
+      unwrap(commands.accountSetNotifications(account, on)),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: keys.accounts }),
+  });
+}
+
 /** Saves how the AI writing assistant writes for an account. */
 export function useSetWritingStyle() {
   const qc = useQueryClient();
