@@ -14962,10 +14962,14 @@ shouldn't wait for one, it moves out again, with a note.*
             On 2026-12-29 it flagged no one, so it gave no wrong warnings.
             Spam wasn't included, so this doesn't show that it catches a real
             imitation.
-      - [ ] Try the link rule the same way *(needs the owner)*. The app's
-            server for AI apps gives no links, so this has to read the
-            encrypted cache. Only the conclusion is written down.
-      - [ ] The line above the email, if they're right often enough. Mockup
+      - [x] Try the link rule the same way, Spam and Trash included. On
+            2026-12-29 wrong warnings were rare. One kind was fixed: a link
+            that shows a company's site for one country and goes to its main
+            one. It caught no real scam, so only made-up ones show that it
+            works. The link check has to wait for an email's list headers,
+            which most older mail doesn't have yet.
+      - [ ] The line above the email, for both rules: the owner would rather
+            have a rare false alarm than miss a scam (2026-12-29). Mockup
             first.
 
 - [ ] Notify only for chosen people *(app survey, owner, 2026-12-28;

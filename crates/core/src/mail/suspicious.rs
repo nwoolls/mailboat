@@ -42,6 +42,13 @@ const TYPO_LENGTH: usize = 7;
 /// A letter of another alphabet counts in a name of any length.
 const LOOKS_LENGTH: usize = 5;
 
+/// What a company puts after its name for one country's site.
+const REGIONS: &[&str] = &[
+    "americas", "apac", "asia", "au", "br", "ca", "ch", "cn", "de", "emea", "es", "eu", "europe",
+    "fr", "global", "ie", "in", "intl", "it", "jp", "kr", "mx", "na", "nl", "nz", "se", "sg", "uk",
+    "us", "usa",
+];
+
 /// Mail services anyone can get an address at: knowing one of these domains
 /// says nothing about who is writing. By name for those with an ending per
 /// country (`yahoo.co.uk`), by whole domain where the name is a common word.
@@ -247,6 +254,7 @@ fn is_not_a_list(list_json: Option<&str>) -> bool {
 /// another.
 ///
 /// Left alone: links in a quoted email, text that isn't wholly an address,
+/// a company's site for one country that goes to its main one,
 /// the sender's own site (its links can go through a service that counts
 /// clicks; a shared mail service isn't the sender's), and a link checker's
 /// that goes on to the site shown (`goes_on_to`).
@@ -266,7 +274,11 @@ fn misleading_link(known: &Known, sender: &str, html: &str) -> Option<Suspicion>
             || (split(&shown).map(|s| s.0) == split(&goes_to).map(|s| s.0)
                 && !is_hosted(&shown)
                 && !is_hosted(&goes_to));
-        if same_name || (shown == sender && !is_shared(sender)) || goes_on_to(&target, &shown) {
+        if same_name
+            || is_region_of(&shown, &goes_to)
+            || (shown == sender && !is_shared(sender))
+            || goes_on_to(&target, &shown)
+        {
             return None;
         }
         Some(Suspicion::Link { shown, goes_to })
@@ -423,6 +435,22 @@ fn site(host: &str) -> Option<String> {
 /// Whether `site` is one of many on a hosting service (`studio.github.io`).
 fn is_hosted(site: &str) -> bool {
     psl::suffix(site.as_bytes()).is_some_and(|s| s.typ() == Some(psl::Type::Private))
+}
+
+/// Whether `shown` is `main`'s site for one country: "example-usa.com" for
+/// "example.com". Only that way around, and only with the same ending: anyone
+/// can register "example-usa.com", but not "example.com".
+fn is_region_of(shown: &str, main: &str) -> bool {
+    let (Some((shown_name, shown_ending)), Some((main_name, main_ending))) =
+        (split(shown), split(main))
+    else {
+        return false;
+    };
+    shown_ending == main_ending
+        && !is_hosted(shown)
+        && shown_name
+            .rsplit_once('-')
+            .is_some_and(|(name, region)| name == main_name && REGIONS.contains(&region))
 }
 
 /// Whether anyone can get an address at `site`.
@@ -614,6 +642,18 @@ mod tests {
                 "{href}"
             );
         }
+        // Close to a country's site and its main one, but not that.
+        for (goes_to, shown) in [
+            ("harborbank-usa.example", "harborbank.example"),
+            ("harborbank.test", "harborbank-usa.example"),
+            ("harborbank.example", "harborbank-login.example"),
+            ("studio.github.io", "studio-us.github.io"),
+        ] {
+            assert_eq!(
+                link(&format!("https://{goes_to}"), &format!("https://{shown}")),
+                found(shown, goes_to)
+            );
+        }
         // What isn't shown doesn't hide it.
         for text in [
             "<style>.a { color: red }</style>harborbank.example",
@@ -635,6 +675,11 @@ mod tests {
             // The same site, or the same name under another ending.
             ("https://login.shop.example/a", "https://shop.example"),
             ("https://shop.test/a", "https://shop.example"),
+            // A company's site for one country, to its main one.
+            (
+                "https://www.shop.example/account",
+                "https://www.shop-usa.example",
+            ),
             // Text that isn't an address.
             ("https://evil.test/a", "Sign in at harborbank.example"),
             ("https://evil.test/a", "Harbor Bank"),
