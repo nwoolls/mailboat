@@ -319,7 +319,8 @@ async fn sending_lands_in_sent_and_the_other_person_answers() {
     let shown = mail_core::mail::notify::notices(&db.conn(), id, &arrived, None, content).unwrap();
     assert_eq!(shown.len(), 1);
     assert_eq!(shown[0].title, "Maya Chen");
-    assert_eq!(shown[0].thread, Some(after.id));
+    let about = shown[0].thread.as_ref().unwrap();
+    assert_eq!(about.find(&db.conn()).unwrap(), Some(after.id));
 }
 
 #[tokio::test]

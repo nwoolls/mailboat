@@ -743,7 +743,7 @@ const summaryLive = new URLSearchParams(location.search).get("summary") === "liv
 const mailtoLate = new URLSearchParams(location.search).get("mailto") === "late";
 /**
  * `&syncEvents`: the test sends sync status events (`window.__syncStatus`)
- * and clicks on new-mail notifications (`window.__notificationOpened`).
+ * and presses new-mail notifications (`window.__openNotified`).
  */
 const syncEvents = new URLSearchParams(location.search).has("syncEvents");
 /** `&offerEvents=1` (updates): `window.__offerUpdate(version)` sends Rust's
@@ -798,11 +798,6 @@ if (summaryLive)
  * (`&syncEvents`, then `window.__syncStatus("authError")`): Google signing
  * it out, and a sync pass working again after sign-in.
  */
-(
-  window as unknown as { __notificationOpened: (threadId: number, reply: boolean) => Promise<void> }
-).__notificationOpened = (threadId, reply) =>
-  emit("notification-opened-event", { threadId, reply });
-
 (window as unknown as { __syncStatus: (status: string) => Promise<void> }).__syncStatus = (
   status,
 ) =>
@@ -814,10 +809,21 @@ if (summaryLive)
     lastSyncAt: Date.now(),
   });
 
-/** A clicked notification's conversation opens (`&syncEvents`). */
-(window as unknown as { __openNotified: (id: number) => Promise<void> }).__openNotified = (
-  threadId,
-) => emit("notification-opened-event", { threadId });
+/**
+ * A notification is clicked, or its Reply button pressed (`&syncEvents`):
+ * it waits in `window.__notificationWaiting` for `notification_opened_take`,
+ * as in Rust. A test sets that before the page loads for one that started
+ * the app.
+ */
+type Notified = { threadId: number; reply: boolean };
+const notifiedWindow = window as unknown as {
+  __notificationWaiting?: Notified | null;
+  __openNotified: (threadId: number, reply?: boolean) => Promise<void>;
+};
+notifiedWindow.__openNotified = (threadId, reply = false) => {
+  notifiedWindow.__notificationWaiting = { threadId, reply };
+  return emit("notification-opened-event");
+};
 
 /** What Rust says once Google no longer accepts this copy's client. */
 const RETIRED = {
@@ -2032,6 +2038,11 @@ const answer = (cmd: string, args: unknown): unknown => {
     case "code_copy":
       record(`code_copy:${(args as { code: string }).code}`);
       return null;
+    case "notification_opened_take": {
+      const waiting = notifiedWindow.__notificationWaiting ?? null;
+      notifiedWindow.__notificationWaiting = null;
+      return waiting;
+    }
     case "mailto_take": {
       // `&mailto=late`: a link arrives just after the app's first take,
       // its event sent at once, before the app may be listening (Rust's

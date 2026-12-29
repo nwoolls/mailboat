@@ -13,9 +13,11 @@
 //! One about a conversation has buttons (`Button`): Archive and Mark as
 //! read work without opening the window, and Reply opens it.
 
-use mail_core::db::{store, Db};
+use std::sync::Mutex;
+
+use mail_core::db::Db;
 use mail_core::gmail::GmailClient;
-use mail_core::mail::notify::Notice;
+use mail_core::mail::notify::{About, Notice};
 use mail_core::model::{AccountId, ThreadId};
 use mail_core::CoreError;
 use serde::{Deserialize, Serialize};
@@ -26,14 +28,36 @@ use tauri_specta::Event;
 use crate::events::MailChangedEvent;
 use crate::state::AppState;
 
-/// A new-mail notification was clicked, or its Reply button (`reply`): show
-/// this conversation (`None`: the "N new messages" summary, which only
-/// brings the app forward).
+/// A new-mail notification was clicked, or its Reply button; take it with
+/// `notification_opened_take`.
 #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
+pub struct NotificationOpenedEvent;
+
+/// What a pressed notification asks the window to show.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
-pub struct NotificationOpenedEvent {
-    pub thread_id: Option<ThreadId>,
+pub struct NotificationOpened {
+    pub thread_id: ThreadId,
+    /// Its Reply button: with a reply started.
     pub reply: bool,
+}
+
+/// The latest notification pressed that the window hasn't taken yet. It
+/// waits here, as one can start the app (macOS), before the window listens.
+#[derive(Default)]
+pub struct Opened(Mutex<Option<(About, bool)>>);
+
+impl Opened {
+    /// The conversation to show; none once taken, or when the cache doesn't
+    /// have it.
+    pub fn take(&self, db: &Db) -> mail_core::Result<Option<NotificationOpened>> {
+        let pressed = self.0.lock().unwrap().take();
+        let Some((about, reply)) = pressed else {
+            return Ok(None);
+        };
+        let found = about.find(&db.conn())?;
+        Ok(found.map(|thread_id| NotificationOpened { thread_id, reply }))
+    }
 }
 
 /// The buttons on a notification about a conversation.
@@ -71,46 +95,44 @@ impl Button {
 
 /// A notification was clicked (`button` is `None`) or one of its buttons
 /// pressed. `show_window` brings the app forward, for those that need it.
+/// The summary of several emails (no `about`) only does that.
 fn pressed(
     app: &AppHandle,
-    thread: Option<ThreadId>,
+    about: Option<About>,
     button: Option<Button>,
     show_window: impl FnOnce(),
 ) {
-    match (button, thread) {
-        (Some(button @ (Button::Archive | Button::MarkRead)), Some(thread)) => {
-            act(app, thread, button)
+    match (button, about) {
+        (Some(button @ (Button::Archive | Button::MarkRead)), Some(about)) => {
+            act(app, about, button)
         }
-        _ => {
+        (button, about) => {
             show_window();
-            let _ = NotificationOpenedEvent {
-                thread_id: thread,
-                reply: button == Some(Button::Reply),
+            if let Some(about) = about {
+                let reply = button == Some(Button::Reply);
+                *app.state::<Opened>().0.lock().unwrap() = Some((about, reply));
+                let _ = NotificationOpenedEvent.emit(app);
             }
-            .emit(app);
         }
     }
 }
 
 /// Archives a conversation or marks it read. The window can be closed, so
 /// one that fails says so in a notification of its own.
-fn act(app: &AppHandle, thread: ThreadId, button: Button) {
+fn act(app: &AppHandle, about: About, button: Button) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let done = match app.try_state::<AppState>() {
             Some(state) => {
-                let done = apply(&state.db, |a| state.gmail_for(a), thread, button).await;
+                let done = apply(&state.db, |a| state.gmail_for(a), &about, button).await;
                 // After a failure too: the lists may have shown the change.
-                let owner = store::thread_gmail_ref(&state.db.conn(), thread);
-                if let Ok((account, _)) = owner {
-                    let _ = MailChangedEvent::mail(account).emit(&app);
-                }
+                let _ = MailChangedEvent::mail(about.account).emit(&app);
                 done
             }
-            None => Err(CoreError::Invalid("the app couldn’t open its mail".into())),
+            None => Err(CoreError::Invalid("The app couldn’t open its mail.".into())),
         };
         if let Err(e) = done {
-            show(&app, vec![failed_notice(thread, button, &e.to_string())]);
+            show(&app, vec![failed_notice(about, button, &e)]);
         }
     });
 }
@@ -118,9 +140,13 @@ fn act(app: &AppHandle, thread: ThreadId, button: Button) {
 async fn apply(
     db: &Db,
     gmail_for: impl Fn(AccountId) -> mail_core::Result<GmailClient>,
-    thread: ThreadId,
+    about: &About,
     button: Button,
 ) -> mail_core::Result<()> {
+    let found = about.find(&db.conn())?;
+    let Some(thread) = found else {
+        return Err(CoreError::Invalid("It’s no longer in the app.".into()));
+    };
     let applied = if button == Button::Archive {
         mail_core::actions::set_archived(db, gmail_for, &[thread], true).await?
     } else {
@@ -132,33 +158,63 @@ async fn apply(
 /// Says what couldn't be done and why, with nothing from the email, as the
 /// person may have chosen to keep that out of notifications. It has the
 /// same buttons, so it can be tried again.
-fn failed_notice(thread: ThreadId, button: Button, why: &str) -> Notice {
+fn failed_notice(about: About, button: Button, why: &CoreError) -> Notice {
     Notice {
         title: match button {
             Button::Archive => "Couldn’t archive the conversation",
             _ => "Couldn’t mark the conversation as read",
         }
         .into(),
-        body: why.into(),
-        thread: Some(thread),
+        body: reason(why),
+        thread: Some(about),
+    }
+}
+
+/// An error without its kind in front ("invalid input: …"), which isn't for
+/// people.
+fn reason(e: &CoreError) -> String {
+    match e {
+        CoreError::Network(_) => "Google can’t be reached right now.".into(),
+        CoreError::Invalid(why) | CoreError::Auth(why) | CoreError::Keychain(why) => why.clone(),
+        other => other.to_string(),
     }
 }
 
 /// Each notification's identifier carries its conversation, so a click
-/// can find it again: `thread:<n>:<thread id or "-">`. macOS only: Linux
-/// numbers them itself, and a toast on Windows keeps its own handler.
+/// can find it again: `mail:<n>:<account>:<Gmail's thread ID>`, or
+/// `mail:<n>` for the summary. macOS only: Linux numbers them itself, and
+/// a toast on Windows keeps its own handler. (Up to 0.6 they were
+/// `thread:<n>:<row>`; one of those left on screen only opens the app.)
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-fn identifier(seq: u64, thread: Option<ThreadId>) -> String {
-    let thread = thread.map_or("-".to_string(), |t| t.0.to_string());
-    format!("thread:{seq}:{thread}")
+fn identifier(seq: u64, about: Option<&About>) -> String {
+    match about {
+        Some(a) => format!("mail:{seq}:{}:{}", a.account.0, a.gmail_thread_id),
+        None => format!("mail:{seq}"),
+    }
 }
 
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-fn thread_of(identifier: &str) -> Option<ThreadId> {
-    let mut parts = identifier.split(':');
-    (parts.next() == Some("thread"))
-        .then(|| parts.nth(1)?.parse().ok().map(ThreadId))
-        .flatten()
+fn about_of(identifier: &str) -> Option<About> {
+    let mut parts = identifier.splitn(4, ':');
+    if parts.next() != Some("mail") {
+        return None;
+    }
+    parts.next()?;
+    let account = AccountId(parts.next()?.parse().ok()?);
+    let gmail_thread_id = parts.next()?.to_string();
+    Some(About {
+        account,
+        gmail_thread_id,
+    })
+}
+
+/// A made-up conversation.
+#[cfg(test)]
+fn about(n: i64) -> About {
+    About {
+        account: AccountId(1),
+        gmail_thread_id: format!("g{n}"),
+    }
 }
 
 /// Sets up click handling and asks macOS for permission (it asks the
@@ -256,7 +312,7 @@ mod toasts {
                 let app = app.clone();
                 let toast = toast.on_activated(move |action| {
                     let button = action.as_deref().and_then(Button::from_id);
-                    pressed(&app, notice.thread, button, || {
+                    pressed(&app, notice.thread.clone(), button, || {
                         crate::keep_running::show_window(&app)
                     });
                     Ok(())
@@ -286,7 +342,7 @@ mod mac {
     };
     use tauri::AppHandle;
 
-    use super::{identifier, pressed, thread_of, Button};
+    use super::{about_of, identifier, pressed, Button};
 
     /// The kind of notification that has the buttons.
     const CONVERSATION: &str = "conversation";
@@ -334,7 +390,7 @@ mod mac {
                 // A click has an identifier of Apple's, which isn't a button's.
                 let button = Button::from_id(&response.actionIdentifier().to_string());
                 if let Some(app) = APP.get() {
-                    pressed(app, thread_of(&id), button, || {
+                    pressed(app, about_of(&id), button, || {
                         crate::keep_running::show_window(app)
                     });
                 }
@@ -420,7 +476,7 @@ mod mac {
         if notice.thread.is_some() {
             content.setCategoryIdentifier(&NSString::from_str(CONVERSATION));
         }
-        let id = identifier(SEQ.fetch_add(1, Ordering::Relaxed), notice.thread);
+        let id = identifier(SEQ.fetch_add(1, Ordering::Relaxed), notice.thread.as_ref());
         let request = UNNotificationRequest::requestWithIdentifier_content_trigger(
             &NSString::from_str(&id),
             &content,
@@ -440,7 +496,7 @@ mod mac {
 mod linux_state {
     use std::collections::{HashMap, VecDeque};
 
-    use mail_core::model::ThreadId;
+    use mail_core::mail::notify::About;
 
     /// How many shown notifications are remembered. A service that never
     /// says one was closed would otherwise grow the list for as long as
@@ -452,7 +508,7 @@ mod linux_state {
 
     #[derive(Default)]
     pub struct Shown {
-        conversations: HashMap<Key, Option<ThreadId>>,
+        conversations: HashMap<Key, Option<About>>,
         order: VecDeque<Key>,
         /// Pushed out of the list while possibly still shown, and not yet
         /// taken back: no longer clickable, but taken back with the rest.
@@ -482,7 +538,7 @@ mod linux_state {
         /// ones pushed out of the list to make room, which the caller closes
         /// (a notification forgotten while still shown couldn't be taken
         /// back).
-        pub fn posted(&mut self, owner: &str, id: u32, thread: Option<ThreadId>) -> Vec<Key> {
+        pub fn posted(&mut self, owner: &str, id: u32, thread: Option<About>) -> Vec<Key> {
             let key = (owner.to_string(), id);
             if self.conversations.insert(key.clone(), thread).is_none() {
                 self.order.push_back(key);
@@ -515,8 +571,8 @@ mod linux_state {
         }
 
         /// The conversation of a notification, if it's the app's.
-        pub fn conversation(&self, owner: &str, id: u32) -> Option<Option<ThreadId>> {
-            self.conversations.get(&(owner.to_string(), id)).copied()
+        pub fn conversation(&self, owner: &str, id: u32) -> Option<Option<About>> {
+            self.conversations.get(&(owner.to_string(), id)).cloned()
         }
 
         pub fn closed(&mut self, owner: &str, id: u32) {
@@ -553,8 +609,8 @@ mod linux_state {
 
     #[cfg(test)]
     mod tests {
+        use super::super::about;
         use super::{Shown, REMEMBERED};
-        use mail_core::model::ThreadId;
 
         #[test]
         fn a_body_is_escaped_for_a_service_that_reads_markup() {
@@ -568,15 +624,15 @@ mod linux_state {
         #[test]
         fn a_restarted_service_numbering_afresh_is_never_taken_for_the_old_one() {
             let mut s = Shown::default();
-            s.posted(":1.10", 1, Some(ThreadId(42)));
+            s.posted(":1.10", 1, Some(about(42)));
             // The service restarts as :1.20 and numbers from 1 again, and the
             // bus's notice that :1.10 left comes after, or never.
-            s.posted(":1.20", 1, Some(ThreadId(7)));
-            assert_eq!(s.conversation(":1.10", 1), Some(Some(ThreadId(42))));
-            assert_eq!(s.conversation(":1.20", 1), Some(Some(ThreadId(7))));
+            s.posted(":1.20", 1, Some(about(7)));
+            assert_eq!(s.conversation(":1.10", 1), Some(Some(about(42))));
+            assert_eq!(s.conversation(":1.20", 1), Some(Some(about(7))));
             s.gone(":1.10");
             assert_eq!(s.conversation(":1.10", 1), None);
-            assert_eq!(s.conversation(":1.20", 1), Some(Some(ThreadId(7))));
+            assert_eq!(s.conversation(":1.20", 1), Some(Some(about(7))));
             // A notice about a service the app never posted to changes nothing.
             s.gone(":1.99");
             assert_eq!(s.keys(), [(":1.20".to_string(), 1)]);
@@ -637,8 +693,7 @@ mod linux {
     use std::sync::{Arc, Condvar, Mutex};
     use std::time::{Duration, Instant};
 
-    use mail_core::mail::notify::Notice;
-    use mail_core::model::ThreadId;
+    use mail_core::mail::notify::{About, Notice};
     use tauri::{AppHandle, Manager};
     use zbus::blocking::{Connection, MessageIterator};
     use zbus::message::Type;
@@ -721,7 +776,7 @@ mod linux {
         /// window comes forward only with one.
         pub fn connect(
             connection: Connection,
-            on_click: impl Fn(Option<ThreadId>, Option<Button>, Option<String>) + Send + 'static,
+            on_click: impl Fn(Option<About>, Option<Button>, Option<String>) + Send + 'static,
         ) -> zbus::Result<Service> {
             Self::start(connection, on_click, None, CALL_LIMIT)
         }
@@ -730,7 +785,7 @@ mod linux {
         #[cfg(test)]
         pub(crate) fn connect_within(
             connection: Connection,
-            on_click: impl Fn(Option<ThreadId>, Option<Button>, Option<String>) + Send + 'static,
+            on_click: impl Fn(Option<About>, Option<Button>, Option<String>) + Send + 'static,
             limit: Duration,
         ) -> zbus::Result<Service> {
             Self::start(connection, on_click, None, limit)
@@ -742,7 +797,7 @@ mod linux {
         #[cfg(test)]
         pub(crate) fn connect_holding(
             connection: Connection,
-            on_click: impl Fn(Option<ThreadId>, Option<Button>, Option<String>) + Send + 'static,
+            on_click: impl Fn(Option<About>, Option<Button>, Option<String>) + Send + 'static,
             hold: Hold,
         ) -> zbus::Result<Service> {
             Self::start(connection, on_click, Some(hold), CALL_LIMIT)
@@ -750,7 +805,7 @@ mod linux {
 
         fn start(
             connection: Connection,
-            on_click: impl Fn(Option<ThreadId>, Option<Button>, Option<String>) + Send + 'static,
+            on_click: impl Fn(Option<About>, Option<Button>, Option<String>) + Send + 'static,
             hold: Option<Hold>,
             limit: Duration,
         ) -> zbus::Result<Service> {
@@ -1525,14 +1580,13 @@ mod linux_tests {
     use std::sync::{mpsc, Arc, Mutex};
     use std::time::{Duration, Instant};
 
-    use mail_core::mail::notify::Notice;
-    use mail_core::model::ThreadId;
+    use mail_core::mail::notify::{About, Notice};
     use zbus::blocking::{connection, Connection};
     use zbus::message::Header;
     use zbus::zvariant::OwnedValue;
 
     use super::linux::Service;
-    use super::Button;
+    use super::{about, Button};
 
     /// Who posted each notification still shown; which it issued and which
     /// closes it accepted; which closes to refuse; whether to stop
@@ -1656,7 +1710,7 @@ mod linux_tests {
         Notice {
             title: "Maya Chen".into(),
             body: "Lunch?".into(),
-            thread: Some(ThreadId(thread)),
+            thread: Some(about(thread)),
         }
     }
 
@@ -1737,7 +1791,7 @@ mod linux_tests {
         }
     }
 
-    fn connect(bus: &Bus) -> (Service, mpsc::Receiver<Option<ThreadId>>) {
+    fn connect(bus: &Bus) -> (Service, mpsc::Receiver<Option<About>>) {
         let (clicked, clicks) = mpsc::channel();
         let service = Service::connect(client(bus), move |thread, _button, _token| {
             let _ = clicked.send(thread);
@@ -1762,7 +1816,7 @@ mod linux_tests {
         emit(&server, "ActionInvoked", &(1u32, "default"));
         emit(&server, "NotificationClosed", &(1u32, 2u32));
         let first = clicks.recv_timeout(Duration::from_secs(5)).unwrap();
-        assert_eq!(first, Some(ThreadId(42)));
+        assert_eq!(first, Some(about(42)));
         assert!(clicks.recv_timeout(Duration::from_millis(300)).is_err());
         eventually("the closed one is forgotten", || service.shown() == [2]);
     }
@@ -1806,7 +1860,7 @@ mod linux_tests {
             emit(&server, "ActionInvoked", &(1u32, button.id()));
             assert_eq!(
                 clicks.recv_timeout(Duration::from_secs(5)).unwrap(),
-                (Some(ThreadId(42)), Some(button))
+                (Some(about(42)), Some(button))
             );
         }
         assert!(clicks.recv_timeout(Duration::from_millis(300)).is_err());
@@ -1832,32 +1886,26 @@ mod linux_tests {
         click(1);
         assert_eq!(
             clicks.recv_timeout(wait).unwrap(),
-            (Some(ThreadId(42)), Some("token-1".to_string()))
+            (Some(about(42)), Some("token-1".to_string()))
         );
         // Used once: the next click on it has none.
         click(1);
-        assert_eq!(
-            clicks.recv_timeout(wait).unwrap(),
-            (Some(ThreadId(42)), None)
-        );
+        assert_eq!(clicks.recv_timeout(wait).unwrap(), (Some(about(42)), None));
 
         // Kept for its own notification, whatever comes between.
         emit(&server, "ActivationToken", &(1u32, "token-2"));
         click(2);
-        assert_eq!(
-            clicks.recv_timeout(wait).unwrap(),
-            (Some(ThreadId(7)), None)
-        );
+        assert_eq!(clicks.recv_timeout(wait).unwrap(), (Some(about(7)), None));
         emit(&server, "ActivationToken", &(2u32, "token-3"));
         click(2);
         click(1);
         assert_eq!(
             clicks.recv_timeout(wait).unwrap(),
-            (Some(ThreadId(7)), Some("token-3".to_string()))
+            (Some(about(7)), Some("token-3".to_string()))
         );
         assert_eq!(
             clicks.recv_timeout(wait).unwrap(),
-            (Some(ThreadId(42)), Some("token-2".to_string()))
+            (Some(about(42)), Some("token-2".to_string()))
         );
 
         // Not one from anyone but the service, nor for a notification
@@ -1866,10 +1914,7 @@ mod linux_tests {
         emit(&stranger, "ActivationToken", &(2u32, "token-4"));
         emit(&server, "ActivationToken", &(99u32, "token-5"));
         click(2);
-        assert_eq!(
-            clicks.recv_timeout(wait).unwrap(),
-            (Some(ThreadId(7)), None)
-        );
+        assert_eq!(clicks.recv_timeout(wait).unwrap(), (Some(about(7)), None));
 
         // Dropped when its notification closes.
         emit(&server, "ActivationToken", &(1u32, "token-6"));
@@ -1879,10 +1924,7 @@ mod linux_tests {
         eventually("posted again", || service.shown().len() == 2);
         let again = *service.shown().iter().find(|&&id| id != 2).unwrap();
         click(again);
-        assert_eq!(
-            clicks.recv_timeout(wait).unwrap(),
-            (Some(ThreadId(42)), None)
-        );
+        assert_eq!(clicks.recv_timeout(wait).unwrap(), (Some(about(42)), None));
     }
 
     #[test]
@@ -2309,7 +2351,7 @@ mod linux_tests {
         let marked = |n: i64| Notice {
             title: "Maya Chen".into(),
             body: "<b>Win</b>".into(),
-            thread: Some(ThreadId(n)),
+            thread: Some(about(n)),
         };
         service.post(marked(1));
         eventually("posted to the plain one", || {
@@ -2610,7 +2652,7 @@ mod linux_tests {
         emit(&restarted, "ActionInvoked", &(1u32, "default"));
         assert_eq!(
             clicks.recv_timeout(Duration::from_secs(5)).unwrap(),
-            Some(ThreadId(7))
+            Some(about(7))
         );
         assert!(clicks.recv_timeout(Duration::from_millis(300)).is_err());
     }
@@ -2636,7 +2678,7 @@ mod linux_tests {
         emit(&server, "ActionInvoked", &(1u32, "default"));
         assert_eq!(
             clicks.recv_timeout(Duration::from_secs(5)).unwrap(),
-            Some(ThreadId(42))
+            Some(about(42))
         );
         service.clear_all(Duration::from_secs(5));
         assert_eq!(*old_fake.closed.lock().unwrap(), [1]);
@@ -2658,12 +2700,11 @@ mod tests {
 
     #[test]
     fn a_notification_remembers_its_conversation() {
-        assert_eq!(
-            thread_of(&identifier(3, Some(ThreadId(42)))),
-            Some(ThreadId(42))
-        );
-        assert_eq!(thread_of(&identifier(4, None)), None);
-        assert_eq!(thread_of("someone-else:1:42"), None);
+        assert_eq!(about_of(&identifier(3, Some(&about(42)))), Some(about(42)));
+        assert_eq!(about_of(&identifier(4, None)), None);
+        assert_eq!(about_of("someone-else:1:1:42"), None);
+        // From an earlier version, with a row number.
+        assert_eq!(about_of("thread:1:42"), None);
     }
 
     #[test]
@@ -2679,9 +2720,79 @@ mod tests {
 
     #[test]
     fn a_failure_says_what_and_why_and_can_be_tried_again() {
-        let notice = failed_notice(ThreadId(42), Button::Archive, "network error: offline");
+        let notice = failed_notice(
+            about(42),
+            Button::Archive,
+            &CoreError::Network("dns".into()),
+        );
         assert_eq!(notice.title, "Couldn’t archive the conversation");
-        assert_eq!(notice.body, "network error: offline");
-        assert_eq!(notice.thread, Some(ThreadId(42)));
+        assert_eq!(notice.body, "Google can’t be reached right now.");
+        assert_eq!(notice.thread, Some(about(42)));
+    }
+
+    #[test]
+    fn one_that_waits_is_taken_once_and_only_if_the_cache_has_it() {
+        let db = Db::open_in_memory().unwrap();
+        let opened = Opened::default();
+        assert_eq!(opened.take(&db).unwrap(), None);
+        *opened.0.lock().unwrap() = Some((about(42), true));
+        assert_eq!(opened.take(&db).unwrap(), None);
+
+        let thread = conversation(&db, "g42");
+        let account = db
+            .conn()
+            .query_row("SELECT account_id FROM threads", [], |r| r.get(0))
+            .unwrap();
+        let known = About {
+            account,
+            gmail_thread_id: "g42".into(),
+        };
+        *opened.0.lock().unwrap() = Some((known, true));
+        let taken = Some(NotificationOpened {
+            thread_id: thread,
+            reply: true,
+        });
+        assert_eq!(opened.take(&db).unwrap(), taken);
+        assert_eq!(opened.take(&db).unwrap(), None);
+    }
+
+    #[test]
+    fn a_button_on_a_leftover_notification_changes_nothing() {
+        let db = Db::open_in_memory().unwrap();
+        // The cache's only conversation isn't the one it's about.
+        conversation(&db, "another");
+        for button in [Button::Archive, Button::MarkRead] {
+            let asked = |_| panic!("nothing is asked of Google");
+            let done = tauri::async_runtime::block_on(apply(&db, asked, &about(42), button));
+            assert_eq!(reason(&done.unwrap_err()), "It’s no longer in the app.");
+        }
+    }
+
+    /// An account with one conversation.
+    fn conversation(db: &Db, gmail_thread_id: &str) -> ThreadId {
+        use mail_core::db::{accounts, store};
+        let account = accounts::upsert(
+            &db.conn(),
+            &accounts::NewAccount {
+                google_sub: "sam",
+                email: "sam@x.example",
+                display_name: None,
+                avatar_url: None,
+                oauth_client: "default",
+            },
+        )
+        .unwrap();
+        store::upsert_thread(
+            &mut db.conn(),
+            account.id,
+            &store::IncomingThread {
+                gmail_thread_id: gmail_thread_id.into(),
+                messages: vec![store::IncomingMessage {
+                    gmail_message_id: "m1".into(),
+                    ..Default::default()
+                }],
+            },
+        )
+        .unwrap()
     }
 }

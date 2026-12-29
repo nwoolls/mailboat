@@ -209,6 +209,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::vacation_set,
             commands::mailto_take,
             commands::view_request_take,
+            commands::notification_opened_take,
             commands::mail_app_default,
             commands::mail_app_make_default,
             commands::open_at_login,
@@ -379,6 +380,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .manage(mail_handler::MailtoQueue::default())
         .manage(jump_list::ViewRequest::default())
+        .manage(notifications::Opened::default())
         .manage(menu::MenuBar::default())
         .manage(ai::AiState::new())
         .manage(login_item::Offered(mode.is_normal()))

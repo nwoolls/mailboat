@@ -13,9 +13,9 @@ const press = (page: Page, id: number, withReply: boolean) =>
     ([thread, answer]) =>
       (
         window as unknown as {
-          __notificationOpened: (threadId: number, reply: boolean) => Promise<void>;
+          __openNotified: (threadId: number, reply: boolean) => Promise<void>;
         }
-      ).__notificationOpened(thread as number, answer as boolean),
+      ).__openNotified(thread as number, answer as boolean),
     [id, withReply] as const,
   );
 
@@ -57,5 +57,24 @@ test("Reply works for a conversation that isn't in the list on screen", async ({
   await expect(listed).toHaveCount(0);
   await press(page, id, true);
   await expect(listed).toHaveAttribute("aria-selected", "true");
+  await expect(reply(page).getByRole("textbox", { name: "Message" })).toBeFocused();
+});
+
+test("Reply on a notification that started the app works once the mail is there", async ({
+  page,
+}) => {
+  const id = Number(await page.getByRole("option").nth(2).getAttribute("data-thread-id"));
+  // Pressed before the window listened: it waits in Rust.
+  await page.addInitScript((threadId) => {
+    (window as unknown as { __notificationWaiting: unknown }).__notificationWaiting = {
+      threadId,
+      reply: true,
+    };
+  }, id);
+  await page.reload();
+  await expect(page.locator(`[role=option][data-thread-id="${id}"]`)).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
   await expect(reply(page).getByRole("textbox", { name: "Message" })).toBeFocused();
 });

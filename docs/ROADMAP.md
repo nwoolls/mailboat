@@ -14901,8 +14901,9 @@ shouldn't wait for one, it moves out again, with a note.*
       conversation without opening the window, and one that fails shows a
       notification with the reason and the same buttons. Offline counts as a
       failure: it doesn't wait for the connection as a change made in the
-      window does. Reply opens the window with a reply started. The summary
-      of several emails has no buttons. On Windows, a click on a notification
+      window does. Reply opens the window with a reply started, also when
+      pressing it starts the app (macOS). The summary of several emails has
+      no buttons. On Windows, a click on a notification
       opens its conversation too, which it didn't before. Its buttons work
       only while the app runs, and a notification kept in Windows'
       notification center after the app quits does nothing.

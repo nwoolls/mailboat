@@ -1877,13 +1877,6 @@ export function Shell() {
       if (reply) void compose.startReply("reply", id);
     };
   });
-  useEffect(() => {
-    if (!IS_TAURI) return;
-    const unlisten = events.notificationOpenedEvent.listen(({ payload }) => {
-      if (payload.threadId !== null) openNotified.current(payload.threadId, payload.reply);
-    });
-    return () => void unlisten.then((fn) => fn());
-  }, []);
   // A folder chosen in the taskbar icon's menu (Windows) opens over all
   // accounts, or the only one's (Settings, if open, makes way). Requests
   // wait in Rust until the accounts have loaded; without accounts
@@ -1901,6 +1894,21 @@ export function Shell() {
     };
   });
   const accountsLoaded = accountsQuery.isSuccess;
+  // One pressed before the accounts have loaded waits in Rust: on the Mac it
+  // can start the app.
+  useEffect(() => {
+    if (!IS_TAURI || !accountsLoaded) return;
+    return listenThenDrain(
+      (handler) => events.notificationOpenedEvent.listen(handler),
+      () =>
+        void unwrap(commands.notificationOpenedTake()).then(
+          (asked) => {
+            if (asked) openNotified.current(asked.threadId, asked.reply);
+          },
+          () => {},
+        ),
+    );
+  }, [accountsLoaded]);
   useEffect(() => {
     if (!IS_TAURI || !accountsLoaded) return;
     return listenThenDrain(
