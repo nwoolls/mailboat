@@ -288,6 +288,7 @@ fn migrate(conn: &mut Connection) -> Result<()> {
         (49, schema::MIGRATION_V49),
         (50, schema::MIGRATION_V50),
         (51, schema::MIGRATION_V51),
+        (52, schema::MIGRATION_V52),
     ];
     for (version, sql) in steps {
         if current < *version {
@@ -498,7 +499,7 @@ mod tests {
         let versions: i64 = conn
             .query_row("SELECT COUNT(*) FROM schema_migrations", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(versions, 51);
+        assert_eq!(versions, 52);
         // Migration 22's columns, with Gmail's defaults.
         conn.execute("INSERT INTO accounts (id, google_sub, email, color, oauth_client, created_at) VALUES (1, 's', 'a@example.com', '#5b8def', 'default', 0)", []).unwrap();
         conn.execute("INSERT INTO labels (account_id, gmail_label_id, name, kind) VALUES (1, 'L', 'L', 'user')", []).unwrap();

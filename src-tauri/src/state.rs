@@ -89,6 +89,8 @@ pub struct AppState {
     pub sign_in_cancel: tokio::sync::Notify,
     /// The person's Todoist, if they connected it (`crate::tasks`).
     pub todoist: Todoist,
+    /// Looks for a suspicious sender or link in an open email.
+    pub suspicious: mail_core::mail::suspicious::Checker,
     /// Signalled by `todoist_connect_cancel` to stop waiting for the browser.
     pub todoist_cancel: tokio::sync::Notify,
     /// How far "load older mail" has walked each account's views.
@@ -133,6 +135,7 @@ impl AppState {
         Self {
             todoist: Todoist::new(http.clone(), secrets.clone()),
             todoist_cancel: tokio::sync::Notify::new(),
+            suspicious: Default::default(),
             db,
             http,
             secrets,

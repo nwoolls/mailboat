@@ -13,6 +13,7 @@ use mail_core::db::{accounts, query, Db};
 use mail_core::demo::{self, DemoData, FakeGoogle, Timing};
 use mail_core::gmail::GmailClient;
 use mail_core::labels;
+use mail_core::mail::suspicious::{Checker, Suspicion};
 use mail_core::model::*;
 use mail_core::nudges;
 use mail_core::sync::*;
@@ -881,6 +882,52 @@ async fn the_demo_has_mail_to_reply_to_and_mail_waiting_for_an_answer() {
     assert_eq!(row.nudge.map(|n| n.kind), Some(nudges::NudgeKind::Reply));
     nudges::dismiss(&db.conn(), message, true, now).unwrap();
     assert!(subjects(MailView::ToReply).is_empty());
+}
+
+#[tokio::test]
+async fn the_demo_has_a_sender_that_imitates_a_client_and_a_misleading_link() {
+    let (google, data) = start().await;
+    let db = Db::open_in_memory().unwrap();
+    demo::prepare(&db, &http(), &google, &data).await.unwrap();
+    let checker = Checker::default();
+    let mut found = Vec::new();
+    for thread in inbox(&db) {
+        let account = data
+            .accounts
+            .iter()
+            .find(|a| accounts::get(&db.conn(), thread.account_id).unwrap().email == a.email);
+        let gmail = demo::client(http(), &google, &account.unwrap().email);
+        let messages = query::thread_detail(&db.conn(), thread.id)
+            .unwrap()
+            .messages;
+        for m in messages {
+            fetch_body(&db, &gmail, m.id).await.unwrap();
+            if let Some(s) = checker.find(&db, m.id).unwrap() {
+                found.push((thread.subject.clone(), s));
+            }
+        }
+    }
+    // These two, and nothing else in the demo's Inbox.
+    found.sort_by(|a, b| a.0.cmp(&b.0));
+    assert_eq!(
+        found,
+        [
+            (
+                "Confirm your card to keep your booking".to_string(),
+                Suspicion::Link {
+                    shown: "casa-azul.example".into(),
+                    goes_to: "guest-payments.example".into(),
+                }
+            ),
+            (
+                "Our bank details have changed".to_string(),
+                Suspicion::Imitates {
+                    domain: "fernhi11.example".into(),
+                    known: "fernhill.example".into(),
+                }
+            ),
+        ]
+    );
 }
 
 #[tokio::test]

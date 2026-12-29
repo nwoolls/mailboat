@@ -377,6 +377,8 @@ pub async fn account_remove(
         &state.images.dir,
     )
     .await?;
+    // Whom that account knew goes with it.
+    state.suspicious.forget();
     // If it was the only one in use, another one is now (`accounts::remove`).
     let on = accounts::active(&state.db.conn())?;
     for account in on.iter().filter(|a| !state.supervisor.is_running(a.id)) {
@@ -477,6 +479,7 @@ async fn delete_everything(
     crate::license::forget(&state.db, state.secrets.as_ref()).await?;
     state.todoist.disconnect().await?;
     erase::erase_all(&mut state.db.conn())?;
+    state.suspicious.forget();
     // A cache set aside after its key was lost goes too.
     tauri::Manager::state::<crate::startup::Startup>(app).forget_reset()?;
     let plain = crate::state::PLAIN_FOLDERS.map(|folder| state.cache_dir.join(folder));
@@ -549,6 +552,34 @@ pub fn nudge_dismiss(
         message_id,
         dismissed,
         now_millis(),
+    )?)
+}
+
+/// What to warn about above an open email, if anything: a sender that looks
+/// like one the person knows, or a link that goes elsewhere than it says.
+/// Worked out from the cache.
+#[tauri::command]
+#[specta::specta]
+pub async fn message_suspicion(
+    state: State<'_, AppState>,
+    message_id: MessageId,
+) -> CmdResult<Option<mail::suspicious::Suspicion>> {
+    Ok(state.suspicious.find(&state.db, message_id)?)
+}
+
+/// Dismiss on that warning, for this email only, or its Undo (`dismissed`
+/// false).
+#[tauri::command]
+#[specta::specta]
+pub fn message_suspicion_dismiss(
+    state: State<'_, AppState>,
+    message_id: MessageId,
+    dismissed: bool,
+) -> CmdResult<()> {
+    Ok(mail::suspicious::dismiss(
+        &state.db.conn(),
+        message_id,
+        dismissed,
     )?)
 }
 

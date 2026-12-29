@@ -89,6 +89,10 @@ Newer features to try in the demo:
 - **Emoji reactions.** In the work account, open "Fernhill rebrand: round 2
   feedback": Lena and Jordan each reacted to your email. Point at Lena's last
   email and click the smiley to send one of your own.
+- **Suspicious mail.** In the work account, "Our bank details have changed"
+  comes from `fernhi11.example`, not the client's `fernhill.example`. In the
+  personal account, a link in "Confirm your card to keep your booking" goes to
+  another site than it says. Both have a warning above the email.
 - **Links without tracking codes.** The link in "Autumn notebooks are here"
   carries `utm_` codes; it opens in the browser without them.
 - **Tasks.** The Connect button in Settings → Integrations connects a made-up

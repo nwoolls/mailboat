@@ -5,24 +5,17 @@ import { commands } from "../../../platform/tauri/bindings";
 import type { MessageId } from "../../../platform/tauri/bindings";
 import { unwrap } from "../../../platform/tauri/ipc";
 import { useOpenedMessage } from "../../../shared/lib/queries";
+import { EMAIL_LOADING_ATTR } from "../model/emailLoading";
 import { imageNotice } from "../model/imageNotice";
 import { ImageNoticeBar, useSenderImages } from "./ImageNoticeBar";
 import { InviteCard } from "./InviteCard";
 import { ShipmentCard } from "./ShipmentCard";
+import { SuspicionBanner } from "./SuspicionBanner";
 import { EventCards } from "../../events/ui/EventCards";
 import { TaskCards } from "../../tasks/ui/TaskCards";
 import { AttachmentList } from "./AttachmentList";
 import { useTextZoom } from "../../settings/ui/textSize";
 import { TranslationCard } from "../../ai/ui/TranslationCard";
-
-/**
- * On an email's placeholder while its text loads, and on its frame until
- * the frame has measured it: the reader keeps landing on the first unread
- * email until none is left (`useLandOn`). Until it's measured, a frame
- * holds a short place, so on a busy machine the whole conversation could
- * still fit when the landing stopped (CI, 2026-12-07).
- */
-export const EMAIL_LOADING_ATTR = "data-email-loading";
 
 /**
  * Shows one message's sanitized HTML.
@@ -79,7 +72,17 @@ export function contentHeight(frame: HTMLIFrameElement): number {
   return Math.max(60, height);
 }
 
-export function MessageFrame({ messageId }: { messageId: MessageId }) {
+export function MessageFrame({
+  messageId,
+  headersKnown,
+  onReportSpam,
+}: {
+  messageId: MessageId;
+  /** Whether its mailing-list headers have been read (`SuspicionBanner`). */
+  headersKnown: boolean;
+  /** Report spam in the warning above it (`SuspicionBanner`). */
+  onReportSpam?: () => void;
+}) {
   const qc = useQueryClient();
   const message = useOpenedMessage(messageId);
   const frameRef = useRef<HTMLIFrameElement>(null);
@@ -218,6 +221,11 @@ export function MessageFrame({ messageId }: { messageId: MessageId }) {
   return (
     // Takes the focus back from the frame (see above); never shows a ring.
     <div ref={holderRef} tabIndex={-1} className="outline-none">
+      <SuspicionBanner
+        messageId={m.messageId}
+        headersKnown={headersKnown}
+        onReportSpam={onReportSpam}
+      />
       <InviteCard messageId={m.messageId} accountId={m.accountId} />
       {m.shipment && <ShipmentCard shipment={m.shipment} />}
       <TaskCards messageId={m.messageId} />

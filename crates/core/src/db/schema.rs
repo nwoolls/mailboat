@@ -1000,3 +1000,14 @@ ALTER TABLE messages ADD COLUMN reaction TEXT;
 UPDATE message_bodies SET parts_version = 0
 WHERE message_id IN (SELECT id FROM messages WHERE snippet LIKE '%reacted via Gmail%');
 "#;
+
+/// Emails whose warning about the sender or a link was dismissed
+/// (`mail::suspicious::dismiss`), by Gmail's ID, so it holds after a full
+/// resync.
+pub const MIGRATION_V52: &str = r#"
+CREATE TABLE IF NOT EXISTS suspicions_dismissed (
+  account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+  gmail_message_id TEXT NOT NULL,
+  PRIMARY KEY (account_id, gmail_message_id)
+);
+"#;
