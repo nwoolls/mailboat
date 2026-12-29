@@ -35,6 +35,16 @@ lol_html = "3.0.1"
 # Reads emails' style sheets (mail::stylesheet); Servo's, already in the
 # build through ammonia.
 cssparser = "0.38"
+# Look-alike addresses (`mail::suspicious`). Where a domain someone can
+# register ends (`example.co.uk`, not `co.uk`): Mozilla's Public Suffix
+# List, built in, so nothing is downloaded. And which characters look the
+# same (Unicode's own list, from the unicode-rs project).
+psl = "2.1"
+unicode-security = "0.1.4"
+# How many letters apart two names are; already in the lockfile.
+strsim = "0.11"
+# Punycode names (`xn--…`) as people see them; the url crate's own.
+idna = "1.1"
 # The writing assistant's Markdown (lists, bold, tables) as email HTML
 # (ai::format); the most used Rust Markdown parser.
 pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }

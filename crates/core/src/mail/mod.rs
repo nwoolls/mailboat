@@ -19,6 +19,7 @@ pub mod sanitize_check;
 pub mod saved_image;
 pub mod shipment;
 pub mod stylesheet;
+pub mod suspicious;
 mod windows_zones;
 
 use std::collections::HashMap;

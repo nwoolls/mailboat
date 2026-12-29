@@ -14868,6 +14868,20 @@ shouldn't wait for one, it moves out again, with a note.*
       the owner's own mail before anything is shown, as To Reply's were.
       It's worked out on the computer, with no lookup service.
       Permission: existing. Effort: medium
+      The rules were written on 2026-12-29 (`mail::suspicious`), with made-up
+      mail only, and nothing in the app uses them yet.
+      - [x] The rules. A sender's domain is compared with those the person
+            knows: their own, those they've written to, and those that have
+            sent mail for a month or more. A look-alike letter, a letter
+            wrong in a longer name, or a known name put in front of another
+            domain counts. A link counts when its text is an address on
+            another site. Mailing lists, quoted emails and anyone the person
+            has written to are left out.
+      - [ ] Try them on the owner's own mail, on their computer, and count
+            how many of the emails they pick are wrong *(needs the owner)*.
+            Only the conclusion is written down.
+      - [ ] The line above the email, if they're right often enough. Mockup
+            first.
 
 - [ ] Notify only for chosen people *(app survey, owner, 2026-12-28;
       "VIP" in the settings plan of 2026-10-17, never built)*. A third
