@@ -14944,6 +14944,33 @@ shouldn't wait for one, it moves out again, with a note.*
       the owner's own mail before anything is shown, as To Reply's were.
       It's worked out on the computer, with no lookup service.
       Permission: existing. Effort: medium
+      The rules were written on 2026-12-29 (`mail::suspicious`), with made-up
+      mail only, and nothing in the app uses them yet.
+      - [x] The rules. A sender's domain is compared with those the person
+            knows: their own, those they've written to, and those that have
+            sent three emails or more over at least 30 days. A look-alike
+            letter, a letter wrong in a longer name, or a known name put in
+            front of another domain counts. A link counts when its text is an
+            address on another site, except in mailing lists and quoted
+            emails. Mail from a domain the person has written to isn't
+            checked. One that has only written to them is still compared with
+            the domains they've dealt with, but its links aren't checked.
+            On a mail service anyone can join (Gmail, Yahoo), only an
+            address they've written to, or their own, is skipped (owner,
+            2026-12-29).
+      - [x] Try the domain rule on the owner's own mail, on their computer.
+            On 2026-12-29 it flagged no one, so it gave no wrong warnings.
+            Spam wasn't included, so this doesn't show that it catches a real
+            imitation.
+      - [x] Try the link rule the same way, Spam and Trash included. On
+            2026-12-29 wrong warnings were rare. One kind was fixed: a link
+            that shows a company's site for one country and goes to its main
+            one. It caught no real scam, so only made-up ones show that it
+            works. The link check has to wait for an email's list headers,
+            which most older mail doesn't have yet.
+      - [ ] The line above the email, for both rules: the owner would rather
+            have a rare false alarm than miss a scam (2026-12-29). Mockup
+            first.
 
 - [ ] Notify only for chosen people *(app survey, owner, 2026-12-28;
       "VIP" in the settings plan of 2026-10-17, never built)*. A third
