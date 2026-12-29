@@ -226,7 +226,7 @@ async function dropKept(id: number) {
  */
 const unfinished = new Set<Promise<void>>();
 
-function track(work: Promise<void>) {
+export function track(work: Promise<void>) {
   unfinished.add(work);
   void work.finally(() => unfinished.delete(work));
 }

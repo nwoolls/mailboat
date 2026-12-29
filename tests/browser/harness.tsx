@@ -366,6 +366,29 @@ const shellChanges = new Map<
 /** `?mode=shell`: conversations moved to a label (`threads_move_to_label`),
  * gone from the lists until Undo. */
 const movedThreads = new Set<number>();
+/** Your reactions sent so far (`message_react`), in the conversation from then on. */
+const sentReactions: { on: number; emoji: string }[] = [];
+
+/** A few of the emojis the picker lists, twenty in the first group. */
+const EMOJIS = [
+  {
+    name: "Smileys and emotion",
+    emojis: [..."😀😃😄😁😆😅🤣😂🙂🙃😉😊😇🥰😍🤩😘😗😚😙"].map((emoji, i) => ({
+      emoji,
+      name: `smiley ${i + 1}`,
+      words: [],
+    })),
+  },
+  {
+    name: "Animals and nature",
+    emojis: [
+      { emoji: "🦖", name: "T-Rex", words: ["t rex"] },
+      { emoji: "🦊", name: "fox", words: ["fox face"] },
+    ],
+  },
+  { name: "Activities", emojis: [{ emoji: "🎉", name: "party popper", words: ["tada"] }] },
+];
+
 /** The conversation the app last asked for (`thread_get`). */
 let openedThread: number | null = null;
 /**
@@ -2461,7 +2484,10 @@ const answer = (cmd: string, args: unknown): unknown => {
       const came = (window as unknown as { __newReply?: boolean }).__newReply
         ? [{ ...last, id: 99_001, unread: true, draft: false }]
         : [];
-      const messages = withUnsubscribe([...kept.messages, ...came]).map((m) => ({
+      const reacted = sentReactions
+        .filter((r) => kept.messages.some((m) => m.id === r.on))
+        .map((_, i) => ({ ...last, id: 99_100 + i, from: me, to: [last.from], unread: false }));
+      const messages = withUnsubscribe([...kept.messages, ...came, ...reacted]).map((m) => ({
         ...m,
         ...(aliasSender
           ? {
@@ -2474,6 +2500,7 @@ const answer = (cmd: string, args: unknown): unknown => {
         // of Gmail's reactions, on the email `on`.
         reaction:
           (window as unknown as { __reactions?: Record<number, unknown> }).__reactions?.[m.id] ??
+          sentReactions.filter((r) => kept.messages.some((e) => e.id === r.on))[m.id - 99_100] ??
           null,
       }));
       const shown = {
@@ -2797,6 +2824,26 @@ const answer = (cmd: string, args: unknown): unknown => {
       if (refusal) throw { kind: "network", message: refusal };
       return null;
     }
+    case "message_react": {
+      const { messageId, emoji } = args as { messageId: number; emoji: string };
+      record(`message_react:${messageId}:${emoji}`);
+      // `window.__failReact = "message"`: the next one isn't sent.
+      const w = window as unknown as { __failReact?: string; __releaseReact?: () => void };
+      const refusal = w.__failReact;
+      w.__failReact = undefined;
+      if (refusal) throw { kind: "network", message: refusal };
+      const sent = () => {
+        sentReactions.push({ on: messageId, emoji });
+        return null;
+      };
+      // `&react=held`: sent once the test calls `__releaseReact()`.
+      if (new URLSearchParams(location.search).get("react") !== "held") return sent();
+      return new Promise((done) => {
+        w.__releaseReact = () => done(sent());
+      });
+    }
+    case "reaction_emojis":
+      return EMOJIS;
     case "draft_save":
       record("draft_save");
       // The body last saved, for tests of what a draft keeps.

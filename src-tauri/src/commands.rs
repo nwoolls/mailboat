@@ -2202,6 +2202,29 @@ pub async fn message_send(
     Ok(thread)
 }
 
+/// Sends one of Gmail's emoji reactions to an email, to everyone on it.
+#[tauri::command]
+#[specta::specta]
+pub async fn message_react(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    message_id: MessageId,
+    emoji: String,
+) -> CmdResult<()> {
+    let (account, _) = store::message_gmail_ref(&state.db.conn(), message_id)?;
+    let gmail = state.gmail_for(account)?.interactive();
+    compose::react::react(&state.db, &gmail, &*state.secrets, message_id, &emoji).await?;
+    let _ = MailChangedEvent::mail(account).emit(&app);
+    Ok(())
+}
+
+/// Every emoji you can react with, in groups, for the picker.
+#[tauri::command]
+#[specta::specta]
+pub async fn reaction_emojis() -> CmdResult<Vec<compose::react::PickerGroup>> {
+    Ok(compose::react::picker())
+}
+
 /// Saves a message being written as a Gmail draft (creating it the first
 /// time, replacing it after) and returns its local draft ID.
 #[tauri::command]

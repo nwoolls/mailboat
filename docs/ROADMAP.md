@@ -14696,8 +14696,9 @@ Releasing).*
         Nothing new leaves the computer but the archive, sent to Gmail as
         Archive does. Demo mode can show it on a reply.
       - Emoji reactions: a `docs/FEATURES.md` line, and a line on a reader
-        card if one fits. Nothing new leaves the computer. The demo's
-        Fernhill feedback conversation (work account) has two.
+        card if one fits, covering sending one too. A reaction you send
+        goes out through Gmail like any email. The demo's Fernhill feedback
+        conversation (work account) has two, and takes one of yours.
       - Send-as aliases count as you: nothing on the website or in
         `docs/FEATURES.md`; a line among the smaller changes is enough.
       - Notifications for each account: a `docs/FEATURES.md` line. Nothing
@@ -14935,7 +14936,7 @@ shouldn't wait for one, it moves out again, with a note.*
       with made-up emails in Google's documented format, not yet with a real
       reaction.
 
-- [ ] Send an emoji reaction *(moved from Later, owner, 2026-12-29; follows
+- [x] Send an emoji reaction *(moved from Later, owner, 2026-12-29; follows
       "Gmail's emoji reactions" above)*. Design picked by the owner from
       mockups on 2026-12-29: a smiley beside an email's Reply button, shown
       when the pointer is on the email, and "React…" in the email's ⋯ menu
@@ -14948,6 +14949,15 @@ shouldn't wait for one, it moves out again, with a note.*
       doesn't have you in To or Cc, or after 20 reactions of yours to the same
       email. Demo mode gets it too.
       Permission: existing. Effort: medium
+      Built on 2026-12-29. A reaction goes to everyone on the email, as
+      Reply all does, from the address the email was sent to. It shows on the
+      email at once, but nothing goes to Google until Undo's time is over. It
+      isn't offered on your own emails, in Spam or the Trash, or where the
+      sender asked for replies at another address, where Gmail doesn't allow
+      one. The list of all emojis starts with the last eight you used, and
+      has each in its default skin tone only. Apps that don't know reactions
+      get an email saying who reacted with which emoji. Not yet tried against
+      real Gmail.
 
 ## 1.0.0
 

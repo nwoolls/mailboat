@@ -22,6 +22,7 @@ const meta = (id: number, internalDate: number, draft = false): MessageMeta => (
   labelIds: [],
   unsubscribe: { state: "none" },
   reaction: null,
+  canReact: false,
 });
 
 const original: Original = {

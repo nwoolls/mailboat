@@ -104,6 +104,7 @@ export const keys = {
   unsubscribe: (id: MessageId) => ["unsubscribe", id] as const,
   subscriptions: (filter: AccountFilter) => ["subscriptions", filter] as const,
   identities: ["identities"] as const,
+  reactionEmojis: ["reactionEmojis"] as const,
   smtpIdentities: ["smtpIdentities"] as const,
   contacts: ["contacts"] as const,
   outsideRule: (account: AccountId) => ["contacts", "outside", account] as const,
@@ -595,6 +596,15 @@ export function useImportSkipped(id: number | null) {
 }
 
 /** Every address mail can be sent from (accounts and their Gmail aliases). */
+/** Every emoji you can react with. It never changes while the app runs. */
+export function useReactionEmojis() {
+  return useQuery({
+    queryKey: keys.reactionEmojis,
+    queryFn: () => unwrap(commands.reactionEmojis()),
+    staleTime: Infinity,
+  });
+}
+
 export function useIdentities() {
   return useQuery({
     queryKey: keys.identities,

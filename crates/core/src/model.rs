@@ -441,6 +441,8 @@ pub struct MessageMeta {
     /// When it's one of Gmail's emoji reactions to an email that's here too.
     /// Still listed as an email: the reader alone shows it on the other one.
     pub reaction: Option<Reaction>,
+    /// Whether you can react to it with an emoji (`compose::react`).
+    pub can_react: bool,
 }
 
 /// An emoji put on another email of the conversation (Gmail's reactions).

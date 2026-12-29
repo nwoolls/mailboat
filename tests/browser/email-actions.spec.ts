@@ -8,7 +8,7 @@ import { advance, driveTime, holdTime } from "./time";
  * Per-email actions in the reader. Designed with the owner, 2026-12-05.
  * At rest an email's header
  * is as it was, its snippet running up to the date; hovering it swaps the
- * date for Reply, Reply all, Forward and ⋯, and only then does the snippet
+ * date for React, Reply, Reply all, Forward and ⋯, and only then does the snippet
  * give up the room they need. ⋯ and a right-click open its menu.
  */
 
@@ -89,7 +89,8 @@ test("hovering an email's header swaps its date for its buttons, and only then s
   // to the date (the header's padding, less the buttons' overlap of it).
   await expect
     .poll(async () => {
-      const [sn, r] = await Promise.all([snippet.boundingBox(), reply.boundingBox()]);
+      const first = card.getByRole("button", { name: /^React: / });
+      const [sn, r] = await Promise.all([snippet.boundingBox(), first.boundingBox()]);
       return r!.x - (sn!.x + sn!.width);
     })
     .toBeLessThanOrEqual(4.5);
@@ -261,7 +262,7 @@ test("each button grows where it stands, so a quick click lands on it", async ({
     };
   });
   expect(early.shown).toBe(true);
-  expect(early.centers).toHaveLength(4);
+  expect(early.centers).toHaveLength(5);
   const under = await page.evaluate((centers) => {
     for (const a of (window as unknown as { __held: Animation[] }).__held) a.currentTime = 400;
     return centers.map(
@@ -286,6 +287,7 @@ test("a button acts on its own email, and ⋯ opens the email's menu, kept while
   await expect(menu).toBeVisible();
   await expect(more).toHaveAttribute("aria-expanded", "true");
   for (const item of [
+    "React…",
     "Reply",
     "Reply all",
     "Forward",

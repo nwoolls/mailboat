@@ -40,6 +40,7 @@ const email = (id: number, over: Partial<MessageMeta> = {}): MessageMeta => ({
   labelIds: [],
   unsubscribe: { state: "none" },
   reaction: null,
+  canReact: false,
   ...over,
 });
 

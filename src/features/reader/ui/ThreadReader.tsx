@@ -14,7 +14,7 @@ import { AccountDot } from "../../../shared/ui/AccountDot";
 import { BackIcon } from "../../../shared/ui/icons";
 import { useStuck } from "../../../shared/ui/useStuck";
 import type { AccountIndex } from "../../accounts/model/accounts";
-import { displayName, formatFullDate, formatListDate } from "../../mailbox/model/format";
+import { displayName, formatFullDate, formatListDate, isSelf } from "../../mailbox/model/format";
 import { useThreadAction } from "../../mailbox/ui/useThreadAction";
 import { MARK_READ_DELAY_MS, inOrder } from "../../mailbox/model/viewingPrefs";
 import { viewingPrefs } from "../../mailbox/ui/viewingPrefs";
@@ -22,7 +22,9 @@ import { EMAIL_HEADER_ATTR, emailCardLabel } from "../model/readerKeys";
 import { wholePixelSlack } from "../model/pixelSnap";
 import { useTextZoom } from "../../settings/ui/textSize";
 import { EmailContextMenu } from "./EmailContextMenu";
-import { EMAIL_MORE_ATTR, EmailButtons, EmailMenu } from "./EmailActions";
+import { EMAIL_MORE_ATTR, EMAIL_REACT_ATTR, EmailButtons, EmailMenu } from "./EmailActions";
+import { ReactionPicker } from "./ReactionPicker";
+import { useLeavingReactions, useSendReaction } from "../../compose/ui/reacting";
 import type { EmailAction } from "../model/emailActions";
 import { foldedEmails, foldedLine, readerItems } from "../model/emailChanges";
 import { anchorBelow, type MenuAnchor } from "../../../shared/ui/Menu";
@@ -32,7 +34,7 @@ import { MuteBanner } from "./MuteBanner";
 import { NudgeBanner } from "./NudgeBanner";
 import { nudgeKey, useDismissedNudges } from "../../../shared/lib/dismissedNudges";
 import { Reactions } from "./Reactions";
-import { foldReactions } from "../model/reactions";
+import { foldReactions, type Reacted } from "../model/reactions";
 import { UnsubscribeLink } from "./Unsubscribe";
 import { EMAIL_LOADING_ATTR, MessageFrame } from "./MessageFrame";
 import { REPLY_STOP, useReaderKeyboard } from "./useReaderKeyboard";
@@ -108,6 +110,14 @@ export function openEmail(id: MessageId) {
   window.dispatchEvent(new CustomEvent<MessageId>(OPEN_EMAIL_EVENT, { detail: id }));
 }
 
+/** Asks the reader to show the emojis to react to an email with. */
+const REACT_EVENT = "reader:react";
+
+/** Shows them (React to this email, from ⌘K). */
+export function openReactions(id: MessageId) {
+  window.dispatchEvent(new CustomEvent<MessageId>(REACT_EVENT, { detail: id }));
+}
+
 /** Asks the reader to fold an email again (`refoldEmail`). */
 const REFOLD_EMAIL_EVENT = "reader:refold-email";
 
@@ -166,14 +176,17 @@ export function emailAnchor(email: EmailRef): MenuAnchor {
 }
 
 /**
- * Below the email's ⋯ (or its header), or null when the email isn't shown
+ * Below the email's ⋯, or the button marked `buttonAttr` (or its header), or null when the email isn't shown
  * in full (folded into a line, or gone).
  */
-export function shownEmailAnchor({ threadId, messageId }: EmailRef): MenuAnchor | null {
+export function shownEmailAnchor(
+  { threadId, messageId }: EmailRef,
+  buttonAttr = EMAIL_MORE_ATTR,
+): MenuAnchor | null {
   const card = document.querySelector(
     `section[data-message-id="${messageId}"][data-conversation-id="${threadId}"]`,
   );
-  const more = card?.querySelector<HTMLElement>(`[${EMAIL_MORE_ATTR}]`);
+  const more = card?.querySelector<HTMLElement>(`[${buttonAttr}]`);
   const header = card?.querySelector(`[${EMAIL_HEADER_ATTR}]`);
   const at = more?.checkVisibility() ? more : header;
   return at ? anchorBelow(at) : null;
@@ -433,8 +446,50 @@ function ThreadBody({
     window.addEventListener(REFOLD_EMAIL_EVENT, refold);
     return () => window.removeEventListener(REFOLD_EMAIL_EVENT, refold);
   }, []);
-  const onEmail = (action: EmailAction, id: MessageId) =>
-    onEmailAction?.(action, { threadId: data.thread.id, messageId: id });
+  // The email whose emojis are open to react with.
+  const [reacting, setReacting] = useState<{
+    id: MessageId;
+    anchor: MenuAnchor;
+    trigger?: Element;
+  } | null>(null);
+  const reactAnchor = (id: MessageId) =>
+    shownEmailAnchor({ threadId: data.thread.id, messageId: id }, EMAIL_REACT_ATTR);
+  const picker =
+    reacting && !leaving && real.some((m) => m.id === reacting.id && m.canReact) ? reacting : null;
+  useEffect(() => {
+    const open = (e: Event) => {
+      const id = (e as CustomEvent<MessageId>).detail;
+      const anchor = shownEmailAnchor({ threadId, messageId: id }, EMAIL_REACT_ATTR);
+      if (anchor) setReacting({ id, anchor });
+    };
+    window.addEventListener(REACT_EVENT, open);
+    return () => window.removeEventListener(REACT_EVENT, open);
+  }, [threadId]);
+  const isMe = (a: Address) => isSelf(a, selfEmails);
+  const onItsWay = useLeavingReactions();
+  /** An email's reactions, with yours still on their way. */
+  const reactionsOn = (id: MessageId): Reacted[] => [
+    ...(reactions.get(id) ?? []),
+    ...onItsWay
+      .filter((r) => r.on === id)
+      .map((r) => ({
+        from: { name: null, email: account?.email ?? "" },
+        reaction: { emoji: r.emoji },
+      })),
+  ];
+  const sendReaction = useSendReaction();
+  /** The same one twice from you would show once and send another email. */
+  const react = (id: MessageId, emoji: string) => {
+    setReacting(null);
+    if (!reactionsOn(id).some((r) => r.reaction?.emoji === emoji && isMe(r.from)))
+      sendReaction(data.thread.id, id, emoji);
+  };
+  const onEmail = (action: EmailAction, id: MessageId) => {
+    if (action === "react") {
+      const anchor = reactAnchor(id);
+      if (anchor) setReacting({ id, anchor });
+    } else onEmailAction?.(action, { threadId: data.thread.id, messageId: id });
+  };
   const articleRef = useLandOn(landed);
   const keyboard = useReaderKeyboard({
     landed,
@@ -559,6 +614,8 @@ function ThreadBody({
             // a conversation on its way out has no actions (see `menu`).
             const actions = onEmailAction !== undefined && !m.draft && !leaving;
             const menuHere = menu?.id === m.id;
+            const reactHere = picker?.id === m.id;
+            const reacted = reactionsOn(m.id);
             const toggle = () =>
               setExpanded((prev) => {
                 const next = new Set(prev);
@@ -596,7 +653,7 @@ function ThreadBody({
                   way to the email's own buttons (EmailButtons). */}
                 <div
                   className="email-head relative flex items-start"
-                  data-menu-open={menuHere || undefined}
+                  data-menu-open={menuHere || reactHere || undefined}
                   style={{ zoom }}
                   onContextMenu={
                     actions
@@ -687,7 +744,16 @@ function ThreadBody({
                     <EmailButtons
                       sender={name}
                       menuOpen={menuHere}
+                      canReact={m.canReact}
+                      reactOpen={reactHere}
                       onAction={(action) => onEmail(action, m.id)}
+                      onReact={(button) =>
+                        setReacting((open) =>
+                          open?.id === m.id
+                            ? null
+                            : { id: m.id, anchor: anchorBelow(button), trigger: button },
+                        )
+                      }
                       onMore={(button) =>
                         setEmailMenu((open) =>
                           open?.id === m.id
@@ -786,11 +852,13 @@ function ThreadBody({
                   )}
                 </Fold>
                 {/* On a closed email too, as the reaction can be what's new. */}
-                {reactions.has(m.id) && (
+                {reacted.length > 0 && (
                   <div style={{ zoom }}>
                     <Reactions
-                      reactions={reactions.get(m.id)!}
+                      reactions={reacted}
                       nameOf={(a) => displayName(a, selfEmails)}
+                      isMe={isMe}
+                      onReact={actions && m.canReact ? (emoji) => react(m.id, emoji) : undefined}
                     />
                   </div>
                 )}
@@ -808,6 +876,16 @@ function ThreadBody({
           email={menuEmail}
           onAction={(action) => onEmail(action, menu.id)}
           onClose={() => setEmailMenu(null)}
+        />
+      )}
+      {picker && (
+        <ReactionPicker
+          key={picker.id}
+          anchor={picker.anchor}
+          follow={() => reactAnchor(picker.id)}
+          trigger={picker.trigger}
+          onPick={(emoji) => react(picker.id, emoji)}
+          onClose={() => setReacting(null)}
         />
       )}
       <PersonCard card={personCard} accountId={data.thread.accountId} actions={people} />

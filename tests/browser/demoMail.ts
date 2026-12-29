@@ -108,6 +108,7 @@ export function messagesOf(c: DemoConversation, threadId: number, firstId: numbe
     // The demo's mail offers no Unsubscribe unless a test says so.
     unsubscribe: { state: "none" } as { state: string; kind?: string; at?: number },
     reaction: null,
+    canReact: m.from !== "me" && !(m.draft ?? false),
   }));
 }
 

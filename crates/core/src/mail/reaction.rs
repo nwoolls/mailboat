@@ -17,8 +17,13 @@ pub fn read(json: &str) -> Option<String> {
         emoji: String,
     }
     let part: Part = serde_json::from_str(json).ok()?;
-    let emoji = emojis::get(&part.emoji)?.as_str();
-    (part.version.as_i64() == Some(1)).then(|| emoji.to_string())
+    let emoji = known(&part.emoji)?;
+    (part.version.as_i64() == Some(1)).then_some(emoji)
+}
+
+/// `emoji` in the one spelling the app uses, if it's exactly one emoji.
+pub fn known(emoji: &str) -> Option<String> {
+    emojis::get(emoji).map(|e| e.as_str().to_string())
 }
 
 /// Whether an `In-Reply-To` header names the email with this `Message-ID`.

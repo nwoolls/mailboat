@@ -57,10 +57,30 @@ it("puts everyone who used an emoji together, in order, each once", () => {
       by("🎉", "Maya"),
     ],
     (p) => p.name!,
+    (p) => p.name === "Jordan",
   );
   expect(groups).toEqual([
-    { emoji: "👍", names: ["Maya", "Jordan"] },
-    { emoji: "🎉", names: ["Priya", "Maya"] },
+    { emoji: "👍", names: ["Maya", "Jordan"], mine: true },
+    { emoji: "🎉", names: ["Priya", "Maya"], mine: false },
   ]);
-  expect(reactionGroups([], () => "")).toEqual([]);
+  expect(
+    reactionGroups(
+      [],
+      () => "",
+      () => false,
+    ),
+  ).toEqual([]);
+});
+
+it("counts your addresses as one person", () => {
+  const from = (address: string) => ({
+    from: { name: null, email: address },
+    reaction: { emoji: "👍" },
+  });
+  const groups = reactionGroups(
+    [from("me@x.example"), from("alias@x.example")],
+    () => "me",
+    () => true,
+  );
+  expect(groups).toEqual([{ emoji: "👍", names: ["me"], mine: true }]);
 });

@@ -9,7 +9,7 @@ use crate::unsubscribe::ListHeaders;
 const GMAIL_DOMAINS: &[&str] = &["gmail.com", "googlemail.com"];
 
 /// The mailbox an address reaches: no `+tag`, and no dots at Gmail.
-fn mailbox(email: &str) -> String {
+pub(super) fn mailbox(email: &str) -> String {
     let email = email.trim().to_lowercase();
     let Some((name, domain)) = email.rsplit_once('@') else {
         return email;
