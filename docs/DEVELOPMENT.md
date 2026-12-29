@@ -319,7 +319,7 @@ it's installed and the system allows it (`docs/AI.md`).
 
 ```sh
 bun run check:quick   # while working: only what changed, fast tests only
-bun run check         # everything (format, lint, types, Vitest, clippy, cargo test, Playwright); before committing
+bun run check         # everything (format, lint, types, Vitest, clippy, cargo test, Playwright); before pushing
 ```
 
 `bun run check` (`scripts/check.sh`) runs the web checks and the Rust checks

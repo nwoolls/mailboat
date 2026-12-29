@@ -153,7 +153,8 @@ already rejected in an earlier round, with the reason.>
 
 ## What the writing agent already ran                          [fill in]
 <State truthfully what was run on this tree: "the full `bun run check`
-passed", or "not run: the change is documentation", and so on.>
+passed", or "`check:quick` and the changed tests passed; the full check runs
+before the push", or "not run: the change is documentation", and so on.>
 
 Do not run the full `bun run check` yourself (it includes the browser tests:
 see the worktree rules above). Never claim something passes without having run
