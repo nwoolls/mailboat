@@ -788,11 +788,18 @@ fn open_window(app: &tauri::App, mode: mode::Mode) -> tauri::Result<()> {
 fn watch_other_copies(app: tauri::AppHandle, db: Arc<Db>) {
     tauri::async_runtime::spawn(async move {
         let mut tick = tokio::time::interval(std::time::Duration::from_secs(2));
+        let mut off: std::collections::HashSet<_> = mail_core::db::accounts::list(&db.conn())
+            .unwrap_or_default()
+            .iter()
+            .filter(|a| !a.active)
+            .map(|a| a.id)
+            .collect();
         loop {
             tick.tick().await;
             if !db.changed_elsewhere().unwrap_or(false) {
                 continue;
             }
+            app.state::<AppState>().follow_switches(&mut off).await;
             let accounts = mail_core::db::accounts::list(&db.conn()).unwrap_or_default();
             for account in accounts {
                 let _ = MailChangedEvent::mail(account.id).emit(&app);

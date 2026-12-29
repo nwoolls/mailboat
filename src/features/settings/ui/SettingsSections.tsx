@@ -505,7 +505,10 @@ function AccountGroup({
                 { account: account.id, on },
                 {
                   onError: (e) =>
-                    showToast({ tone: "error", message: `Couldn’t save: ${errorText(e)}` }),
+                    showToast({
+                      tone: "error",
+                      message: `${on ? "Couldn’t turn it on" : "Still on"}: ${errorText(e)}`,
+                    }),
                 },
               )
             }

@@ -315,19 +315,43 @@ function isRetired(e: unknown): boolean {
  * whether each is safe, in Gmail or kept on this computer. Messages just
  * closed or being sent finish first; one that fails is open again by then.
  * Whatever is written, closed or sent meanwhile is saved or waited for too.
+ * With `account`, only the drafts written from it.
  */
-export async function saveOpenDrafts(): Promise<boolean> {
+export async function saveOpenDrafts(account?: AccountId): Promise<boolean> {
   takeTypedAddress();
   if (unfinished.size > 0) {
     await Promise.all(unfinished);
-    return saveOpenDrafts();
+    return saveOpenDrafts(account);
   }
   const before = edits;
-  const open = [...state.cards, ...state.replies].filter((e) => hasChanges(e.draft));
+  const open = openDrafts(account).filter((e) => hasChanges(e.draft));
   const results = await Promise.all(open.map((e) => saveNow(e.draft.id)));
   if (results.includes("failed")) return false;
   takeTypedAddress();
-  return edits === before && unfinished.size === 0 ? true : saveOpenDrafts();
+  return edits === before && unfinished.size === 0 ? true : saveOpenDrafts(account);
+}
+
+function openDrafts(account?: AccountId): S.ComposeEntry[] {
+  return [...state.cards, ...state.replies].filter(
+    (e) => account === undefined || e.draft.accountId === account,
+  );
+}
+
+/**
+ * Closes what's being written from an account about to be turned off, once
+ * `saveOpenDrafts` has saved it: it's in Gmail's Drafts, and shows there
+ * again with the account. One kept on this computer instead stays open.
+ */
+export function closeSavedDrafts(account: AccountId) {
+  for (const entry of openDrafts(account)) {
+    const { id } = entry.draft;
+    if (entry.save === "kept") continue;
+    window.clearTimeout(slot(id).timer);
+    finish(entry);
+    set(S.close(state, id));
+    forgetChat(id);
+    saves.delete(id);
+  }
 }
 
 /**

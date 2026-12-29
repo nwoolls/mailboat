@@ -234,6 +234,9 @@ mod tests {
         settings::save(&conn, &s).unwrap();
         accounts::set_notifications(&conn, a, true).unwrap();
         assert_eq!(both(), (true, true));
+        // Nor does one that's off.
+        accounts::set_active(&conn, a, false).unwrap();
+        assert_eq!(both(), (false, true));
         assert!(accounts::set_notifications(&conn, AccountId(99), true).is_err());
     }
 

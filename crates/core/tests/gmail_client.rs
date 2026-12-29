@@ -39,6 +39,34 @@ async fn reads_profile_and_labels() {
     assert_eq!(work.label_type.as_deref(), Some("user"));
 }
 
+/// Settings → Accounts → Use this account: turned off, not one more request
+/// goes out, from a clone handed out earlier either.
+#[tokio::test]
+async fn a_closed_gate_lets_no_request_out() {
+    use std::sync::{atomic::AtomicBool, Arc};
+    let server = MockServer::start().await;
+    Mock::given(path("/gmail/v1/users/me/profile"))
+        .respond_with(ok_json("profile.json"))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let open = Arc::new(AtomicBool::new(true));
+    let gate = open.clone();
+    let gmail = client(&server.uri()).0.with_gate(Arc::new(move || {
+        if gate.load(Ordering::SeqCst) {
+            Ok(())
+        } else {
+            Err(CoreError::Auth("off".into()))
+        }
+    }));
+    let held = gmail.interactive();
+    held.profile().await.unwrap();
+    open.store(false, Ordering::SeqCst);
+    assert!(matches!(held.profile().await, Err(CoreError::Auth(_))));
+    assert!(matches!(gmail.labels().await, Err(CoreError::Auth(_))));
+    assert_eq!(server.received_requests().await.unwrap().len(), 1);
+}
+
 #[tokio::test]
 async fn sends_paging_parameters() {
     let server = MockServer::start().await;

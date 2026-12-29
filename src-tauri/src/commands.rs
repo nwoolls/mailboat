@@ -256,6 +256,8 @@ pub async fn account_add(
         &signed_in.refresh_token,
     )
     .await?;
+    // Signing in turns the account on, so not while it's being turned off.
+    let _switching = state.switching.lock().await;
     let account = accounts::upsert(
         &state.db.conn(),
         &accounts::NewAccount {
@@ -2567,20 +2569,7 @@ pub async fn account_set_active(
     account_id: AccountId,
     on: bool,
 ) -> CmdResult<Account> {
-    let account = accounts::set_active(&state.db.conn(), account_id, on)?;
-    if on {
-        // The account is on either way; as at startup, one that can't sync
-        // says so itself.
-        if let Err(e) = state.start_sync(account_id) {
-            state.sync_log.write(
-                account_id,
-                &format!("could not start sync: {}", e.for_log()),
-            );
-        }
-    } else {
-        state.turn_off(account_id).await;
-    }
-    Ok(account)
+    Ok(state.set_account_active(account_id, on).await?)
 }
 
 /// Saves how the AI writing assistant writes for an account (Settings → AI

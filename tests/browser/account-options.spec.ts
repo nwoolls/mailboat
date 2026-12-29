@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 
 /**
  * Settings → Accounts: each account's own switches. What Rust does with
@@ -119,7 +119,7 @@ test("an account turned off is only in Settings, after what was being sent", asy
   ).toBeDisabled();
   await expect(work).toBeDisabled();
   await page.getByRole("button", { name: "Privacy", exact: true }).click();
-  await expect(page.getByText("Nothing for an account that’s off.")).toBeVisible();
+  await expect(page.getByText("An account that’s off isn’t synced")).toBeVisible();
 
   // And nowhere else: one account is left, with no All accounts.
   await page.keyboard.press("Escape");
@@ -132,4 +132,129 @@ test("an account turned off is only in Settings, after what was being sent", asy
   await own.click();
   await expect(own).toBeChecked();
   await expect(work).toBeEnabled();
+});
+
+const TWO = "/tests/browser/harness.html?mode=shell&rows=3&accounts=2";
+const ownSwitch = (page: Page) => page.getByRole("switch", { name: /^Use (?!alex@northwind)/ });
+const turnedOff = (page: Page) =>
+  page.evaluate(() =>
+    ((window as unknown as { __order?: string[] }).__order ?? []).filter((c) =>
+      c.startsWith("account_set_active"),
+    ),
+  );
+
+async function openAccounts(page: Page) {
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("button", { name: "Accounts", exact: true }).click();
+  await expect(ownSwitch(page)).toBeVisible();
+}
+
+/** Opens the first conversation of the first account's own Sent folder. */
+async function openOwn(page: Page) {
+  const nav = page.getByRole("navigation").first();
+  await nav.getByRole("button", { name: /^Sent/ }).nth(1).click();
+  const row = page.getByRole("option").first();
+  await expect(row).toBeVisible();
+  await row.click();
+  await expect(page.locator("section[data-message-id]").first()).toBeVisible();
+}
+
+async function writeReply(page: Page) {
+  await page.keyboard.press("r");
+  const editor = page.getByRole("textbox", { name: "Message" });
+  await expect(editor).toBeFocused();
+  await page.keyboard.insertText("Sounds good.");
+  await expect(editor).toContainText("Sounds good.");
+  return editor;
+}
+
+test("an account stays on while a change made offline waits", async ({ page, context }) => {
+  await page.goto(`${TWO}&network=app`);
+  // Settings loads its code the first time, which needs the connection here.
+  await openAccounts(page);
+  await page.keyboard.press("Escape");
+  await openOwn(page);
+  await context.setOffline(true);
+  await page.keyboard.press("s");
+  await openAccounts(page);
+  await ownSwitch(page).click();
+  await expect(page.getByText(/^Still on: Changes to its mail/)).toBeVisible();
+  await expect(ownSwitch(page)).toBeChecked();
+  expect(await turnedOff(page)).toEqual([]);
+
+  await context.setOffline(false);
+  await expect(async () => {
+    await ownSwitch(page).click();
+    await expect(ownSwitch(page)).not.toBeChecked({ timeout: 1000 });
+  }).toPass();
+  expect(await turnedOff(page)).toEqual(["account_set_active:1:false"]);
+});
+
+test("an account stays on when a draft of its can't be saved", async ({ page }) => {
+  await page.goto(`${TWO}&draftsave=fail`);
+  await openOwn(page);
+  const editor = await writeReply(page);
+  await openAccounts(page);
+  await ownSwitch(page).click();
+  await expect(page.getByText(/^Still on: A draft couldn’t be saved/)).toBeVisible();
+  await expect(ownSwitch(page)).toBeChecked();
+  expect(await turnedOff(page)).toEqual([]);
+  await page.keyboard.press("Escape");
+  await expect(editor).toContainText("Sounds good.");
+});
+
+test("turning an account off closes its conversation and its saved reply", async ({ page }) => {
+  await page.goto(TWO);
+  await openOwn(page);
+  const editor = await writeReply(page);
+  await openAccounts(page);
+  await ownSwitch(page).click();
+  await expect(ownSwitch(page)).not.toBeChecked();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("option").first()).toBeVisible();
+  // The reader slides closed, its last conversation still drawn.
+  const reader = page.locator(".panel-slide-content.from-right");
+  await expect(reader).toHaveAttribute("data-open", "false");
+  await expect(page.getByRole("option", { selected: true })).toHaveCount(0);
+  await expect(editor).toHaveCount(0);
+});
+
+test("the last notification clicked is the one that opens", async ({ page }) => {
+  await page.goto(`${TWO}&syncEvents=1`);
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("button", { name: "Accounts", exact: true }).click();
+  const own = page.getByRole("switch", { name: /^Show (?!alex@northwind).* in All accounts$/ });
+  await own.click();
+  await expect(own).not.toBeChecked();
+  type W = {
+    __holdThreads?: boolean;
+    __releaseThreads?: () => void;
+    __askedThreads?: number[];
+    __openNotified: (id: number) => Promise<void>;
+  };
+  const asked = (id: number) =>
+    page.evaluate(
+      (t) => ((window as unknown as W).__askedThreads ?? []).filter((a) => a === t).length,
+      id,
+    );
+  // The first one's account is looked up slowly; the second comes meanwhile.
+  await page.evaluate(() => {
+    const w = window as unknown as W;
+    w.__holdThreads = true;
+    return w.__openNotified(98_765);
+  });
+  await expect.poll(() => asked(98_765)).toBe(1);
+  await page.evaluate(() => (window as unknown as W).__openNotified(98_766));
+  await expect(page.locator("section[data-message-id]").first()).toBeVisible();
+  await expect.poll(() => asked(98_766)).toBeGreaterThan(1);
+  const again = await page.evaluate(async () => {
+    const w = window as unknown as W;
+    w.__releaseThreads!();
+    const before = w.__askedThreads!.length;
+    // A few frames for the late answer to act, if it were going to.
+    for (let i = 0; i < 5; i++) await new Promise(requestAnimationFrame);
+    return w.__askedThreads!.slice(before);
+  });
+  // Opened, it would be asked for again by the reader.
+  expect(again).toEqual([]);
 });

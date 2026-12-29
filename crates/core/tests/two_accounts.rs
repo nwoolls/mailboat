@@ -931,6 +931,10 @@ fn an_account_left_out_of_all_accounts() {
     assert_eq!(of(AccountFilter::All, MailView::AllMail), [a.id, a.id]);
     assert_eq!(badge(), 1);
     assert_eq!(of(AccountFilter::Only(vec![b.id]), INBOX), [b.id]);
+    assert_eq!(
+        query::in_all_accounts(&db.conn(), &AccountFilter::All).unwrap(),
+        AccountFilter::Only(vec![a.id])
+    );
     let search = MailView::Search {
         text: "Hi".into(),
         with_spam_trash: false,

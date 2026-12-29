@@ -330,6 +330,17 @@ pub fn active(conn: &Connection) -> Result<Vec<Account>> {
     Ok(list(conn)?.into_iter().filter(|a| a.active).collect())
 }
 
+/// Refuses an account that's off (Settings → Accounts), as one that is
+/// signed out: nothing is asked of Google, and nothing is retried.
+pub fn check_active(conn: &Connection, id: AccountId) -> Result<()> {
+    if get(conn, id)?.active {
+        return Ok(());
+    }
+    Err(CoreError::Auth(
+        "This account is off in Settings → Accounts.".into(),
+    ))
+}
+
 /// Turns an account on or off (Settings → Accounts → Use this account). Its
 /// sign-in and its mail here stay. The only one in use can't be turned off.
 /// The caller stops or starts its sync.

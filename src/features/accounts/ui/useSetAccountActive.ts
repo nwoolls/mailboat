@@ -1,21 +1,30 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import type { AccountId } from "../../../platform/tauri/bindings";
+import { type QueryClient, useMutation, useQueryClient } from "@tanstack/react-query";
+import type { AccountId, ThreadId } from "../../../platform/tauri/bindings";
 import { commands } from "../../../platform/tauri/bindings";
 import { unwrap } from "../../../platform/tauri/ipc";
-import { saveOpenDrafts } from "../../compose/ui/useCompose";
+import { closeSavedDrafts, saveOpenDrafts } from "../../compose/ui/useCompose";
 import { mailChanges } from "../../mailbox/model/accountQueue";
+import { accountOf } from "../../mailbox/ui/useThreadAction";
 
 /**
  * Turns an account on or off (Settings → Accounts). Turning it off waits
  * for messages being sent (Undo send's wait too), drafts being saved and
- * the account's changes on their way to Gmail.
+ * the account's changes on their way to Gmail. It stays on, saying why, when
+ * one of those can't get there now: once it's off, none could.
  */
 export function useSetAccountActive() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async ({ account, on }: { account: AccountId; on: boolean }) => {
-      // Drafts that can't reach Gmail are kept on this computer.
-      if (!on) await saveOpenDrafts();
+      if (!on) {
+        if (!(await saveOpenDrafts(account)))
+          throw new Error("A draft couldn’t be saved to Gmail. Try again when you’re online.");
+        if (waitsForConnection(qc, account))
+          throw new Error(
+            "Changes to its mail haven’t reached Gmail. Try again when you’re online.",
+          );
+        closeSavedDrafts(account);
+      }
       return mailChanges.run(account, () => unwrap(commands.accountSetActive(account, on)));
     },
     // Every list, count and picker is of the accounts in use. Lists start
@@ -25,4 +34,21 @@ export function useSetAccountActive() {
       void qc.invalidateQueries();
     },
   });
+}
+
+/**
+ * Whether a change to the account's mail was made offline and waits for the
+ * connection (`useThreadAction`, `useEmailChange`): it isn't in
+ * `mailChanges` until then. One whose account isn't known counts.
+ */
+function waitsForConnection(qc: QueryClient, account: AccountId): boolean {
+  return qc
+    .getMutationCache()
+    .getAll()
+    .filter((m) => m.state.isPaused)
+    .some((m) => {
+      const vars = m.state.variables as { ids?: ThreadId[]; threadId?: ThreadId } | undefined;
+      const ids = vars?.ids ?? (vars?.threadId === undefined ? [] : [vars.threadId]);
+      return ids.some((id) => (accountOf(qc, id) ?? account) === account);
+    });
 }

@@ -2423,6 +2423,9 @@ const answer = (cmd: string, args: unknown): unknown => {
     }
     case "thread_get": {
       openedThread = (args as { threadId: number }).threadId;
+      ((window as unknown as { __askedThreads?: number[] }).__askedThreads ??= []).push(
+        openedThread,
+      );
       // `window.__holdThreads = true`: the next conversation asked for
       // answers only when the test calls `window.__releaseThreads()`, so the
       // last one stays up, dimmed, as while a slow one loads.
@@ -2478,6 +2481,9 @@ const answer = (cmd: string, args: unknown): unknown => {
       const id = (args as { threadId: number }).threadId;
       const at = inbox().findIndex((t) => t.id === id);
       const row = inbox()[at];
+      const accountId = at < 0 ? 1 : accountOfRow(at);
+      // Its account is off: gone, as in Rust (`query::thread_detail`).
+      if (offIds.has(accountId)) throw { kind: "not_found", message: "not found: thread" };
       const unread = shellChanges.get(id)?.unread ?? row?.unread ?? detail.thread.unread;
       return {
         ...shown,
@@ -2487,7 +2493,7 @@ const answer = (cmd: string, args: unknown): unknown => {
           unread,
           nudge: nudgeOf(id),
           inInbox: shellChanges.get(id)?.inInbox ?? row?.inInbox ?? detail.thread.inInbox,
-          accountId: at < 0 ? 1 : accountOfRow(at),
+          accountId,
         },
       };
     }

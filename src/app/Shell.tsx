@@ -1841,28 +1841,35 @@ export function Shell() {
   // in the list if it's there, otherwise from the Inbox (Settings, if
   // open, makes way): All Inboxes, or its account's own if All accounts
   // leaves that out. Read through a ref so the listener stays put.
-  const openNotified = useRef<(id: ThreadId) => void>(() => {});
+  const openNotified = useRef<(id: ThreadId, account?: AccountId) => void>(() => {});
+  // Only the latest one asked for opens.
+  const notifiedLast = useRef<ThreadId | null>(null);
   useEffect(() => {
-    openNotified.current = (id) => {
+    openNotified.current = (id, account) => {
+      notifiedLast.current = id;
       const listed = threads.some((t) => t.id === id);
-      const open = (account?: AccountId) => {
-        setSettings(null);
-        setSubscriptions(null);
-        if (!listed) {
-          const out = accountList.some((a) => a.id === account && !a.inAll);
-          const own = out ? account : onlyAccount?.id;
-          goTo(own === undefined ? ALL_INBOXES : systemSelection("inbox", own));
-        }
-        setChecked(NONE);
-        setSelectedId(id);
-        setCursorId(id);
-        setReaderOpen(true);
-      };
-      if (listed || accountList.every((a) => a.inAll)) return open();
-      void unwrap(commands.threadGet(id)).then(
-        (detail) => open(detail.thread.accountId),
-        () => open(),
-      );
+      if (!listed && account === undefined && !accountList.every((a) => a.inAll)) {
+        void unwrap(commands.threadGet(id)).then(
+          (detail) => {
+            // Opened by what the window shows by then.
+            if (notifiedLast.current === id) openNotified.current(id, detail.thread.accountId);
+          },
+          // Gone, or its account is off: the window stays as it is.
+          () => {},
+        );
+        return;
+      }
+      setSettings(null);
+      setSubscriptions(null);
+      if (!listed) {
+        const out = accountList.some((a) => a.id === account && !a.inAll);
+        const own = out ? account : onlyAccount?.id;
+        goTo(own === undefined ? ALL_INBOXES : systemSelection("inbox", own));
+      }
+      setChecked(NONE);
+      setSelectedId(id);
+      setCursorId(id);
+      setReaderOpen(true);
     };
   });
   useEffect(() => {

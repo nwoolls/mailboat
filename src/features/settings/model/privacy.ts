@@ -120,12 +120,14 @@ export function leavesRows(
     // contacts' photos (`contact_photos`) go to Google too. Calendar events:
     // invitations, and the ones you create from an email (`email_events`),
     // whose guests Google emails if you invite them. An account that's off is
-    // refused a client (`AppState::gmail_for`), so nothing is asked for it.
+    // refused a client (`AppState::gmail_for`), so nothing is asked for it, until it's removed (which ends its sign-in).
     {
       id: "google",
       where: "Google",
       gets: "Your mail, contacts, calendar events and searches.",
-      now: someOff ? "Nothing for an account that’s off. Its mail stays on this computer." : null,
+      now: someOff
+        ? "An account that’s off isn’t synced, and its mail stays on this computer."
+        : null,
       change: null,
     },
     // `mail_core::license::polar` (what's sent: the key, the IDs Polar gave

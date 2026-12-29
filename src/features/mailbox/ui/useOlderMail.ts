@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useEffectEvent, useState, useSyncExternalStore } from "react";
 import { type AccountFilter, commands } from "../../../platform/tauri/bindings";
 import { unwrap } from "../../../platform/tauri/ipc";
-import { keys } from "../../../shared/lib/queries";
+import { keys, useAccounts } from "../../../shared/lib/queries";
 import { signInReturns } from "../model/signInReturns";
 import { type Selection, selectionKey } from "../model/views";
 
@@ -35,7 +35,12 @@ export function olderSelection(s: Selection): Selection {
  */
 export function useOlderMail(selection: Selection, paged: Selection = selection) {
   const qc = useQueryClient();
-  const key = selectionKey(olderSelection(paged));
+  // With the accounts it covers now: once Settings → Accounts brings one
+  // back, a list that had nothing older may have some again.
+  const covers = (useAccounts().data ?? []).map((a) => `${a.id}${a.inAll ? "" : "-"}`).join();
+  const keyOf = (s: Selection, accounts: string) =>
+    `${selectionKey(olderSelection(s))}|${accounts}`;
+  const key = keyOf(paged, covers);
   const [exhausted, setExhausted] = useState<ReadonlySet<string>>(() => new Set());
   const mutation = useMutation({
     mutationFn: async ({
@@ -44,6 +49,7 @@ export function useOlderMail(selection: Selection, paged: Selection = selection)
     }: {
       shown: Selection;
       asked: Selection;
+      covers: string;
       /** Sign-in returns of its accounts when sent (`signInReturns`). */
       returns: number;
     }) => {
@@ -61,9 +67,8 @@ export function useOlderMail(selection: Selection, paged: Selection = selection)
     // and goes on once the connection is back, rather than failing into
     // "Try again" (the app's other mutations run offline: createQueryClient).
     networkMode: "online",
-    onSuccess: async (result, { shown, asked }) => {
-      if (result.exhausted)
-        setExhausted((prev) => new Set(prev).add(selectionKey(olderSelection(asked))));
+    onSuccess: async (result, { shown, asked, covers: sent }) => {
+      if (result.exhausted) setExhausted((prev) => new Set(prev).add(keyOf(asked, sent)));
       // Stay "loading" until the list has the new rows, so reaching the
       // end again doesn't ask Gmail twice for the same page.
       await qc.invalidateQueries({ queryKey: keys.threads(shown) });
@@ -72,11 +77,12 @@ export function useOlderMail(selection: Selection, paged: Selection = selection)
   const ask = () => ({
     shown: selection,
     asked: paged,
+    covers,
     returns: signInReturns.count(olderSelection(paged).accounts),
   });
   const forThis =
     mutation.variables !== undefined &&
-    selectionKey(olderSelection(mutation.variables.asked)) === key;
+    keyOf(mutation.variables.asked, mutation.variables.covers) === key;
   const status: OlderStatus =
     forThis && mutation.isPending ? "loading" : forThis && mutation.isError ? "error" : "idle";
   return {
