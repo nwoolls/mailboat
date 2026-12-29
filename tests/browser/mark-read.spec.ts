@@ -238,7 +238,9 @@ test("after a few seconds: the wait for a conversation hidden early doesn't run 
   await expect.poll(() => reads(page)).toEqual([`threads_set_read:${b}:true`]);
 });
 
-test("a reaction to an email in the open conversation marks it read again", async ({ page }) => {
+test("a reaction to an email in the open conversation marks it read again, once", async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 1200, height: 800 });
   await page.goto(URL);
   const row = (await unreadRows(page))[0]!;
@@ -248,21 +250,38 @@ test("a reaction to an email in the open conversation marks it read again", asyn
   await page.keyboard.press("u");
   await expect.poll(() => reads(page)).toHaveLength(2);
 
-  // Never listed as an email of its own: it shows on the one it answers.
-  await page.evaluate(async () => {
-    const w = window as unknown as {
-      __reactions: Record<string, unknown[]>;
-      __invalidateAll: () => Promise<void>;
-    };
-    const email = document.querySelector<HTMLElement>("section[data-message-id]")!;
-    w.__reactions = {
-      [email.dataset.messageId!]: [
-        { emoji: "👍", from: { name: "Maya Chen", email: "maya@chen.example" } },
-      ],
-    };
-    await w.__invalidateAll();
-  });
-  await expect(page.getByRole("list", { name: "Reactions" })).toBeVisible();
+  // An unread reaction comes in, already known as one, so it's never listed
+  // as an email of its own.
+  const cards = page.locator("section[data-message-id]");
+  const count = await cards.count();
+  const show = (reaction: boolean) =>
+    page.evaluate(async (known) => {
+      const w = window as unknown as {
+        __newReply: boolean;
+        __reactions: Record<number, unknown>;
+        __invalidateAll: () => Promise<void>;
+      };
+      const email = document.querySelector<HTMLElement>("section[data-message-id]")!;
+      const on = Number(email.dataset.messageId);
+      w.__newReply = true;
+      w.__reactions = known ? { 99_001: { emoji: "👍", on } } : {};
+      await w.__invalidateAll();
+    }, reaction);
+  await show(true);
+  const reactions = page.getByRole("list", { name: "Reactions" });
+  await expect(reactions).toBeVisible();
+  await expect(cards).toHaveCount(count);
   await expect.poll(() => reads(page)).toHaveLength(3);
   expect((await reads(page))[2]).toBe(`threads_set_read:${id}:true`);
+
+  // Kept unread again: the same reaction changing between an email and an
+  // emoji (its text read later) isn't a new arrival.
+  await page.keyboard.press("u");
+  await expect.poll(() => reads(page)).toHaveLength(4);
+  await show(false);
+  await expect(cards).toHaveCount(count + 1);
+  await show(true);
+  await expect(cards).toHaveCount(count);
+  await expect(reactions).toBeVisible();
+  expect(await reads(page)).toHaveLength(4);
 });

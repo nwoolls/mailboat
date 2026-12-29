@@ -256,6 +256,8 @@ pub async fn account_add(
         &signed_in.refresh_token,
     )
     .await?;
+    // Signing in turns the account on, so not while it's being turned off.
+    let _switching = state.switching.lock().await;
     let account = accounts::upsert(
         &state.db.conn(),
         &accounts::NewAccount {
@@ -375,6 +377,11 @@ pub async fn account_remove(
         &state.images.dir,
     )
     .await?;
+    // If it was the only one in use, another one is now (`accounts::remove`).
+    let on = accounts::active(&state.db.conn())?;
+    for account in on.iter().filter(|a| !state.supervisor.is_running(a.id)) {
+        let _ = state.start_sync(account.id);
+    }
     Ok(AccountRemoved { revoked })
 }
 
@@ -616,7 +623,7 @@ pub async fn threads_load_older(
         // A search naming Spam or Trash takes them in (as `threads_list`).
         view => (accounts, mail_core::db::local_search::search_box_view(view)),
     };
-    let ids: Vec<AccountId> = match accounts {
+    let ids: Vec<AccountId> = match query::covered(&state.db.conn(), &accounts, &view)? {
         AccountFilter::All => accounts::list(&state.db.conn())?
             .into_iter()
             .map(|a| a.id)
@@ -785,18 +792,10 @@ pub struct OpenedMessage {
 #[tauri::command]
 #[specta::specta]
 pub async fn message_open(
-    app: AppHandle,
     state: State<'_, AppState>,
     message_id: MessageId,
 ) -> CmdResult<OpenedMessage> {
-    let known = store::is_reaction(&state.db.conn(), message_id)?;
-    let opened = open_message(&state, message_id, false).await?;
-    // Reading it showed it's a reaction: the conversation is read again, to
-    // show it on the email it answers.
-    if !known && store::is_reaction(&state.db.conn(), message_id)? {
-        let _ = MailChangedEvent::mail(opened.account_id).emit(&app);
-    }
-    Ok(opened)
+    open_message(&state, message_id, false).await
 }
 
 /// A message for printing: as `message_open` gives it, but always with its
@@ -1849,7 +1848,7 @@ pub fn template_used(state: State<'_, AppState>, id: TemplateId) -> CmdResult<()
 #[tauri::command]
 #[specta::specta]
 pub fn saved_searches_list(state: State<'_, AppState>) -> CmdResult<Vec<SavedSearch>> {
-    Ok(saved_searches::list(&state.db.conn())?)
+    Ok(saved_searches::shown(&state.db.conn())?)
 }
 
 /// The number each saved search shows, for those with one.
@@ -2062,7 +2061,8 @@ pub async fn subscriptions_fill(
     state: State<'_, AppState>,
     accounts: AccountFilter,
 ) -> CmdResult<Vec<subscriptions::FillProgress>> {
-    let ids = match accounts {
+    let covered = query::in_all_accounts(&state.db.conn(), &accounts)?;
+    let ids = match covered {
         AccountFilter::All => {
             let all = accounts::list(&state.db.conn())?;
             all.into_iter().map(|a| a.id).collect()
@@ -2532,6 +2532,46 @@ pub fn account_set_color(
     Ok(accounts::set_color(&state.db.conn(), account_id, &color)?)
 }
 
+/// Turns an account's notifications on or off (Settings → Accounts).
+#[tauri::command]
+#[specta::specta]
+pub fn account_set_notifications(
+    state: State<'_, AppState>,
+    account_id: AccountId,
+    on: bool,
+) -> CmdResult<Account> {
+    Ok(accounts::set_notifications(
+        &state.db.conn(),
+        account_id,
+        on,
+    )?)
+}
+
+/// Shows an account's mail in All accounts, or leaves it out (Settings →
+/// Accounts).
+#[tauri::command]
+#[specta::specta]
+pub fn account_set_in_all(
+    state: State<'_, AppState>,
+    account_id: AccountId,
+    on: bool,
+) -> CmdResult<Account> {
+    Ok(accounts::set_in_all(&state.db.conn(), account_id, on)?)
+}
+
+/// Turns an account on or off (Settings → Accounts → Use this account). Off:
+/// no new request to Google is made for it. What's already on its way
+/// finishes, except sync and an import, which stop (the import paused).
+#[tauri::command]
+#[specta::specta]
+pub async fn account_set_active(
+    state: State<'_, AppState>,
+    account_id: AccountId,
+    on: bool,
+) -> CmdResult<Account> {
+    Ok(state.set_account_active(account_id, on).await?)
+}
+
 /// Saves how the AI writing assistant writes for an account (Settings → AI
 /// → Writing style); at most `AppInfo::writing_style_max` characters.
 #[tauri::command]
@@ -2601,13 +2641,13 @@ pub async fn invite_remove(
     Ok(calendar::remove(&state.db, &gmail, message_id).await?)
 }
 
-/// Every account's rules (Gmail filters), or why an account's can't be
+/// The rules (Gmail filters) of every account in use, or why an account's can't be
 /// shown. Accounts are asked one after another; one failing doesn't stop
 /// the others.
 #[tauri::command]
 #[specta::specta]
 pub async fn rules_list(state: State<'_, AppState>) -> CmdResult<Vec<AccountRules>> {
-    let accounts = accounts::list(&state.db.conn())?;
+    let accounts = accounts::active(&state.db.conn())?;
     let mut out = Vec::new();
     for account in accounts {
         let listed = match state.gmail_for(account.id) {
@@ -2722,11 +2762,11 @@ pub async fn signature_set(
     Ok(kept)
 }
 
-/// Every account's vacation responder, or why an account's can't be shown.
+/// The vacation responder of every account in use, or why an account's can't be shown.
 #[tauri::command]
 #[specta::specta]
 pub async fn vacation_list(state: State<'_, AppState>) -> CmdResult<Vec<AccountVacation>> {
-    let accounts = accounts::list(&state.db.conn())?;
+    let accounts = accounts::active(&state.db.conn())?;
     let mut out = Vec::new();
     for account in accounts {
         let got = match state.gmail_for(account.id) {
@@ -2939,7 +2979,8 @@ pub async fn spam_empty(
     state: State<'_, AppState>,
     accounts: AccountFilter,
 ) -> CmdResult<mail_core::actions::EmptiedSpam> {
-    let ids: Vec<AccountId> = match accounts {
+    let covered = query::in_all_accounts(&state.db.conn(), &accounts)?;
+    let ids: Vec<AccountId> = match covered {
         AccountFilter::All => accounts::list(&state.db.conn())?
             .into_iter()
             .map(|a| a.id)
@@ -2986,6 +3027,9 @@ mod tests {
             missing_permissions: Vec::new(),
             writing_style: String::new(),
             moving: false,
+            notifications: true,
+            in_all: true,
+            active: true,
         }
     }
 

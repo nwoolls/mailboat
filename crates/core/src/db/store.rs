@@ -635,24 +635,6 @@ pub fn set_calendar(
     Ok(())
 }
 
-/// Records the emoji of a fetched body that's one of Gmail's reactions, or
-/// that it isn't one. Only if the row is still that message, as
-/// `set_fetched_body` explains.
-pub fn set_reaction(
-    conn: &Connection,
-    message: MessageId,
-    account: AccountId,
-    gmail_message_id: &str,
-    emoji: Option<&str>,
-) -> Result<()> {
-    conn.execute(
-        "UPDATE messages SET reaction = ?2
-         WHERE id = ?1 AND account_id = ?3 AND gmail_message_id = ?4",
-        params![message, emoji, account, gmail_message_id],
-    )?;
-    Ok(())
-}
-
 /// Whether a message is one of Gmail's reactions, as far as is known (its
 /// body has to be read first).
 pub fn is_reaction(conn: &Connection, message: MessageId) -> Result<bool> {
@@ -686,7 +668,7 @@ pub fn set_body(
     attachments: &[IncomingAttachment],
 ) -> Result<()> {
     let (account, gmail_id) = message_gmail_ref(conn, message)?;
-    set_fetched_body(conn, message, account, &gmail_id, body, attachments)?;
+    set_fetched_body(conn, message, account, &gmail_id, body, attachments, None)?;
     Ok(())
 }
 
@@ -694,8 +676,9 @@ pub fn set_body(
 /// row is still the message it was fetched for: the same account and
 /// Gmail message ID. SQLite gives a row ID out again after its row is
 /// deleted, so during the fetch sync may have deleted the message and
-/// another account's sync added one under the same ID. Returns whether the
-/// body was stored.
+/// another account's sync added one under the same ID. `reaction` is its
+/// emoji when it's one of Gmail's reactions, saved with the body, so one
+/// can't be cached without the other. Returns whether the body was stored.
 pub fn set_fetched_body(
     conn: &mut Connection,
     message: MessageId,
@@ -703,6 +686,7 @@ pub fn set_fetched_body(
     gmail_message_id: &str,
     body: &StoredBody,
     attachments: &[IncomingAttachment],
+    reaction: Option<&str>,
 ) -> Result<bool> {
     let tx = conn.transaction()?;
     let same: bool = tx.query_row(
@@ -723,6 +707,10 @@ pub fn set_fetched_body(
     tx.execute(
         "UPDATE messages_fts SET body = ?2 WHERE rowid = ?1",
         params![message, body.text.as_deref().unwrap_or("")],
+    )?;
+    tx.execute(
+        "UPDATE messages SET reaction = ?2 WHERE id = ?1",
+        params![message, reaction],
     )?;
     let mut kept: Vec<String> = Vec::new();
     let insert = format!(

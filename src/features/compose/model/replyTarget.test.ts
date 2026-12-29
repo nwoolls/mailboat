@@ -15,6 +15,13 @@ describe("which email a reply answers", () => {
     expect(replyTarget(emails, null)).toEqual({ message: emails[2] });
   });
 
+  it("leaves out an emoji reaction, unless the email it's on is deleted", () => {
+    const reaction = { ...emails[2]!, reaction: { emoji: "👍", on: id(2) } };
+    expect(replyTarget([emails[0]!, emails[1]!, reaction], null)).toEqual({ message: emails[1] });
+    const deleted = { ...emails[1]!, trashed: true };
+    expect(newestToAnswer([emails[0]!, deleted, reaction])).toBe(reaction);
+  });
+
   it("leaves out a deleted email the reader folds away, unless all are deleted", () => {
     const deleted = { id: id(3), draft: false, trashed: true };
     const withDeleted = [emails[0]!, emails[1]!, deleted];

@@ -285,7 +285,7 @@ describe("withDetailAction", () => {
     inInbox: true,
     labelIds: [],
     unsubscribe: { state: "none" as const },
-    reactions: [],
+    reaction: null,
   });
   const detail: ThreadDetail = {
     thread: thread(1, { unread: true }),

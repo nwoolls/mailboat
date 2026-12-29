@@ -196,19 +196,42 @@ pub fn calendar_part(payload: &MessagePart) -> Option<CalendarPart> {
 }
 
 /// The emoji, when the message is one of Gmail's reactions
-/// (`mail::reaction`): the message itself or one of its parts, attached
-/// files left out.
-pub fn reaction(payload: &MessagePart) -> Option<String> {
-    inline_text(payload, crate::mail::reaction::MIME_TYPE)
-        .and_then(|json| crate::mail::reaction::read(&json))
+/// (`mail::reaction`): the message itself or one of its parts. Not in a file
+/// or an email attached to it, and not when it brings files of its own,
+/// which the emoji alone would hide.
+pub fn reaction(payload: &MessagePart, attachments: &[IncomingAttachment]) -> Option<String> {
+    use crate::mail::reaction::{read, MIME_TYPE};
+    if attachments
+        .iter()
+        .any(|a| !a.inline && !a.mime_type.eq_ignore_ascii_case(MIME_TYPE))
+    {
+        return None;
+    }
+    read(&inline_text(payload, MIME_TYPE, &|part| {
+        let attached = header(part, "Content-Disposition").is_some_and(|d| {
+            let kind = d.split(';').next().unwrap_or_default();
+            kind.trim().eq_ignore_ascii_case("attachment")
+        });
+        attached
+            || !part.filename.is_empty()
+            || part.mime_type.eq_ignore_ascii_case("message/rfc822")
+    })?)
 }
 
 fn inline_calendar(part: &MessagePart) -> Option<String> {
-    inline_text(part, "text/calendar")
+    inline_text(part, "text/calendar", &|_| false)
 }
 
-/// The text of the first part of a type that came with the payload.
-fn inline_text(part: &MessagePart, mime: &str) -> Option<String> {
+/// The text of the first part of a type that came with the payload, leaving
+/// out the parts `skip` names and everything in them.
+fn inline_text(
+    part: &MessagePart,
+    mime: &str,
+    skip: &dyn Fn(&MessagePart) -> bool,
+) -> Option<String> {
+    if skip(part) {
+        return None;
+    }
     if part.mime_type.eq_ignore_ascii_case(mime) {
         if let Some(bytes) = part
             .body
@@ -220,7 +243,7 @@ fn inline_text(part: &MessagePart, mime: &str) -> Option<String> {
             return Some(decode_charset(&bytes, charset.as_deref()));
         }
     }
-    part.parts.iter().find_map(|p| inline_text(p, mime))
+    part.parts.iter().find_map(|p| inline_text(p, mime, skip))
 }
 
 fn attached_calendar(part: &MessagePart) -> Option<String> {

@@ -39,6 +39,9 @@ export const account = {
   missingPermissions: [],
   writingStyle: "",
   moving: false,
+  notifications: true,
+  inAll: true,
+  active: true,
 };
 export const me: Person = { name: personal.name, email: personal.email };
 export const identity = {
@@ -104,7 +107,7 @@ export function messagesOf(c: DemoConversation, threadId: number, firstId: numbe
     labelIds: [],
     // The demo's mail offers no Unsubscribe unless a test says so.
     unsubscribe: { state: "none" } as { state: string; kind?: string; at?: number },
-    reactions: [],
+    reaction: null,
   }));
 }
 

@@ -79,8 +79,8 @@ pub struct TauriSyncEvents {
 
 impl TauriSyncEvents {
     /// The OS notification for a sign-out, once per sign-out (the window's
-    /// notice is separate and always shows). Follows Settings →
-    /// Notifications: off, or quiet hours, and it stays silent.
+    /// notice is separate and always shows). Silent when the account may not
+    /// show notifications (`notify::allowed`).
     fn notify_signed_out(&self, state: &AccountSyncState) {
         let is_new = self
             .sign_outs
@@ -95,21 +95,16 @@ impl TauriSyncEvents {
         // and a later report may be.
         let read = {
             let conn = self.db.conn();
-            let settings = mail_core::settings::load(&conn);
-            let all = mail_core::db::accounts::list(&conn);
-            settings.and_then(|s| all.map(|a| (s, a)))
+            let allowed = mail_core::mail::notify::allowed(&conn, state.account_id);
+            let account = mail_core::db::accounts::get(&conn, state.account_id);
+            allowed.and_then(|on| account.map(|a| (on, a.email)))
         };
-        let email = read.as_ref().ok().and_then(|(_, all)| {
-            all.iter()
-                .find(|a| a.id == state.account_id)
-                .map(|a| a.email.clone())
-        });
-        let (Ok((settings, _)), Some(email)) = (read, email) else {
+        let Ok((allowed, email)) = read else {
             // Nothing to say it about (or no way to know whether to): not told.
             self.sign_outs.lock().unwrap().forget(state.account_id);
             return;
         };
-        if !settings.new_mail_notifications || settings.quiet_hours.covers_now() {
+        if !allowed {
             return;
         }
         let notice = mail_core::mail::notify::signed_out_notice(&email);
@@ -138,32 +133,32 @@ impl SyncEvents for TauriSyncEvents {
         all: &[mail_core::model::MessageId],
     ) {
         use mail_core::settings::NotifyFor;
-        // Settings → Notifications: on or off, which mail, quiet hours.
+        // Settings → Notifications: on or off, which mail, quiet hours; and
+        // Settings → Accounts: on or off for this account.
         let settings = {
             let conn = self.db.conn();
             mail_core::settings::load(&conn).unwrap_or_default()
         };
-        let wanted: Vec<mail_core::model::MessageId> =
-            if settings.new_mail_notifications && !settings.quiet_hours.covers_now() {
-                match settings.notify_for {
-                    // With Inbox categories on, only Primary, as Gmail's
-                    // phone app does (Settings → Viewing).
-                    NotifyFor::Inbox => {
-                        let conn = self.db.conn();
-                        mail_core::db::store::in_primary(&conn, inbox, &settings.category_split())
-                            .unwrap_or_else(|_| inbox.to_vec())
-                    }
-                    NotifyFor::AllNew => all.to_vec(),
+        let wanted: Vec<mail_core::model::MessageId> = if notifications_wanted(&self.db, account) {
+            match settings.notify_for {
+                // With Inbox categories on, only Primary, as Gmail's
+                // phone app does (Settings → Viewing).
+                NotifyFor::Inbox => {
+                    let conn = self.db.conn();
+                    mail_core::db::store::in_primary(&conn, inbox, &settings.category_split())
+                        .unwrap_or_else(|_| inbox.to_vec())
                 }
-            } else {
-                Vec::new()
-            };
+                NotifyFor::AllNew => all.to_vec(),
+            }
+        } else {
+            Vec::new()
+        };
         // The account's address, when there's more than one to tell apart.
         let label = if wanted.is_empty() {
             None
         } else {
             let conn = self.db.conn();
-            let all = mail_core::db::accounts::list(&conn).unwrap_or_default();
+            let all = mail_core::db::accounts::active(&conn).unwrap_or_default();
             (all.len() > 1)
                 .then(|| all.into_iter().find(|a| a.id == account).map(|a| a.email))
                 .flatten()
@@ -196,7 +191,7 @@ impl SyncEvents for TauriSyncEvents {
                 }
                 let (_, later) = mail_core::mail::notify::split_for_body(&wanted, read);
                 // The settings may have changed during the wait.
-                if notifications_wanted(&db) {
+                if notifications_wanted(&db, account) {
                     show_notices(&app, &db, account, &later, label.as_deref());
                 }
             })
@@ -248,11 +243,11 @@ fn show_notices(
     crate::notifications::show(app, notices);
 }
 
-/// Whether new-mail banners are on right now: the switch, and not quiet hours.
-fn notifications_wanted(db: &std::sync::Arc<mail_core::db::Db>) -> bool {
-    let settings = {
-        let conn = db.conn();
-        mail_core::settings::load(&conn).unwrap_or_default()
-    };
-    settings.new_mail_notifications && !settings.quiet_hours.covers_now()
+/// Whether the account's new-mail banners are on right now. Not when that
+/// can't be read, or a silenced account could show one.
+fn notifications_wanted(
+    db: &std::sync::Arc<mail_core::db::Db>,
+    account: mail_core::model::AccountId,
+) -> bool {
+    mail_core::mail::notify::allowed(&db.conn(), account).unwrap_or(false)
 }

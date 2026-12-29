@@ -265,6 +265,10 @@ fn lists_are_counted_per_account_busiest_first() {
     assert_eq!(all[1].kind, UnsubscribeKind::Website);
     assert_eq!(all[2].account_id, b);
 
+    // Left out of All accounts (Settings → Accounts), only on its own page.
+    accounts::set_in_all(&db.conn(), b, false).unwrap();
+    let shown = subscriptions::list(&db.conn(), &AccountFilter::All, NOW).unwrap();
+    assert!(shown.iter().all(|s| s.account_id == a) && shown.len() < all.len());
     let only_b = subscriptions::list(&db.conn(), &AccountFilter::Only(vec![b]), NOW).unwrap();
     assert_eq!(names(&only_b), vec![("Paperleaf".to_string(), 1)]);
     let none = subscriptions::list(&db.conn(), &AccountFilter::Only(vec![]), NOW).unwrap();

@@ -11,7 +11,7 @@ use mail_core::auth::{AccountTokens, OAuthClientConfig, SecretStore};
 use mail_core::db::{accounts, Db};
 use mail_core::gmail::GmailClient;
 use mail_core::model::MailView;
-use mail_core::model::{AccountId, AttachmentId};
+use mail_core::model::{Account, AccountId, AttachmentId};
 use mail_core::reqwest;
 use mail_core::sealed::{FileKey, OpenedCopies, Sealed};
 use mail_core::sync::{OlderCursor, Supervisor};
@@ -97,6 +97,9 @@ pub struct AppState {
     pub fills: Mutex<HashMap<AccountId, mail_core::subscriptions::FillProgress>>,
     /// Imports running now (`crate::import`).
     pub imports: Mutex<crate::import::Imports>,
+    /// Held while an account is turned on or off, or signs in (which turns it
+    /// on), so its sync ends up as the last of them left it.
+    pub switching: tokio::sync::Mutex<()>,
     /// Tells the window an account changed (e.g. the permissions its
     /// sign-in carries), so it re-reads the account list.
     accounts_changed: Arc<dyn Fn() + Send + Sync>,
@@ -148,6 +151,7 @@ impl AppState {
             older: Mutex::new(HashMap::new()),
             fills: Mutex::new(HashMap::new()),
             imports: Mutex::new(Default::default()),
+            switching: tokio::sync::Mutex::new(()),
             accounts_changed,
             demo: None,
             demo_sign_out: None,
@@ -186,11 +190,20 @@ impl AppState {
     /// The Gmail client acting as this account: its own token, never
     /// another's. One client per account is shared by sync and commands so
     /// they draw from the same quota budget and access-token cache.
+    ///
+    /// Everything asked of Google for an account comes through here. For one
+    /// that's off (Settings → Accounts) no client is made, and one handed out
+    /// before refuses each new request (`keep_client`).
     pub fn gmail_for(&self, account: AccountId) -> Result<GmailClient> {
         let cached = self.clients.lock().unwrap().get(&account).cloned();
         if let Some(client) = cached {
             return Ok(client);
         }
+        accounts::check_active(&self.db.conn(), account)?;
+        self.new_client(account)
+    }
+
+    fn new_client(&self, account: AccountId) -> Result<GmailClient> {
         if let Some(google) = &self.demo {
             let all = accounts::list(&self.db.conn())?;
             if self.demo_client_retired {
@@ -295,7 +308,14 @@ impl AppState {
 
     fn keep_client(&self, account: AccountId, client: GmailClient) -> GmailClient {
         let log = self.sync_log.clone();
-        let client = client.with_logger(Arc::new(move |line: &str| log.write(account, line)));
+        let db = self.db.clone();
+        let client = client
+            .with_logger(Arc::new(move |line: &str| log.write(account, line)))
+            // Read from the database, so another copy of the app that turned
+            // the account off counts too.
+            .with_gate(Arc::new(move || {
+                accounts::check_active(&db.conn(), account)
+            }));
         self.clients.lock().unwrap().insert(account, client.clone());
         client
     }
@@ -371,7 +391,31 @@ impl AppState {
             .insert((account, format!("{view:?}")), cursor);
     }
 
-    /// Resumes syncing every connected account at startup. One that can't
+    /// Turns an account on or off, and starts or stops its sync. Off: any
+    /// import into it pauses, and requests already on their way finish.
+    pub async fn set_account_active(&self, id: AccountId, on: bool) -> Result<Account> {
+        let _switching = self.switching.lock().await;
+        let account = accounts::set_active(&self.db.conn(), id, on)?;
+        if on {
+            // It's on either way; as at startup, one that can't sync says so.
+            if let Err(e) = self.start_sync(id) {
+                self.sync_log
+                    .write(id, &format!("could not start sync: {}", e.for_log()));
+            }
+        } else {
+            self.turn_off(id).await;
+        }
+        Ok(account)
+    }
+
+    /// Ends the sync and any import of an account that's off.
+    async fn turn_off(&self, account: AccountId) {
+        self.forget_client(account);
+        self.supervisor.stop_and_wait(account).await;
+        let _closing = crate::import::end_tasks(self, Some(account)).await;
+    }
+
+    /// Resumes syncing every account in use at startup. One that can't
     /// start (e.g. missing OAuth client file) doesn't stop the others.
     pub fn resume_all_accounts(&self) -> Result<()> {
         // Read the list into a variable first: a DB lock taken inside a
@@ -390,8 +434,18 @@ impl AppState {
         Ok(())
     }
 
+    /// Nothing for an account that's off (Settings → Accounts).
     pub fn start_sync(&self, account: AccountId) -> Result<()> {
+        let on = accounts::get(&self.db.conn(), account)?.active;
+        if !on {
+            return Ok(());
+        }
         self.supervisor.start(account, self.gmail_for(account)?);
+        // Turned off meanwhile: whichever comes last stops it.
+        let on = accounts::get(&self.db.conn(), account)?.active;
+        if !on {
+            self.supervisor.stop(account);
+        }
         Ok(())
     }
 }
@@ -469,11 +523,8 @@ mod tests {
         fn mail_changed(&self, _: AccountId) {}
     }
 
-    /// Regression: startup froze (self-deadlock on the DB lock) as soon as
-    /// one account was connected.
-    #[test]
-    fn resuming_accounts_at_startup_does_not_deadlock() {
-        let runtime = tokio::runtime::Runtime::new().unwrap();
+    /// Two accounts, "a" and "b", and no OAuth client file.
+    fn two_accounts(runtime: &tokio::runtime::Runtime) -> AppState {
         let db = Arc::new(Db::open_in_memory().unwrap());
         for sub in ["a", "b"] {
             accounts::upsert(
@@ -499,7 +550,7 @@ mod tests {
         let log = Arc::new(crate::sync_log::SyncLog::open(
             &std::env::temp_dir().join("desktop-test-logs"),
         ));
-        let state = AppState::new(
+        AppState::new(
             db,
             reqwest::Client::new(),
             Arc::new(MemoryStore::default()),
@@ -512,8 +563,71 @@ mod tests {
             },
             log,
             Arc::new(|| {}),
-        );
+        )
+    }
 
+    /// Settings → Accounts → Use this account: an account that's off gets no
+    /// client, not even the one it had, and no sync.
+    #[test]
+    fn an_account_that_is_off_reaches_google_with_nothing() {
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let state = two_accounts(&runtime);
+        let ids: Vec<AccountId> = accounts::list(&state.db.conn())
+            .unwrap()
+            .iter()
+            .map(|a| a.id)
+            .collect();
+        let client = || {
+            // Refuses by itself, so the test never reaches the network.
+            let config = OAuthClientConfig {
+                name: "default".into(),
+                client_id: "made-up".into(),
+                client_secret: String::new(),
+                auth_uri: String::new(),
+                token_uri: String::new(),
+                userinfo_uri: String::new(),
+                project_id: None,
+            };
+            let tokens =
+                AccountTokens::new(state.http.clone(), config, state.secrets.clone(), "none");
+            GmailClient::new(state.http.clone(), Arc::new(tokens.moving(true)))
+        };
+        for &id in &ids {
+            state.keep_client(id, client());
+            state.start_sync(id).unwrap();
+        }
+        let refusal = |gmail: &GmailClient| {
+            let asked = runtime.block_on(gmail.profile());
+            asked.unwrap_err().to_string()
+        };
+        let held = state.gmail_for(ids[1]).unwrap();
+        assert!(!refusal(&held).contains("off in Settings"));
+
+        runtime
+            .block_on(state.set_account_active(ids[1], false))
+            .unwrap();
+        assert!(state.gmail_for(ids[1]).is_err());
+        // One handed out before, too.
+        assert!(refusal(&held).contains("off in Settings"));
+        state.start_sync(ids[1]).unwrap();
+        assert!(!state.supervisor.is_running(ids[1]));
+        assert!(state.gmail_for(ids[0]).is_ok());
+        assert!(state.supervisor.is_running(ids[0]));
+
+        // Back on, it syncs again.
+        state.keep_client(ids[1], client());
+        runtime
+            .block_on(state.set_account_active(ids[1], true))
+            .unwrap();
+        assert!(state.supervisor.is_running(ids[1]));
+    }
+
+    /// Regression: startup froze (self-deadlock on the DB lock) as soon as
+    /// one account was connected.
+    #[test]
+    fn resuming_accounts_at_startup_does_not_deadlock() {
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let state = two_accounts(&runtime);
         let (done_tx, done_rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let result = state.resume_all_accounts();

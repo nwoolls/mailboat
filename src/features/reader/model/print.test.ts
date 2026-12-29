@@ -22,7 +22,7 @@ function message(over: Partial<MessageMeta>): MessageMeta {
     inInbox: true,
     labelIds: [],
     unsubscribe: { state: "none" },
-    reactions: [],
+    reaction: null,
     ...over,
   };
 }

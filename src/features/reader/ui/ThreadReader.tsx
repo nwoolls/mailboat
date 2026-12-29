@@ -32,6 +32,7 @@ import { MuteBanner } from "./MuteBanner";
 import { NudgeBanner } from "./NudgeBanner";
 import { nudgeKey, useDismissedNudges } from "../../../shared/lib/dismissedNudges";
 import { Reactions } from "./Reactions";
+import { foldReactions } from "../model/reactions";
 import { UnsubscribeLink } from "./Unsubscribe";
 import { EMAIL_LOADING_ATTR, MessageFrame } from "./MessageFrame";
 import { REPLY_STOP, useReaderKeyboard } from "./useReaderKeyboard";
@@ -293,17 +294,12 @@ function ThreadBody({
   // Gmail, until it's clicked (owner, 2026-12-05). Each line shows only
   // its own emails, and one deleted later folds again (code review).
   const [revealed, setRevealed] = useState<ReadonlySet<MessageId>>(new Set());
-  const folded = new Set(
-    [...foldedEmails(data.messages, inTrashView)].filter((id) => !revealed.has(id)),
-  );
+  // `emails` is what's shown; `data.messages` is every email, reactions too.
+  const { emails, reactions } = foldReactions(data.messages);
+  const folded = new Set([...foldedEmails(emails, inTrashView)].filter((id) => !revealed.has(id)));
   const reveal = (ids: MessageId[]) => setRevealed((prev) => new Set([...prev, ...ids]));
-  const [expanded, setExpanded] = useState<Set<MessageId>>(() =>
-    initiallyExpanded(data.messages.filter((m) => !folded.has(m.id))),
-  );
-  // The one open turned out to be a reaction, now shown on the email it
-  // answers: what would be open without it opens instead.
-  if (expanded.size > 0 && !data.messages.some((m) => expanded.has(m.id)))
-    setExpanded(initiallyExpanded(data.messages.filter((m) => !folded.has(m.id))));
+  const openAtFirst = () => initiallyExpanded(emails.filter((m) => !folded.has(m.id)));
+  const [expanded, setExpanded] = useState<Set<MessageId>>(openAtFirst);
   // The emails whose Details (everyone, in full) are showing.
   const [detailed, setDetailed] = useState<Set<MessageId>>(() => new Set());
   // Every message opened so far; its body stays mounted when closed.
@@ -329,18 +325,26 @@ function ThreadBody({
     setVisitSeen(visit);
     if (data.thread.unread) setReadRequests((r) => r + 1);
   }
-  // A reaction counts too: a new one never shows as an email of its own.
-  // One that was listed until its email was read has already asked.
-  const reacted = data.messages.reduce((n, m) => n + m.reactions.length, 0);
-  const [reactedSeen, setReactedSeen] = useState(reacted);
-  const gone = data.messages.filter((m) => seen.has(m.id)).length < seen.size;
-  if (gone || reacted !== reactedSeen || data.messages.some((m) => !seen.has(m.id))) {
-    const arrived = unreadArrivals(seen, data.messages);
+  // Reactions count here, though they aren't emails of their own.
+  let arrived: MessageId[] = [];
+  if (data.messages.some((m) => !seen.has(m.id))) {
+    arrived = unreadArrivals(seen, data.messages);
     setSeen(new Set(data.messages.map((m) => m.id)));
-    setReactedSeen(reacted);
-    if (arrived.length > 0) setExpanded(new Set([...expanded, ...arrived]));
-    if (arrived.length > 0 || (reacted > reactedSeen && !gone && data.thread.unread))
-      setReadRequests(readRequests + 1);
+    if (arrived.length > 0) setReadRequests(readRequests + 1);
+  }
+  // Open emails that are no longer shown are forgotten. When the only one
+  // turned out to be a reaction (its text had to be read to tell), what
+  // would be open without it opens instead.
+  const isShown = (id: MessageId) => emails.some((m) => m.id === id);
+  const left = [...expanded].filter(isShown);
+  const opening = arrived.filter(isShown);
+  if (left.length < expanded.size || opening.length > 0) {
+    const reacted = data.messages.some((m) => expanded.has(m.id) && !isShown(m.id));
+    setExpanded(
+      left.length + opening.length === 0 && reacted
+        ? openAtFirst()
+        : new Set([...left, ...opening]),
+    );
   }
   const { markRead, order } = viewingPrefs.use();
   const threadId = data.thread.id;
@@ -379,8 +383,8 @@ function ThreadBody({
   // A draft reply opens as the reply being written at the foot (as in
   // Gmail), so it isn't listed as a message too. A conversation that's
   // only a draft still shows it.
-  const real = data.messages.filter((m) => !m.draft);
-  const shown = inOrder(real.length > 0 ? real : data.messages, order);
+  const real = emails.filter((m) => !m.draft);
+  const shown = inOrder(real.length > 0 ? real : emails, order);
   const items = readerItems(shown, folded);
   const account = accounts.get(data.thread.accountId);
   // The mute label is the banner below the subject, not a chip.
@@ -770,9 +774,12 @@ function ThreadBody({
                   )}
                 </Fold>
                 {/* On a closed email too, as the reaction can be what's new. */}
-                {m.reactions.length > 0 && (
+                {reactions.has(m.id) && (
                   <div style={{ zoom }}>
-                    <Reactions reactions={m.reactions} nameOf={(a) => displayName(a, selfEmails)} />
+                    <Reactions
+                      reactions={reactions.get(m.id)!}
+                      nameOf={(a) => displayName(a, selfEmails)}
+                    />
                   </div>
                 )}
               </section>

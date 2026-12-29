@@ -63,6 +63,16 @@ pub struct Account {
     /// The app switched route and this account hasn't signed in on the new
     /// one yet: it waits for that sign-in (docs/PAID.md → Switching route).
     pub moving: bool,
+    /// Whether it shows notifications (Settings → Accounts), while they're
+    /// on for new mail at all.
+    pub notifications: bool,
+    /// Whether its mail is in the folders of All accounts (Settings →
+    /// Accounts). Search finds it either way.
+    pub in_all: bool,
+    /// Whether it's in use (Settings → Accounts). One that's off keeps its
+    /// sign-in and its mail on this computer, but doesn't sync, and shows
+    /// nowhere but there.
+    pub active: bool,
 }
 
 /// Optional Google permissions, by the feature that needs them.
@@ -428,16 +438,18 @@ pub struct MessageMeta {
     pub label_ids: Vec<LabelId>,
     /// Whether it offers Unsubscribe from its mailing list.
     pub unsubscribe: crate::unsubscribe::Unsubscribe,
-    /// Gmail's emoji reactions to it, oldest first.
-    pub reactions: Vec<Reaction>,
+    /// When it's one of Gmail's emoji reactions to an email that's here too.
+    /// Still listed as an email: the reader alone shows it on the other one.
+    pub reaction: Option<Reaction>,
 }
 
-/// One person's emoji on an email (Gmail's reactions).
+/// An emoji put on another email of the conversation (Gmail's reactions).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct Reaction {
     pub emoji: String,
-    pub from: Address,
+    /// The email it answers.
+    pub on: MessageId,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]

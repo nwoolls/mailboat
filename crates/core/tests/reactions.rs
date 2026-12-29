@@ -1,13 +1,16 @@
-//! Gmail's emoji reactions: read from the reply that carries one, and shown
-//! on the email it answers.
+//! Gmail's emoji reactions: read from the reply that carries one, and named
+//! as one on the email it answers. The reader shows it there
+//! (`src/features/reader/model/reactions.ts`).
 
 mod common;
 
 use common::*;
 use mail_core::db::{accounts, query, store, Db};
-use mail_core::gmail::parse::encode_base64url;
+use mail_core::gmail::parse::{self, encode_base64url};
+use mail_core::gmail::types::MessagePart;
 use mail_core::model::*;
 use mail_core::sync::fetch_body;
+use std::sync::{Arc, Mutex};
 use wiremock::matchers::path;
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -39,41 +42,108 @@ fn incoming(
     }
 }
 
+fn part(mime: &str, text: &str) -> serde_json::Value {
+    serde_json::json!({ "mimeType": mime, "headers": [], "filename": "",
+        "body": { "size": text.len(), "data": encode_base64url(text.as_bytes()) } })
+}
+
+const REACTION: &str = "text/vnd.google.email-reaction+json";
+
+fn emoji_part(emoji: &str) -> serde_json::Value {
+    let json = serde_json::json!({ "emoji": emoji, "version": 1 });
+    part(REACTION, &json.to_string())
+}
+
+fn multipart(mime: &str, parts: Vec<serde_json::Value>) -> serde_json::Value {
+    serde_json::json!({ "mimeType": mime, "headers": [], "filename": "", "parts": parts })
+}
+
 /// Gmail's shape: the emoji's part between the plain text and the HTML.
-fn reaction(id: &str, emoji: &str) -> serde_json::Value {
-    let part = |mime: &str, text: &str| {
-        serde_json::json!({ "mimeType": mime, "headers": [], "filename": "",
-            "body": { "size": text.len(), "data": encode_base64url(text.as_bytes()) } })
-    };
-    serde_json::json!({ "id": id, "threadId": "t", "payload": {
-        "mimeType": "multipart/alternative", "headers": [], "parts": [
+fn reaction(emoji: &str) -> serde_json::Value {
+    multipart(
+        "multipart/alternative",
+        vec![
             part("text/plain", "Maya reacted via Gmail"),
-            part("text/vnd.google.email-reaction+json",
-                 &serde_json::json!({ "emoji": emoji, "version": 1 }).to_string()),
+            emoji_part(emoji),
             part("text/html", "<p>Maya reacted via Gmail</p>"),
-        ]
-    } })
+        ],
+    )
+}
+
+/// The emoji sync would keep for this payload.
+fn read(payload: serde_json::Value) -> Option<String> {
+    let payload: MessagePart = serde_json::from_value(payload).unwrap();
+    let html = parse::extract_body(&payload).html;
+    let attachments = parse::extract_attachments(&payload, html.as_deref());
+    parse::reaction(&payload, &attachments)
+}
+
+#[test]
+fn a_reaction_is_the_email_or_a_part_of_it() {
+    assert_eq!(read(reaction("🎉")).as_deref(), Some("🎉"));
+    assert_eq!(read(emoji_part("🎉")).as_deref(), Some("🎉"));
+    // One part deeper, beside an image the text shows.
+    let mut image = part("image/png", "png");
+    image["partId"] = "1".into();
+    image["filename"] = "logo.png".into();
+    image["headers"] = serde_json::json!([{ "name": "Content-ID", "value": "<logo>" }]);
+    let html = part("text/html", "<img src='cid:logo'>");
+    let mixed = multipart(
+        "multipart/related",
+        vec![
+            multipart("multipart/alternative", vec![emoji_part("🎉"), html]),
+            image,
+        ],
+    );
+    assert_eq!(read(mixed).as_deref(), Some("🎉"));
+}
+
+/// A real reply must never be taken for a reaction because of what's attached
+/// to it, or lose its files behind an emoji.
+#[test]
+fn a_reply_with_something_attached_is_an_ordinary_email() {
+    let reply = |attached: serde_json::Value| {
+        read(multipart(
+            "multipart/mixed",
+            vec![part("text/plain", "See you at noon."), attached],
+        ))
+    };
+    let mut disposed = emoji_part("🎉");
+    disposed["headers"] =
+        serde_json::json!([{ "name": "Content-Disposition", "value": "Attachment; size=9" }]);
+    assert_eq!(reply(disposed), None);
+    let mut named = emoji_part("🎉");
+    named["filename"] = "reaction.json".into();
+    assert_eq!(reply(named), None);
+    // Someone else's reaction, forwarded as an attached email.
+    assert_eq!(
+        reply(multipart("message/rfc822", vec![reaction("🎉")])),
+        None
+    );
+    // A reaction that brings a file.
+    let mut file = part("application/pdf", "%PDF");
+    file["partId"] = "2".into();
+    file["filename"] = "plan.pdf".into();
+    let with_file = multipart("multipart/mixed", vec![reaction("🎉"), file]);
+    assert_eq!(read(with_file), None);
 }
 
 /// The conversation as the reader gets it: each email's sender, with the
-/// reactions on it.
-fn shown(db: &Db, thread: ThreadId) -> Vec<(String, Vec<String>)> {
-    let detail = query::thread_detail(&db.conn(), thread).unwrap();
-    let on = |m: &MessageMeta| {
-        m.reactions
-            .iter()
-            .map(|r| format!("{} {}", r.emoji, r.from.email))
-            .collect()
+/// emoji and whose email it goes on when it's a reaction.
+fn listed(db: &Db, thread: ThreadId) -> Vec<(String, Option<String>)> {
+    let messages = query::thread_detail(&db.conn(), thread).unwrap().messages;
+    let on = |r: &Reaction| {
+        let target = messages.iter().find(|m| m.id == r.on).unwrap();
+        format!("{} {}", r.emoji, target.from.email)
     };
-    detail
-        .messages
+    messages
         .iter()
-        .map(|m| (m.from.email.clone(), on(m)))
+        .map(|m| (m.from.email.clone(), m.reaction.as_ref().map(on)))
         .collect()
 }
 
 #[tokio::test]
-async fn a_reaction_shows_on_the_email_it_answers() {
+async fn a_reaction_names_the_email_it_answers_and_stays_listed() {
     let server = MockServer::start().await;
     let db = Db::open_in_memory().unwrap();
     let account = accounts::upsert(
@@ -88,19 +158,20 @@ async fn a_reaction_shows_on_the_email_it_answers() {
     )
     .unwrap()
     .id;
+    let told: Arc<Mutex<Vec<AccountId>>> = Arc::default();
+    let tell = told.clone();
+    db.on_reaction(move |account| tell.lock().unwrap().push(account));
     let inbox = &["INBOX"];
     let thread = store::IncomingThread {
         gmail_thread_id: "t".into(),
         messages: vec![
             incoming("m1", "me@x.example", None, inbox),
             incoming("m2", "maya@x.example", Some("m1"), inbox),
-            // The same person's same emoji again, another person's, one whose
-            // email isn't here, one in the Trash and one that isn't an emoji.
-            incoming("m3", "maya@x.example", Some("m1"), inbox),
-            incoming("m4", "priya@x.example", Some("m1"), inbox),
-            incoming("m5", "lost@x.example", Some("gone"), inbox),
-            incoming("m6", "trash@x.example", Some("m1"), &["TRASH"]),
-            incoming("m7", "words@x.example", Some("m1"), inbox),
+            // One whose email isn't here, one that isn't an emoji, and one
+            // that answers another reaction.
+            incoming("m3", "lost@x.example", Some("gone"), inbox),
+            incoming("m4", "words@x.example", Some("m1"), inbox),
+            incoming("m5", "priya@x.example", Some("m2"), inbox),
         ],
     };
     store::upsert_thread(&mut db.conn(), account, &thread).unwrap();
@@ -108,20 +179,14 @@ async fn a_reaction_shows_on_the_email_it_answers() {
         .conn()
         .query_row("SELECT id FROM threads", [], |r| r.get(0))
         .unwrap();
-    // Until its body is read, a reaction is an ordinary email.
-    assert_eq!(shown(&db, thread_id).len(), 7);
 
     let gmail = client(&server.uri()).0;
-    for (id, emoji) in [
-        ("m2", "👍"),
-        ("m3", "👍"),
-        ("m4", "🎉"),
-        ("m5", "👍"),
-        ("m6", "👍"),
-        ("m7", "hello"),
-    ] {
+    for (id, emoji) in [("m2", "👍"), ("m3", "👍"), ("m4", "hello"), ("m5", "🎉")] {
         Mock::given(path(format!("/gmail/v1/users/me/messages/{id}")))
-            .respond_with(ResponseTemplate::new(200).set_body_json(reaction(id, emoji)))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "id": id, "threadId": "t", "payload": reaction(emoji)
+            })))
+            .expect(1)
             .mount(&server)
             .await;
         let message: MessageId = db
@@ -132,26 +197,25 @@ async fn a_reaction_shows_on_the_email_it_answers() {
                 |r| r.get(0),
             )
             .unwrap();
+        let before = told.lock().unwrap().len();
+        // The window is told once: the second read is from the cache.
         fetch_body(&db, &gmail, message).await.unwrap();
-        assert_eq!(
-            store::is_reaction(&db.conn(), message).unwrap(),
-            id != "m7",
-            "{id}"
-        );
+        fetch_body(&db, &gmail, message).await.unwrap();
+        let found = usize::from(id != "m4");
+        assert_eq!(told.lock().unwrap().len() - before, found, "{id}");
     }
+    assert!(told.lock().unwrap().iter().all(|a| *a == account));
     let expected = [
-        (
-            "me@x.example",
-            vec!["👍 maya@x.example", "🎉 priya@x.example"],
-        ),
-        ("lost@x.example", vec![]),
-        ("trash@x.example", vec![]),
-        ("words@x.example", vec![]),
+        ("me@x.example", None),
+        ("maya@x.example", Some("👍 me@x.example")),
+        ("lost@x.example", None),
+        ("words@x.example", None),
+        ("priya@x.example", None),
     ]
-    .map(|(from, on)| (from.to_string(), on.iter().map(|s| s.to_string()).collect()));
-    assert_eq!(shown(&db, thread_id), expected);
+    .map(|(from, on)| (from.to_string(), on.map(str::to_string)));
+    assert_eq!(listed(&db, thread_id), expected);
 
     // A later sync of the headers doesn't lose it.
     store::upsert_thread(&mut db.conn(), account, &thread).unwrap();
-    assert_eq!(shown(&db, thread_id), expected);
+    assert_eq!(listed(&db, thread_id), expected);
 }
