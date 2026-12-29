@@ -72,7 +72,9 @@ labels (one of them empty), a meeting invitation, a draft, spam, trash, list
 summaries, Gmail rules, and a vacation reply set to start in a few days.
 None of your own mail can show. Archiving, labels, rules and the rest all
 work. Sending is faked: the message lands in Sent and the person answers
-about 8 seconds later. A sign-in code arrives 45 seconds after the window opens.
+about 8 seconds later. A sign-in code arrives 45 seconds after the window
+opens. Each shows a real notification with its buttons, if the system allows
+the app's notifications.
 
 Newer features to try in the demo:
 

@@ -724,6 +724,17 @@ export const commands = {
  */
 { kind: "savedSearchDraft"; query: string } | null>("view_request_take"),
 	/**
+	 *  The conversation a pressed notification asked for, if any (see
+	 *  `notifications`).
+	 */
+	notificationOpenedTake: () => typedError<{
+	threadId: ThreadId,
+	/**  Its Reply button: with a reply started. */
+	reply: boolean,
+	/**  Higher for a later press. */
+	order: number,
+} | null, AppError>(__TAURI_INVOKE("notification_opened_take")),
+	/**
 	 *  Which app opens `mailto:` links (Settings → General). Off the UI
 	 *  thread: on Linux it runs `xdg-settings`.
 	 */
@@ -2464,13 +2475,20 @@ export type NotificationContent =
 /**  Only that there is new mail. */
 "nothing";
 
-/**
- *  A new-mail notification was clicked: show this conversation (`None`:
- *  the "N new messages" summary, which only brings the app forward).
- */
-export type NotificationOpenedEvent = {
-	threadId: ThreadId | null,
+/**  What a pressed notification asks the window to show. */
+export type NotificationOpened = {
+	threadId: ThreadId,
+	/**  Its Reply button: with a reply started. */
+	reply: boolean,
+	/**  Higher for a later press. */
+	order: number,
 };
+
+/**
+ *  A new-mail notification was clicked, or its Reply button; take it with
+ *  `notification_opened_take`.
+ */
+export type NotificationOpenedEvent = null;
 
 /**
  *  Which new mail notifies: what arrives in an Inbox (the default), or

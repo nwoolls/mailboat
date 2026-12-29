@@ -370,6 +370,14 @@ async fn sending_lands_in_sent_and_the_other_person_answers() {
     );
     let body = fetch_body(&db, &gmail, arrived[0]).await.unwrap();
     assert!(body.text.unwrap().contains("book the apartment tonight"));
+
+    // Its notification is about the conversation, so it has the buttons.
+    let content = mail_core::settings::NotificationContent::Everything;
+    let shown = mail_core::mail::notify::notices(&db.conn(), id, &arrived, None, content).unwrap();
+    assert_eq!(shown.len(), 1);
+    assert_eq!(shown[0].title, "Maya Chen");
+    let about = shown[0].thread.as_ref().unwrap();
+    assert_eq!(about.find(&db.conn()).unwrap(), Some((id, after.id)));
 }
 
 #[tokio::test]

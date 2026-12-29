@@ -14458,6 +14458,16 @@ Releasing).*
       own server already says "may have been sent" then. Do the same for
       `messages.send`, for emails and reactions alike.
 
+- [ ] Two changes to one conversation that both fail can leave it wrong here
+      *(found in review of the notification buttons, 2026-12-29)*. Each puts
+      the labels back as it found them, and the second found the first's
+      change. It takes the same label changed from two places at once (the
+      window and a notification or an AI app), with Google refusing both.
+      The next sync that reads the conversation again puts it right. The
+      window's changes already wait for each other, and so do a
+      notification's. Share one queue per conversation in
+      `mail_core::actions`.
+
 ### If there's room
 
 - [x] Contact photos next to people. The People API returns contacts'
@@ -14702,6 +14712,11 @@ Releasing).*
       - Send and archive: a `docs/FEATURES.md` line with its shortcut.
         Nothing new leaves the computer but the archive, sent to Gmail as
         Archive does. Demo mode can show it on a reply.
+      - Notification buttons: a `docs/FEATURES.md` line, and a line on the
+        notifications card. The change goes to Gmail as it does from the
+        window, so nothing new leaves the computer. For a picture, reply to
+        someone in demo mode and close the window: their answer shows a real
+        notification.
       - Emoji reactions: a `docs/FEATURES.md` line, and a line on a reader
         card if one fits, covering sending one too. A reaction you send
         goes out like any email from that address. The demo's Fernhill feedback
@@ -14893,13 +14908,32 @@ shouldn't wait for one, it moves out again, with a note.*
       collapsed one that holds a match. Mockup first.
       Permission: none. Effort: medium
 
-- [ ] Buttons on new-mail notifications *(app survey, owner, 2026-12-28)*:
+- [x] Buttons on new-mail notifications *(app survey, owner, 2026-12-28)*:
       Archive, Mark as read and Reply, where Reply opens the app with a
       reply started. macOS, Windows and Linux each do this their own way,
       so each needs its own work and a try on a real computer, and a Linux
       desktop may not show buttons at all. An archive that fails has to
       say so, since the window may be closed.
       Permission: existing (`gmail.modify`). Effort: medium
+      Built on 2026-12-29. Archive and Mark as read act on the whole
+      conversation without opening the window, and one that fails shows a
+      notification with the reason and the same buttons. Offline counts as a
+      failure: it doesn't wait for the connection as a change made in the
+      window does. Reply opens the window with a reply started, also when
+      pressing it starts the app (macOS). The summary of several emails has
+      no buttons. On Windows, a click on a notification
+      opens its conversation too, which it didn't before. Its buttons work
+      only while the app runs, and a notification kept in Windows'
+      notification center after the app quits does nothing.
+      Reply on a conversation with a saved draft reply goes on with that one,
+      here and with the app's own Reply (R).
+      Demo mode shows it: the answer to a reply, and the sign-in code that
+      arrives after 45 seconds, each bring a real notification.
+- [ ] Try the notification buttons on each system *(owner, from the item
+      above)*: on the Mac (also with the window closed, and with the network
+      off), in the Windows VM (also from the notification center) and on
+      Linux. Tests cover the Linux buttons against a stand-in service, and
+      no test shows a real notification.
 
 - [ ] Warn about a suspicious sender *(app survey, owner, 2026-12-28;
       "Phishing warnings" in the notes under "Later / unscheduled" → From
@@ -14924,9 +14958,13 @@ shouldn't wait for one, it moves out again, with a note.*
             On a mail service anyone can join (Gmail, Yahoo), only an
             address they've written to, or their own, is skipped (owner,
             2026-12-29).
-      - [ ] Try them on the owner's own mail, on their computer, and count
-            how many of the emails they pick are wrong *(needs the owner)*.
-            Only the conclusion is written down.
+      - [x] Try the domain rule on the owner's own mail, on their computer.
+            On 2026-12-29 it flagged no one, so it gave no wrong warnings.
+            Spam wasn't included, so this doesn't show that it catches a real
+            imitation.
+      - [ ] Try the link rule the same way *(needs the owner)*. The app's
+            server for AI apps gives no links, so this has to read the
+            encrypted cache. Only the conclusion is written down.
       - [ ] The line above the email, if they're right often enough. Mockup
             first.
 
