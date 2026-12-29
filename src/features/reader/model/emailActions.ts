@@ -6,6 +6,7 @@ import type { Unsubscribe } from "../../../platform/tauri/bindings";
  * rather than to the whole conversation.
  */
 export type EmailAction =
+  | "react"
   | "reply"
   | "replyAll"
   | "forward"
@@ -33,6 +34,8 @@ export const EMAIL_MENU: (EmailActionInfo | null)[] = [
   { id: "reply", title: "Reply", paletteTitle: "Reply to this email" },
   { id: "replyAll", title: "Reply all", paletteTitle: "Reply all to this email" },
   { id: "forward", title: "Forward", paletteTitle: "Forward this email" },
+  // Only where Gmail takes one (`MessageMeta.canReact`).
+  { id: "react", title: "React…", paletteTitle: "React to this email…" },
   null,
   // In the menu once a task app is connected; always in ⌘K, which opens
   // Settings → Integrations before that (owner, 2026-12-27).
@@ -75,9 +78,10 @@ export const EMAIL_ACTIONS: EmailActionInfo[] = EMAIL_MENU.filter(
  */
 export function emailActionApplies(
   id: EmailAction,
-  email: { trashed: boolean; unsubscribe: Unsubscribe },
+  email: { trashed: boolean; unsubscribe: Unsubscribe; canReact: boolean },
   tasks: boolean,
 ): boolean {
+  if (id === "react") return email.canReact;
   if (id === "task") return tasks;
   if (id === "delete") return !email.trashed;
   if (id === "toInbox") return email.trashed;
@@ -86,7 +90,7 @@ export function emailActionApplies(
 }
 
 /** The ones shown as buttons over a hovered header, before its ⋯. */
-export const EMAIL_BUTTONS: EmailAction[] = ["reply", "replyAll", "forward"];
+export const EMAIL_BUTTONS: EmailAction[] = ["react", "reply", "replyAll", "forward"];
 
 /** An action's title in the email's menu (and its buttons' tooltips). */
 export function emailActionTitle(id: EmailAction): string {

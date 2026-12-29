@@ -5,6 +5,8 @@
 mod common;
 
 use common::*;
+use mail_core::auth::tokens::MemoryStore;
+use mail_core::compose::react::react;
 use mail_core::db::{accounts, query, store, Db};
 use mail_core::gmail::parse::{self, encode_base64url};
 use mail_core::gmail::types::MessagePart;
@@ -254,4 +256,306 @@ async fn a_reaction_names_the_email_it_answers_and_stays_listed() {
     // A later sync of the headers doesn't lose it.
     store::upsert_thread(&mut db.conn(), account, &thread).unwrap();
     assert_eq!(listed(&db, thread_id), expected);
+}
+
+/// One conversation: Maya's email to you and Jordan, from `change`d headers.
+fn from_maya(db: &Db, change: impl Fn(&mut store::IncomingMessage)) -> (ThreadId, MessageId) {
+    let account = accounts::upsert(
+        &db.conn(),
+        &accounts::NewAccount {
+            google_sub: "a",
+            email: "me@x.example",
+            display_name: Some("Alex Rivera"),
+            avatar_url: None,
+            oauth_client: "default",
+        },
+    )
+    .unwrap()
+    .id;
+    let person = |email: &str| Address {
+        name: None,
+        email: email.into(),
+    };
+    let mut email = incoming("m1", "maya@x.example", None, &["INBOX"]);
+    email.to = vec![person("me@x.example"), person("jordan@x.example")];
+    email.cc = vec![person("Jordan@x.example"), person("priya@x.example")];
+    email.list = Some(Default::default());
+    change(&mut email);
+    let thread = store::IncomingThread {
+        gmail_thread_id: "t".into(),
+        messages: vec![email],
+    };
+    let thread = store::upsert_thread(&mut db.conn(), account, &thread).unwrap();
+    let message = query::thread_detail(&db.conn(), thread).unwrap().messages[0].id;
+    (thread, message)
+}
+
+/// Gmail's answers to a send: the conversation then has the reaction too.
+async fn mount_send(server: &MockServer) {
+    Mock::given(path("/upload/gmail/v1/users/me/messages/send"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(
+            serde_json::json!({ "id": "sent1", "threadId": "t", "labelIds": ["SENT"] }),
+        ))
+        .mount(server)
+        .await;
+    let email = |id: &str, from: &str, to: &str, label: &str, extra: serde_json::Value| {
+        let mut headers = vec![
+            serde_json::json!({ "name": "From", "value": from }),
+            serde_json::json!({ "name": "To", "value": to }),
+            serde_json::json!({ "name": "Message-ID", "value": format!("<{id}@x.example>") }),
+        ];
+        headers.extend(extra.as_array().unwrap().clone());
+        serde_json::json!({ "id": id, "threadId": "t", "labelIds": [label], "snippet": "",
+            "internalDate": "1", "payload": { "mimeType": "text/plain", "headers": headers } })
+    };
+    Mock::given(path("/gmail/v1/users/me/messages/m1"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "id": "m1", "threadId": "t", "payload": part("text/plain", "Friday?") })))
+        .with_priority(9)
+        .mount(server)
+        .await;
+    let answers = serde_json::json!([{ "name": "In-Reply-To", "value": "<m1@x.example>" }]);
+    Mock::given(path("/gmail/v1/users/me/threads/t"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(
+            serde_json::json!({ "id": "t", "messages": [
+                email("m1", "maya@x.example", "me@x.example", "INBOX", serde_json::json!([])),
+                email("sent1", "me@x.example", "maya@x.example", "SENT", answers),
+            ] }),
+        ))
+        .mount(server)
+        .await;
+}
+
+/// The emails sent, as uploaded.
+async fn sent(server: &MockServer) -> Vec<String> {
+    let requests = server.received_requests().await.unwrap();
+    requests
+        .iter()
+        .filter(|r| r.url.path().ends_with("/messages/send"))
+        .map(|r| String::from_utf8_lossy(&r.body).into_owned())
+        .collect()
+}
+
+#[tokio::test]
+async fn a_reaction_goes_to_everyone_and_shows_as_one_at_once() {
+    let server = MockServer::start().await;
+    mount_send(&server).await;
+    let db = Db::open_in_memory().unwrap();
+    let (thread, message) = from_maya(&db, |_| {});
+    let gmail = client(&server.uri()).0;
+    // An emoji with two spellings goes out in the one the app reads.
+    react(&db, &gmail, &MemoryStore::default(), message, "\u{2764}")
+        .await
+        .unwrap();
+
+    let sent = sent(&server).await;
+    let [raw] = &sent[..] else {
+        panic!("sent {}", sent.len())
+    };
+    assert!(raw.contains("\"threadId\":\"t\""), "{raw}");
+    assert!(
+        raw.contains("From: \"Alex Rivera\" <me@x.example>"),
+        "{raw}"
+    );
+    assert!(raw.contains("To: <maya@x.example>"), "{raw}");
+    assert!(
+        raw.contains("Cc: <jordan@x.example>, <priya@x.example>"),
+        "{raw}"
+    );
+    assert!(raw.contains("Subject: Re: Lisbon"), "{raw}");
+    let json = serde_json::json!({ "emoji": "❤️", "version": 1 }).to_string();
+    use base64::Engine;
+    let json = base64::engine::general_purpose::STANDARD.encode(json);
+    assert!(raw.replace("\r\n", "").contains(&json), "{raw}");
+    assert!(raw.contains("In-Reply-To: <m1@x.example>"), "{raw}");
+    let at = |part: &str| raw.find(part).unwrap_or_else(|| panic!("no {part}: {raw}"));
+    assert!(at("text/plain") < at(REACTION) && at(REACTION) < at("text/html"));
+    assert_eq!(
+        listed(&db, thread),
+        [
+            ("maya@x.example".to_string(), None),
+            (
+                "me@x.example".to_string(),
+                Some("❤️ maya@x.example".to_string())
+            ),
+        ]
+    );
+}
+
+/// One synced before the app kept its list headers is offered, and Gmail is
+/// asked before anything is sent.
+#[tokio::test]
+async fn an_email_that_proves_to_be_from_a_list_gets_no_reaction() {
+    let server = MockServer::start().await;
+    mount_send(&server).await;
+    Mock::given(path("/gmail/v1/users/me/messages/m1"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "id": "m1", "threadId": "t", "payload": { "mimeType": "text/plain", "headers": [
+                { "name": "List-Id", "value": "<team.x.example>" }] } })))
+        .mount(&server)
+        .await;
+    let db = Db::open_in_memory().unwrap();
+    let (thread, message) = from_maya(&db, |m| m.list = None);
+    let offered = || query::thread_detail(&db.conn(), thread).unwrap().messages[0].can_react;
+    assert!(offered());
+    let gmail = client(&server.uri()).0;
+    let refused = react(&db, &gmail, &MemoryStore::default(), message, "🎉").await;
+    assert!(refused.is_err());
+    assert!(!offered());
+    assert!(sent(&server).await.is_empty());
+}
+
+#[test]
+fn not_offered_in_spam_the_trash_or_a_draft() {
+    for (labels, offered) in [
+        (vec!["INBOX"], true),
+        (vec![], true),
+        (vec!["SPAM"], false),
+        (vec!["TRASH"], false),
+        (vec!["DRAFT"], false),
+        (vec!["SENT", "INBOX"], false),
+    ] {
+        let db = Db::open_in_memory().unwrap();
+        let (thread, _) = from_maya(&db, |m| {
+            m.label_ids = labels.iter().map(|l| l.to_string()).collect()
+        });
+        let detail = query::thread_detail(&db.conn(), thread).unwrap();
+        assert_eq!(detail.messages[0].can_react, offered, "{labels:?}");
+    }
+}
+
+/// Gmail took it but couldn't be asked for the conversation after. It's gone,
+/// so the same one, or any past the 20th, isn't sent again before a sync.
+#[tokio::test]
+async fn one_that_is_gone_but_not_here_yet_is_not_sent_twice() {
+    let server = MockServer::start().await;
+    Mock::given(path("/gmail/v1/users/me/threads/t"))
+        .respond_with(ResponseTemplate::new(404))
+        .with_priority(1)
+        .mount(&server)
+        .await;
+    mount_send(&server).await;
+    let db = Db::open_in_memory().unwrap();
+    let (_, message) = from_maya(&db, |_| {});
+    let gmail = client(&server.uri()).0;
+    let secrets = MemoryStore::default();
+    let go = |emoji: &'static str| react(&db, &gmail, &secrets, message, emoji);
+    assert!(!go("👍").await.unwrap());
+    assert!(!go("👍").await.unwrap());
+    assert_eq!(sent(&server).await.len(), 1);
+    let more = mail_core::compose::react::picker();
+    for e in more[0].emojis.iter().take(19) {
+        react(&db, &gmail, &secrets, message, &e.emoji)
+            .await
+            .unwrap();
+    }
+    assert_eq!(sent(&server).await.len(), 20);
+    assert!(go("🎉").await.is_err());
+    assert_eq!(sent(&server).await.len(), 20);
+}
+
+/// Two at once, and one more once it's in the conversation: one email.
+#[tokio::test]
+async fn the_same_reaction_goes_out_once() {
+    let server = MockServer::start().await;
+    mount_send(&server).await;
+    let db = Db::open_in_memory().unwrap();
+    let (_, message) = from_maya(&db, |_| {});
+    let gmail = client(&server.uri()).0;
+    let secrets = MemoryStore::default();
+    let go = || react(&db, &gmail, &secrets, message, "🎉");
+    let (a, b) = tokio::join!(go(), go());
+    assert!(a.unwrap() || b.unwrap());
+    assert!(go().await.unwrap());
+    assert_eq!(sent(&server).await.len(), 1);
+}
+
+/// A refused send leaves nothing behind that would stop another try.
+#[tokio::test]
+async fn a_reaction_that_failed_can_be_sent_again() {
+    let server = MockServer::start().await;
+    Mock::given(path("/upload/gmail/v1/users/me/messages/send"))
+        .respond_with(ResponseTemplate::new(400))
+        .up_to_n_times(1)
+        .with_priority(1)
+        .mount(&server)
+        .await;
+    mount_send(&server).await;
+    let db = Db::open_in_memory().unwrap();
+    let (_, message) = from_maya(&db, |_| {});
+    let gmail = client(&server.uri()).0;
+    let secrets = MemoryStore::default();
+    let go = || react(&db, &gmail, &secrets, message, "🎉");
+    assert!(go().await.is_err());
+    assert!(go().await.unwrap());
+}
+
+/// A reaction whose body was never read looks like an email until then.
+#[tokio::test]
+async fn a_reaction_takes_none() {
+    let server = MockServer::start().await;
+    Mock::given(path("/gmail/v1/users/me/messages/m1"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "id": "m1", "threadId": "t", "payload": reaction("👍") })))
+        .with_priority(1)
+        .mount(&server)
+        .await;
+    mount_send(&server).await;
+    let db = Db::open_in_memory().unwrap();
+    let (thread, message) = from_maya(&db, |_| {});
+    let offered = || query::thread_detail(&db.conn(), thread).unwrap().messages[0].can_react;
+    assert!(offered());
+    let gmail = client(&server.uri()).0;
+    let refused = react(&db, &gmail, &MemoryStore::default(), message, "🎉").await;
+    assert!(refused.is_err());
+    // The email it answers isn't here, so it's shown as one.
+    assert!(!offered());
+    assert!(sent(&server).await.is_empty());
+}
+
+/// The recipient couldn't tell which email a broken Message-ID means.
+#[test]
+fn not_offered_without_one_good_message_id() {
+    for (id, offered) in [
+        (Some("<m1@x.example>"), true),
+        (Some(""), false),
+        (Some("<>"), false),
+        (Some("<no-at>"), false),
+        (Some("<@x.example>"), false),
+        (Some("<a@x.example> <b@x.example>"), false),
+        (None, false),
+    ] {
+        let db = Db::open_in_memory().unwrap();
+        let (thread, _) = from_maya(&db, |m| m.rfc822_message_id = id.map(str::to_string));
+        let detail = query::thread_detail(&db.conn(), thread).unwrap();
+        assert_eq!(detail.messages[0].can_react, offered, "{id:?}");
+    }
+}
+
+/// One you sent from Gmail counts, though only its headers are here so far.
+#[tokio::test]
+async fn one_sent_from_elsewhere_is_not_sent_again() {
+    let server = MockServer::start().await;
+    mount_send(&server).await;
+    Mock::given(path("/gmail/v1/users/me/messages/m2"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "id": "m2", "threadId": "t", "payload": reaction("🎉") })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let db = Db::open_in_memory().unwrap();
+    let (thread, message) = from_maya(&db, |_| {});
+    let detail = query::thread_detail(&db.conn(), thread).unwrap();
+    let mut email = incoming("m1", "maya@x.example", None, &["INBOX"]);
+    email.to = detail.messages[0].to.clone();
+    email.list = Some(Default::default());
+    let both = store::IncomingThread {
+        gmail_thread_id: "t".into(),
+        messages: vec![email, incoming("m2", "me@x.example", Some("m1"), &["SENT"])],
+    };
+    store::upsert_thread(&mut db.conn(), detail.thread.account_id, &both).unwrap();
+    let gmail = client(&server.uri()).0;
+    let secrets = MemoryStore::default();
+    assert!(react(&db, &gmail, &secrets, message, "🎉").await.unwrap());
+    assert!(sent(&server).await.is_empty());
 }

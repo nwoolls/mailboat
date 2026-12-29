@@ -517,6 +517,13 @@ export const commands = {
 	 */
 	messageSend: (message: OutgoingMessage) => typedError<number | null, AppError>(__TAURI_INVOKE("message_send", { message })),
 	/**
+	 *  Sends one of Gmail's emoji reactions to an email, to everyone on it.
+	 *  Returns whether the conversation has it now (`react::react`).
+	 */
+	messageReact: (messageId: MessageId, emoji: string) => typedError<boolean, AppError>(__TAURI_INVOKE("message_react", { messageId, emoji })),
+	/**  Every emoji you can react with, in groups, for the picker. */
+	reactionEmojis: () => typedError<PickerGroup[], AppError>(__TAURI_INVOKE("reaction_emojis")),
+	/**
 	 *  Saves a message being written as a Gmail draft (creating it the first
 	 *  time, replacing it after) and returns its local draft ID.
 	 */
@@ -2342,6 +2349,8 @@ export type MessageMeta = {
 	 *  Still listed as an email: the reader alone shows it on the other one.
 	 */
 	reaction: Reaction | null,
+	/**  Whether you can react to it with an emoji (`compose::react`). */
+	canReact: boolean,
 };
 
 /**
@@ -2701,6 +2710,19 @@ export type Permission =
 export type Person = {
 	email: string,
 	name: string | null,
+};
+
+/**  An emoji the picker offers. */
+export type PickerEmoji = {
+	emoji: string,
+	name: string,
+	/**  More words to find it by ("tada" for 🎉). */
+	words: string[],
+};
+
+export type PickerGroup = {
+	name: string,
+	emojis: PickerEmoji[],
 };
 
 /**

@@ -165,6 +165,7 @@ import {
   keepUnread,
   openEmail,
   refoldEmail,
+  openReactions,
   outlinedEmail,
   ThreadReader,
 } from "../features/reader/ui/ThreadReader";
@@ -1710,6 +1711,11 @@ export function Shell() {
       return;
     }
     switch (action) {
+      case "react":
+        // From ⌘K. The email's own button and menu open it in the reader.
+        setReaderOpen(true);
+        openReactions(messageId);
+        return;
       case "task":
         void createTask(threadId, messageId);
         return;
@@ -3512,10 +3518,10 @@ export function Shell() {
                   const m = queryClient
                     .getQueryData<ThreadDetail>(keys.thread(paletteEmail.threadId))
                     ?.messages.find((e) => e.id === paletteEmail.messageId);
-                  // Unsubscribe only for an email known to offer it. Create a
+                  // Unsubscribe and React only for an email known to offer it. Create a
                   // task is always here: it can open Settings first.
                   return m === undefined
-                    ? a.id !== "unsubscribe"
+                    ? a.id !== "unsubscribe" && a.id !== "react"
                     : emailActionApplies(a.id, m, true);
                 }).map((a) => ({
                   id: `email:${a.id}`,

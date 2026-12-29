@@ -983,6 +983,10 @@ impl State {
         if find(&m.raw, b"text/calendar").is_some() {
             return Ok(false);
         }
+        // Nor does a reaction ask for an answer.
+        if find(&m.raw, crate::mail::reaction::MIME_TYPE.as_bytes()).is_some() {
+            return Ok(false);
+        }
         let thread = m.thread_id.clone();
         let responder = m.to_emails.iter().find_map(|address| {
             self.data
