@@ -99,6 +99,22 @@ test("Send anyway asks again once someone was added in Bcc", async ({ page }) =>
   await expect.poll(() => sent(page)).toBe(true);
 });
 
+test("Reply to the sender only, then Send anyway sends at once", async ({ page }) => {
+  await page.goto("/tests/browser/harness.html?mode=shell&rows=1&bccd");
+  await page.getByRole("option").first().click();
+  await expect(page.locator("section[data-message-id]").first()).toBeVisible();
+  await page.keyboard.press("a");
+  await expect(page.locator("[data-address-line=cc]")).toContainText("Jordan Park");
+  await write(page, "I’ve attached the floor plan.");
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  const line = page.getByRole("alert").filter({ hasText: "You mention an attachment" });
+  await expect(line).toContainText("You were Bcc’d.");
+  await line.getByRole("button", { name: "Reply to Maya only" }).click();
+  await expect(line).not.toContainText("You were Bcc’d.");
+  await line.getByRole("button", { name: "Send anyway" }).click();
+  await expect.poll(() => sent(page)).toBe(true);
+});
+
 test("Reply all when you were Bcc'd: reply to the sender only", async ({ page }) => {
   await page.goto("/tests/browser/harness.html?mode=shell&rows=1&bccd");
   await page.getByRole("option").first().click();

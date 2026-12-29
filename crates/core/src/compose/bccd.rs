@@ -23,12 +23,14 @@ fn mailbox(email: &str) -> String {
 }
 
 /// Neither To nor Cc names the person: one of the account's addresses, or
-/// another of their accounts' main one. Mail from a list names only the
+/// one of their accounts' main ones (`mains`: from the accounts, since an
+/// identity with its own mail server is never marked as main). Mail from a list names only the
 /// list, so it never counts; nor does mail whose list headers aren't known
 /// (synced before the app asked for them), nor the person's own mail.
 pub(super) fn was_bccd(
     account: AccountId,
     identities: &[Identity],
+    mains: &[String],
     from: &Address,
     named: &[&[Address]],
     list: Option<&ListHeaders>,
@@ -38,8 +40,10 @@ pub(super) fn was_bccd(
     }
     let mine: Vec<String> = identities
         .iter()
-        .filter(|i| i.account_id == account || i.is_primary)
-        .map(|i| mailbox(&i.email))
+        .filter(|i| i.account_id == account)
+        .map(|i| &i.email)
+        .chain(mains)
+        .map(|email| mailbox(email))
         .collect();
     let is_me = |a: &Address| mine.contains(&mailbox(&a.email));
     !is_me(from) && !named.iter().copied().flatten().any(is_me)
@@ -68,7 +72,8 @@ mod tests {
         vec![
             identity(ME, "alex@x.example", true),
             identity(ME, "studio@x.example", false),
-            identity(OTHER, "alex.rivera@gmail.com", true), // privacy-ok: made up, Gmail's dots
+            // Not marked as main: it's sent through its own mail server.
+            identity(OTHER, "alex.rivera@gmail.com", false), // privacy-ok: made up, Gmail's dots
             identity(OTHER, "team@y.example", false),
         ]
     }
@@ -82,7 +87,15 @@ mod tests {
 
     fn check(from: &str, to: &[&str], cc: &[&str], list: Option<&ListHeaders>) -> bool {
         let people = |l: &[&str]| l.iter().map(|e| a(e)).collect::<Vec<_>>();
-        was_bccd(ME, &mine(), &a(from), &[&people(to), &people(cc)], list)
+        let mains = ["alex@x.example", "alex.rivera@gmail.com"].map(String::from); // privacy-ok: made up, Gmail's dots
+        was_bccd(
+            ME,
+            &mine(),
+            &mains,
+            &a(from),
+            &[&people(to), &people(cc)],
+            list,
+        )
     }
 
     #[test]

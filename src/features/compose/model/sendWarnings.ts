@@ -39,6 +39,14 @@ export function sendWarnings(draft: Draft): SendWarning[] {
   return warnings;
 }
 
+/**
+ * What "Send anyway" holds for: another value asks again. A plain subject
+ * and the files are left out, since the line offers to add them itself.
+ */
+export function shownFor(d: Draft): string {
+  return JSON.stringify([d.accountId, d.from, d.to, d.cc, d.bcc, d.html, d.subjectHtml]);
+}
+
 function sentence(w: SendWarning): string {
   switch (w.kind) {
     case "fields":

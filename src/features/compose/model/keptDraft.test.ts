@@ -46,7 +46,9 @@ describe("a message kept on this computer", () => {
         .draft.bccdBy;
     const maya = [{ name: "Maya Chen", email: "maya@x.example" }];
     expect(read(maya)).toEqual(maya);
-    for (const bad of ["maya@x.example", [null], [{ name: "Maya" }], null])
+    const badName = [{ name: 5, email: "maya@x.example" }];
+    const badEmail = [{ name: null, email: "" }];
+    for (const bad of ["maya@x.example", [], [null], [{ name: "Maya" }], badName, badEmail, null])
       expect(read(bad)).toBeUndefined();
   });
 

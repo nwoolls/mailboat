@@ -14752,9 +14752,7 @@ shouldn't wait for one, it moves out again, with a note.*
       wrote mentions an attachment and the message has no file. The quoted email and the
       signature don't count, or replies to emails with files would ask
       every time. The wording it looks for needs a list, in English at
-      first, with look-alike tests like those for sign-in codes. One
-      dialog, or one line above Send, for this and the next two warnings:
-      mockup first.
+      first, with look-alike tests like those for sign-in codes.
       Permission: none. Effort: low
       Built on 2026-12-28, with the next two, from mockups: one line above
       Send, as for a template's field left empty. Its first button fixes
@@ -14776,8 +14774,7 @@ shouldn't wait for one, it moves out again, with a note.*
       2026-12-28)*. When none of the account's addresses, aliases included,
       is in the email's To or Cc, Reply all tells everyone that the person
       got it. Mail from a mailing list also names only the list, so it has
-      to be left out. The mockup decides whether it shows on Reply all or on
-      Send.
+      to be left out.
       Permission: none. Effort: low
       Built on 2026-12-28: it shows on Send (owner). It doesn't show for a
       reply reopened from Drafts, which no longer says it was a Reply all,

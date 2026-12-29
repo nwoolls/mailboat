@@ -22,7 +22,7 @@ use specta::Type;
 
 use crate::auth::tokens::SecretStore;
 use crate::db::now_millis;
-use crate::db::{store, Db};
+use crate::db::{accounts, store, Db};
 use crate::error::{CoreError, Result};
 use crate::gmail::types::DraftRef;
 use crate::gmail::{parse, GmailClient};
@@ -317,7 +317,7 @@ pub async fn reply_source(db: &Db, gmail: &GmailClient, message: MessageId) -> R
     let html = body.html.as_deref().map(quote_clean);
     let text = body_text(body);
     // One lock, bound first: two `db.conn()` in one expression deadlock.
-    let (attachments, inline_images, identities) = {
+    let (attachments, inline_images, identities, mains) = {
         let conn = db.conn();
         let files = store::attachments_for(&conn, message)?;
         let inline: Vec<AttachmentId> = store::inline_parts(&conn, message)?
@@ -325,12 +325,17 @@ pub async fn reply_source(db: &Db, gmail: &GmailClient, message: MessageId) -> R
             .filter(|a| a.content_id.is_some())
             .map(|a| a.id)
             .collect();
-        (files, inline, identities::list(&conn)?)
+        let mains: Vec<String> = accounts::list(&conn)?
+            .into_iter()
+            .map(|a| a.email)
+            .collect();
+        (files, inline, identities::list(&conn)?, mains)
     };
     let bccd = !o.sent
         && bccd::was_bccd(
             o.account,
             &identities,
+            &mains,
             &o.from,
             &[&o.to, &o.cc],
             o.list.as_ref(),

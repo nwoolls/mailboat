@@ -49,13 +49,14 @@ const SAYS = [
 const DOESNT_SAY = [
   /\byou(?:'ve| have| had)?(?: \w+)? (?:attached|forgot)\b/,
   // "See the attached photo you sent", but not "I've attached the photo you sent".
-  /^(?!.*\b(?:i|we)(?:'ve| have| had)?(?: just| also| now)? attached\b).*\byou(?:'ve| have| had)?(?: \w+)? (?:sent|shared)\b/,
+  /^(?!.*\b(?:i|we)(?:'ve| have| had|'m|'re| am| are)?(?: just| also| now)? attach(?:ed|ing)\b).*\byou(?:'ve| have| had)?(?: \w+)? (?:sent|shared)\b/,
   // One sent before, or none.
   /\b(?:previous|prior|last|earlier|original) (?:\w+ )?attachments?\b/,
   /\b(?:nothing|none|neither)(?: \w+){0,3} attached\b/,
   /\byour (?:\w+ )?attach/,
-  /\b(?:thanks|thank you) for\b.{0,200}\battach/,
-  /\b(?:did|have|do) you\b.{0,200}\battach/,
+  // Not past a comma or a dash: "thanks for waiting, please see the attached".
+  /\b(?:thanks|thank you) for\b[^,:–—]{0,200}\battach/,
+  /\b(?:did|have|do) you\b[^,:–—]{0,200}\battach/,
   /(?:n't|\bnot|\bcannot|\bunable to|\bnever)(?: \w+){0,2} (?:find|see|open|read|view|get|attached|attach|look)\b/,
   /\b(?:no|strings|emotionally|very|so|too|really|quite|pretty|getting|get|got|grown|become|became|was|were) (?:\w+ )?attached\b/,
   /\battached to (?:you|him|her|them|it|that idea|this idea|the idea)\b/,
@@ -69,7 +70,7 @@ export function mentionsAttachment(html: string): boolean {
     .replaceAll(PICTURE, " ")
     .replace(/[’‘]/g, "'")
     .toLowerCase()
-    .split(/[.!?;\n]+/)
+    .split(/[.!?;\n]+| and (?=please\b)/)
     .map((s) => s.replace(/\s+/g, " ").trim())
     .some((s) => SAYS.some((r) => r.test(s)) && !DOESNT_SAY.some((r) => r.test(s)));
 }

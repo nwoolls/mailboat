@@ -1,4 +1,5 @@
 import type { Address, DraftRefs } from "../../../platform/tauri/bindings";
+import { isValidEmail } from "./addresses";
 import { type Draft, withNewId } from "./draft";
 
 /**
@@ -75,11 +76,17 @@ function fits(value: unknown, like: unknown): boolean {
   return typeof value === typeof like;
 }
 
-/** Who sent an email you were Bcc'd on, or nothing if it isn't a list of addresses. */
+/** Who sent an email you were Bcc'd on, or nothing if it isn't a list of addresses with someone in it. */
 function readBccdBy(value: unknown): Draft["bccdBy"] {
   const ok =
     Array.isArray(value) &&
-    value.every((a: Partial<Address> | null) => typeof a?.email === "string");
+    value.length > 0 &&
+    value.every(
+      (a: Partial<Address> | null) =>
+        typeof a?.email === "string" &&
+        isValidEmail(a.email) &&
+        (a.name == null || typeof a.name === "string"),
+    );
   return ok ? (value as Address[]) : undefined;
 }
 

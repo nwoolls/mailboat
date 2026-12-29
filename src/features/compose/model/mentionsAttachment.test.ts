@@ -24,6 +24,9 @@ describe("mentionsAttachment", () => {
     "Oops, I forgot to attach the file.",
     "I have attached the report you sent me.",
     "I've attached it to this email.",
+    "I'm attaching the report you sent me.",
+    "Thanks for your patience, please see the attached invoice.",
+    "Thank you for waiting and please find attached the contract.",
   ])("says a file comes with it: %s", (line) => {
     expect(mentionsAttachment(p("Hi,", line, "Thanks"))).toBe(true);
   });

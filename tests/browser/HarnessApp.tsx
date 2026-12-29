@@ -278,7 +278,6 @@ export function Harness({
                       ...card,
                       maybeSent:
                         "The connection broke while the email was being sent, so it may have gone.",
-                      askedBefore: ["subject"],
                     }
                   : card
               }

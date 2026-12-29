@@ -120,9 +120,6 @@ describe("compose state", () => {
     const id = s.cards[0]!.draft.id;
     expect(s.cards[0]?.maybeSent).toBe("It may have gone.");
     expect(s.cards[0]?.error).toBeNull();
-    // Its warnings, asked about before it went; one that didn't go has none.
-    expect(s.cards[0]?.askedBefore).toEqual(["subject"]);
-    expect(reopen(EMPTY, sent, "Network error").cards[0]?.askedBefore).toBeUndefined();
     // Editing clears an error, not this note.
     s = updateDraft(s, id, (d) => ({ ...d, subject: "x" }));
     expect(s.cards[0]?.maybeSent).toBe("It may have gone.");

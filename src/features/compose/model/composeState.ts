@@ -1,7 +1,6 @@
 import type { DraftId, MessageId, ThreadId } from "../../../platform/tauri/bindings";
 import { type Draft, hasChanges } from "./draft";
 import type { KeptDraft } from "./keptDraft";
-import { type SendWarning, sendWarnings } from "./sendWarnings";
 import { IpcError } from "../../../platform/tauri/ipc";
 
 /** A draft on screen, and how sending it is going. */
@@ -15,8 +14,6 @@ export type ComposeEntry = {
    * sent or discarded. Editing doesn't clear it.
    */
   maybeSent: string | null;
-  /** For one that may have gone: what Send's warnings had asked about by then. */
-  askedBefore?: SendWarning["kind"][];
   /** Bumped to ask the composer to take focus again. */
   focusKey: number;
   /** A new message folded down to a tab along the bottom. */
@@ -199,7 +196,6 @@ export function reopen(
     sending: false,
     error,
     maybeSent,
-    askedBefore: maybeSent ? sendWarnings(e.draft).map((w) => w.kind) : undefined,
     minimized: false,
     focusKey: e.focusKey + 1,
   };

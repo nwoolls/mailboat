@@ -23,7 +23,7 @@ import type { OutgoingAttachment } from "../../../platform/tauri/bindings";
 import { formatSize } from "../../reader/model/attachments";
 import { attachmentSize } from "../model/draft";
 import { outsideBanner, outsideRecipients } from "../model/outside";
-import { fixLabel, sendWarnings, toSenderOnly, warningText } from "../model/sendWarnings";
+import { fixLabel, sendWarnings, shownFor, toSenderOnly, warningText } from "../model/sendWarnings";
 import { useOutsideRule } from "../../../shared/lib/queries";
 import type { ComposeEntry } from "../model/composeState";
 import {
@@ -540,20 +540,8 @@ export function ComposeForm({
         : sendProblem(draft);
     setProblem(why);
     if (why || sending || cantSend) return;
-    // One that may have gone was asked about before it went: only what's
-    // new since is (`askedBefore`), besides a field still waiting.
-    const found = sendWarnings(draft).filter(
-      (w) => w.kind === "fields" || !entry.askedBefore?.includes(w.kind),
-    );
-    const key = JSON.stringify([
-      draft.accountId,
-      draft.from,
-      draft.to,
-      draft.cc,
-      draft.bcc,
-      draft.html,
-      draft.subjectHtml,
-    ]);
+    const found = sendWarnings(draft);
+    const key = shownFor(draft);
     const shown = anyway && asked?.key === key && found.every((w) => asked.kinds.includes(w.kind));
     if (found.length > 0 && !shown) {
       setAsked({ kinds: found.map((w) => w.kind), key });
@@ -582,6 +570,11 @@ export function ComposeForm({
         filePicker.current?.click();
         return;
       case "bccd":
+        // The line's own fix: Send anyway still holds for what's left, if
+        // it did before.
+        setAsked((a) =>
+          a?.key === shownFor(draft) ? { ...a, key: shownFor(toSenderOnly(draft)) } : a,
+        );
         onChange(toSenderOnly);
         editor?.commands.focus();
     }
@@ -866,7 +859,8 @@ export function ComposeForm({
             title={`Send (${accelLabel("Cmd+Enter")})`}
             className="h-7 rounded-md bg-accent px-3.5 font-medium text-white hover:brightness-110 disabled:opacity-60"
           >
-            {sending ? "Sending…" : entry.maybeSent ? "Send anyway" : "Send"}
+            {/* "Send anyway" is the line's own button while it's up. */}
+            {sending ? "Sending…" : entry.maybeSent && !warnings[0] ? "Send anyway" : "Send"}
           </button>
           {updateFirst && <InstallButton />}
           {!message && entry.save && entry.save !== "kept" && (
