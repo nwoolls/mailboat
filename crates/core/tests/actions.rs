@@ -2188,3 +2188,117 @@ async fn a_refused_move_to_never_brings_back_a_deleted_label() {
     assert_eq!(email_labels(&db, t1), [["INBOX"], ["INBOX"]]);
     assert!(store::label_deleted(&db.conn(), a, "Label_8").unwrap());
 }
+
+// ---- Several changes to one conversation at once ----
+
+/// A Gmail that answers each change after a moment, long enough for the
+/// others to get as far as they can: with a refusal the first `refused`
+/// times, and then by taking it.
+async fn slow_gmail(refused: u64) -> MockServer {
+    let server = MockServer::start().await;
+    let slow = |status| {
+        ResponseTemplate::new(status)
+            .set_body_string("{}")
+            .set_delay(std::time::Duration::from_millis(150))
+    };
+    if refused > 0 {
+        Mock::given(method("POST"))
+            .respond_with(slow(400))
+            .up_to_n_times(refused)
+            .with_priority(1)
+            .mount(&server)
+            .await;
+    }
+    Mock::given(method("POST"))
+        .respond_with(slow(200))
+        .mount(&server)
+        .await;
+    server
+}
+
+#[tokio::test]
+async fn changes_to_one_conversation_at_once_that_all_fail_leave_it_as_it_was() {
+    let server = slow_gmail(100).await;
+    let gmail_for = |_: AccountId| Ok::<GmailClient, CoreError>(client(&server.uri()).0);
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "a");
+    let t1 = load_t1_labeled(&db, a, [&["INBOX", "Label_1"], &["INBOX"]]);
+    let work = label_id_of(&db, a, "Label_1");
+    let emails = store::thread_message_ids(&db.conn(), t1).unwrap();
+    let before = query::thread_detail(&db.conn(), t1).unwrap();
+    let (threads, labels) = ([t1], [work]);
+    // Each takes the conversation, or an email of it, out of the Inbox or
+    // off the label, as the window, a notification and an AI app might.
+    let (one, two, three, four, five, six) = tokio::join!(
+        actions::set_archived(&db, gmail_for, &threads, true),
+        actions::set_trashed(&db, gmail_for, &threads, true),
+        actions::set_messages_trashed(&db, gmail_for, &emails, true, false),
+        actions::move_to_label(&db, gmail_for, &threads, work),
+        actions::set_spam(&db, gmail_for, &threads, true),
+        actions::change_message_labels(&db, gmail_for, &emails, &[], &labels),
+    );
+    assert!(one.is_err() && two.is_err() && three.is_err());
+    assert!(four.is_err() && five.is_err() && six.is_err());
+    assert_eq!(query::thread_detail(&db.conn(), t1).unwrap(), before);
+}
+
+#[tokio::test]
+async fn a_label_change_that_waited_says_what_it_changed_after_the_other_was_put_back() {
+    let server = slow_gmail(1).await;
+    let gmail_for = |_: AccountId| Ok::<GmailClient, CoreError>(client(&server.uri()).0);
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "a");
+    let t1 = load_t1(&db, a);
+    let travel = create_label(&db, a, "Label_7", "Travel");
+    let emails = store::thread_message_ids(&db.conn(), t1).unwrap();
+    let (threads, labels) = ([t1], [travel]);
+    let add = || actions::change_labels(&db, gmail_for, &threads, &labels, &[]);
+    let (first, second) = tokio::join!(add(), add());
+    assert!(first.is_err());
+    let (_, changes) = second.unwrap();
+    assert_eq!(changes.len(), 1, "Undo has something to put back");
+    assert_eq!(changes[0].messages, emails);
+    assert!(!changes[0].already_on);
+}
+
+/// Two bulk changes that share conversations, given in opposite orders, don't
+/// wait for each other forever, and one to another conversation doesn't wait.
+#[tokio::test]
+async fn changes_wait_only_for_those_to_the_same_conversations() {
+    let server = slow_gmail(0).await;
+    let gmail_for = |_: AccountId| Ok::<GmailClient, CoreError>(client(&server.uri()).0);
+    let db = Db::open_in_memory().unwrap();
+    let ids: Vec<ThreadId> = ["a", "b", "c"]
+        .iter()
+        .map(|sub| load_t1(&db, add_account(&db, sub)))
+        .collect();
+    let (there, back, other) = ([ids[0], ids[1]], [ids[1], ids[0]], [ids[2]]);
+    let order = std::sync::Mutex::new(Vec::new());
+    let done = |what| order.lock().unwrap().push(what);
+    let all = async {
+        tokio::join!(
+            async {
+                actions::set_archived(&db, gmail_for, &there, true)
+                    .await
+                    .unwrap();
+                done("first");
+            },
+            async {
+                actions::set_starred(&db, gmail_for, &back, true)
+                    .await
+                    .unwrap();
+                done("second");
+            },
+            async {
+                actions::set_archived(&db, gmail_for, &other, true)
+                    .await
+                    .unwrap();
+                done("other");
+            },
+        )
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(20), all)
+        .await
+        .expect("they wait for each other");
+    assert_eq!(*order.lock().unwrap(), ["other", "first", "second"]);
+}

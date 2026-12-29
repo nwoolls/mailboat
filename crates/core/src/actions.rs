@@ -10,13 +10,21 @@
 //! others. An action on conversations reports both (`Applied`), so Undo
 //! can put back the ones that changed; it fails only when none did.
 //!
+//! One change at a time per conversation, whether it comes from the window,
+//! a notification or an AI app (`Turns`): a change Gmail refuses puts the
+//! labels back as it found them, so it must not find another's still
+//! unanswered. Every action takes its conversations' turns before it reads
+//! anything and keeps them until Gmail has answered.
+//!
 //! The same goes for one email in a conversation (its own menu in the
 //! reader): the `*_messages` functions change only the emails named, and
 //! their conversation's row is worked out again from all its emails.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::{Arc, Mutex};
 
 use rusqlite::Connection;
+use tokio::sync::OwnedMutexGuard;
 
 use crate::db::{query, store, Db};
 use crate::error::{CoreError, Result};
@@ -30,6 +38,57 @@ const STARRED: &str = "STARRED";
 const IMPORTANT: &str = "IMPORTANT";
 const TRASH: &str = "TRASH";
 const SPAM: &str = "SPAM";
+
+/// Whose turn it is to change each conversation. Part of `Db`, so everything
+/// that changes the same cache shares it.
+#[derive(Default)]
+pub(crate) struct Turns(Mutex<HashMap<ThreadId, Arc<tokio::sync::Mutex<()>>>>);
+
+impl Turns {
+    /// Waits for the changes under way to these conversations, and keeps
+    /// others waiting until the answer is dropped. An action takes all of
+    /// its turns here, at once: they're taken in order, so two that share
+    /// conversations can't each wait for the other. Never called while
+    /// holding turns, or with the database locked.
+    async fn take(&self, threads: impl IntoIterator<Item = ThreadId>) -> Vec<OwnedMutexGuard<()>> {
+        let threads: BTreeSet<ThreadId> = threads.into_iter().collect();
+        let locks: Vec<_> = {
+            let mut all = self.0.lock().unwrap_or_else(|e| e.into_inner());
+            // Those nobody holds or waits for any more.
+            all.retain(|_, lock| Arc::strong_count(lock) > 1);
+            threads
+                .into_iter()
+                .map(|t| Arc::clone(all.entry(t).or_default()))
+                .collect()
+        };
+        let mut turns = Vec::with_capacity(locks.len());
+        for lock in locks {
+            turns.push(lock.lock_owned().await);
+        }
+        turns
+    }
+
+    /// `take` for the conversations these emails are in. One a sync removed
+    /// has none.
+    async fn take_for(&self, db: &Db, messages: &[MessageId]) -> Vec<OwnedMutexGuard<()>> {
+        let threads: Vec<ThreadId> = {
+            let conn = db.conn();
+            messages
+                .iter()
+                .filter_map(|&m| store::message_ref(&conn, m).ok())
+                .map(|(_, thread, _)| thread)
+                .collect()
+        };
+        self.take(threads).await
+    }
+}
+
+/// Waits until no change to the conversation is under way, for a caller that
+/// decides from its labels what to ask for: one still unanswered shows here
+/// already, and may be put back.
+pub async fn settled(db: &Db, thread: ThreadId) {
+    db.turns.take([thread]).await;
+}
 
 /// Which Gmail call carries the change.
 #[derive(Debug, Clone)]
@@ -58,8 +117,8 @@ struct AccountPlan {
 }
 
 /// What a conversation's row said just before an action changed it, so Undo
-/// puts back where it was. The app sends an account's changes one after
-/// another, so an earlier one has gone through or been put back by then;
+/// puts back where it was. A conversation's changes go one after another
+/// (`Turns`), so an earlier one has gone through or been put back by then;
 /// the row on screen can be ahead of that, or behind.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -128,7 +187,7 @@ impl Applied {
 
     /// The label changes (`label_changes`) of the conversations that went
     /// through: only those have anything for Undo to put back.
-    pub fn kept(&self, labels: Vec<LabelChanged>) -> Vec<LabelChanged> {
+    fn kept(&self, labels: Vec<LabelChanged>) -> Vec<LabelChanged> {
         labels
             .into_iter()
             .filter(|c| self.changed.contains(&c.thread))
@@ -331,6 +390,7 @@ pub async fn set_read(
     threads: &[ThreadId],
     read: bool,
 ) -> Result<Applied> {
+    let _turns = db.turns.take(threads.iter().copied()).await;
     let plans = if read {
         system_plan(db, threads, &[], &[UNREAD])?
     } else {
@@ -347,6 +407,7 @@ pub async fn set_archived(
     threads: &[ThreadId],
     archived: bool,
 ) -> Result<Applied> {
+    let _turns = db.turns.take(threads.iter().copied()).await;
     if archived {
         let plans = system_plan(db, threads, &[], &[INBOX])?;
         return apply(db, gmail_for, plans, Remote::Modify).await?.finish();
@@ -407,6 +468,7 @@ pub async fn set_starred(
     threads: &[ThreadId],
     starred: bool,
 ) -> Result<Applied> {
+    let _turns = db.turns.take(threads.iter().copied()).await;
     let plans = if starred {
         system_plan(db, threads, &[STARRED], &[])?
     } else {
@@ -425,6 +487,7 @@ pub async fn set_important(
     threads: &[ThreadId],
     important: bool,
 ) -> Result<Applied> {
+    let _turns = db.turns.take(threads.iter().copied()).await;
     let mut plans = if important {
         system_plan(db, threads, &[IMPORTANT], &[])?
     } else {
@@ -451,6 +514,7 @@ pub async fn set_trashed(
     threads: &[ThreadId],
     trashed: bool,
 ) -> Result<Applied> {
+    let _turns = db.turns.take(threads.iter().copied()).await;
     if trashed {
         let plans = system_plan(db, threads, &[TRASH], &[INBOX])?;
         apply(db, gmail_for, plans, Remote::Trash).await?.finish()
@@ -491,6 +555,7 @@ pub async fn set_muted(
     threads: &[ThreadId],
     muted: bool,
 ) -> Result<Applied> {
+    let _turns = db.turns.take(threads.iter().copied()).await;
     let mut applied = Applied::default();
     let mut plans: BTreeMap<AccountId, AccountPlan> = BTreeMap::new();
     for (account, threads) in by_account(db, threads)? {
@@ -537,14 +602,16 @@ pub async fn set_muted(
 /// Adds and removes user labels. A user label belongs to one account, so
 /// each label only applies to that account's threads in the selection; a
 /// label whose account has no thread in the selection is an error (it
-/// would otherwise silently do nothing).
+/// would otherwise silently do nothing). Answers with the emails it
+/// changed, for Undo.
 pub async fn change_labels(
     db: &Db,
     gmail_for: impl Fn(AccountId) -> Result<GmailClient>,
     threads: &[ThreadId],
     add: &[LabelId],
     remove: &[LabelId],
-) -> Result<Applied> {
+) -> Result<(Applied, Vec<LabelChanged>)> {
+    let _turns = db.turns.take(threads.iter().copied()).await;
     let groups = by_account(db, threads)?;
     let mut plans: BTreeMap<AccountId, AccountPlan> = BTreeMap::new();
     for (labels, adding) in [(add, true), (remove, false)] {
@@ -573,7 +640,12 @@ pub async fn change_labels(
             }
         }
     }
-    apply(db, gmail_for, plans, Remote::Modify).await?.finish()
+    let changes = label_changes(db, threads, add, remove)?;
+    let applied = apply(db, gmail_for, plans, Remote::Modify)
+        .await?
+        .finish()?;
+    let changes = applied.kept(changes);
+    Ok((applied, changes))
 }
 
 /// The emails of one conversation whose label a change adds or removes:
@@ -594,7 +666,7 @@ pub struct LabelChanged {
 }
 
 /// What `change_labels` with these arguments would change, read from the
-/// cache before it runs. A label only touches its own account's
+/// cache before it runs, with the conversations' turns taken. A label only touches its own account's
 /// conversations, and a conversation with no email to change is left out.
 pub fn label_changes(
     db: &Db,
@@ -664,6 +736,7 @@ pub async fn move_to_label(
     threads: &[ThreadId],
     label: LabelId,
 ) -> Result<(Applied, Vec<MovedEmail>)> {
+    let _turns = db.turns.take(threads.iter().copied()).await;
     let (account, to, kind) = store::label_ref(&db.conn(), label)?;
     let mute = crate::mute::label_gmail_id(&db.conn(), account)?;
     if kind != LabelKind::User || mute.as_ref() == Some(&to) {
@@ -792,6 +865,19 @@ pub async fn undo_move(
     gmail_for: impl Fn(AccountId) -> Result<GmailClient>,
     moved: &[MovedEmail],
 ) -> Result<()> {
+    // By email: a conversation read again from scratch has a new ID here.
+    let now: Vec<ThreadId> = {
+        let conn = db.conn();
+        let mut now = Vec::new();
+        for m in moved {
+            if let Some(id) = store::message_by_gmail_id(&conn, m.account, &m.gmail_message_id)? {
+                now.push(store::message_ref(&conn, id)?.1);
+            }
+        }
+        now
+    };
+    let threads = moved.iter().map(|m| m.thread).chain(now);
+    let _turns = db.turns.take(threads).await;
     type Change = (AccountId, Vec<String>, Vec<String>);
     let mut alike: BTreeMap<Change, Vec<(MessageId, String)>> = BTreeMap::new();
     // Emails the cache doesn't have (yet): changed in Gmail alone.
@@ -937,6 +1023,7 @@ pub async fn set_spam(
     threads: &[ThreadId],
     spam: bool,
 ) -> Result<(Applied, Vec<MovedEmail>)> {
+    let _turns = db.turns.take(threads.iter().copied()).await;
     if !spam {
         let plans = system_plan(db, threads, &[INBOX], &[SPAM])?;
         let applied = apply(db, gmail_for, plans, Remote::Modify).await?;
@@ -1198,6 +1285,7 @@ pub async fn set_messages_read(
     messages: &[MessageId],
     read: bool,
 ) -> Result<Vec<AccountId>> {
+    let _turns = db.turns.take_for(db, messages).await;
     let plans = if read {
         system_message_plan(db, messages, &[], &[UNREAD])?
     } else {
@@ -1217,6 +1305,7 @@ pub async fn set_messages_trashed(
     trashed: bool,
     to_inbox: bool,
 ) -> Result<Vec<AccountId>> {
+    let _turns = db.turns.take_for(db, messages).await;
     if trashed {
         let plans = system_message_plan(db, messages, &[TRASH], &[INBOX])?;
         apply_messages(db, gmail_for, plans, Remote::Trash).await
@@ -1239,6 +1328,7 @@ pub async fn change_message_labels(
     add: &[LabelId],
     remove: &[LabelId],
 ) -> Result<Vec<AccountId>> {
+    let _turns = db.turns.take_for(db, messages).await;
     let groups = messages_by_account(db, messages)?;
     let mut plans: BTreeMap<AccountId, MessagePlan> = BTreeMap::new();
     for (labels, adding) in [(add, true), (remove, false)] {

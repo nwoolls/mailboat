@@ -2,9 +2,6 @@
 //! what the first two do, and what a failure says. Showing notifications is
 //! the desktop app's (`notifications.rs`).
 
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
-
 use super::notify::{About, Notice};
 use crate::db::{accounts, Db};
 use crate::error::CoreError;
@@ -44,21 +41,6 @@ impl Button {
     }
 }
 
-/// One change at a time per account, by its Google ID. Two failing at once
-/// on one conversation could each put back what the other had changed.
-#[derive(Default)]
-pub struct Turns(Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>);
-
-impl Turns {
-    async fn take(&self, google_sub: &str) -> tokio::sync::OwnedMutexGuard<()> {
-        let turn = {
-            let mut all = self.0.lock().unwrap();
-            Arc::clone(all.entry(google_sub.to_string()).or_default())
-        };
-        turn.lock_owned().await
-    }
-}
-
 /// What pressing Archive or Mark as read came to: whose mail to read again,
 /// and what to say if it failed.
 pub struct Done {
@@ -71,12 +53,15 @@ pub struct Done {
 pub async fn apply(
     db: &Db,
     gmail_for: impl Fn(AccountId) -> crate::Result<GmailClient>,
-    turns: &Turns,
     about: About,
     button: Button,
 ) -> Done {
     let known = about.find(&db.conn()).ok().flatten();
-    let _turn = turns.take(&about.google_sub).await;
+    // A change under way (an earlier press, the window's, an AI app's)
+    // finishes first: the conversation or its account can be gone by then.
+    if let Some((_, thread)) = known {
+        crate::actions::settled(db, thread).await;
+    }
     let found = about.find(&db.conn()).ok().flatten();
     let Some((account, thread)) = found else {
         // Nothing is said when its account went while it waited, as below.
@@ -148,6 +133,7 @@ mod tests {
     use super::super::notify::notices;
     use super::*;
     use crate::model::{MessageId, ThreadId};
+    use std::sync::Arc;
 
     fn about(n: i64) -> About {
         About {
@@ -174,7 +160,7 @@ mod tests {
         conversation(&db, "another");
         for button in [Button::Archive, Button::MarkRead] {
             let asked = |_| panic!("nothing is asked of Google");
-            let done = apply(&db, asked, &Turns::default(), about(42), button).await;
+            let done = apply(&db, asked, about(42), button).await;
             assert_eq!(done.account, None);
             let notice = done.failure.unwrap();
             assert_eq!(notice.body, "It’s no longer in the app.");
@@ -214,10 +200,9 @@ mod tests {
         let (_, thread) = about.find(&db.conn()).unwrap().unwrap();
         let email = accounts::get(&db.conn(), account).unwrap().email;
         let gmail = demo::client(http, &google, &email);
-        let turns = Turns::default();
         for (button, label) in [(Button::MarkRead, "UNREAD"), (Button::Archive, "INBOX")] {
             assert!(has(&db, thread, label));
-            let done = apply(&db, |_| Ok(gmail.clone()), &turns, about.clone(), button).await;
+            let done = apply(&db, |_| Ok(gmail.clone()), about.clone(), button).await;
             assert_eq!(done.failure, None);
             assert_eq!(done.account, Some(account));
             assert!(!has(&db, thread, label), "{label} here");
@@ -268,15 +253,7 @@ mod tests {
             },
             1,
         );
-        let turns = Turns::default();
-        let done = apply(
-            &db,
-            |_| Ok(gmail.clone()),
-            &turns,
-            about(42),
-            Button::Archive,
-        )
-        .await;
+        let done = apply(&db, |_| Ok(gmail.clone()), about(42), Button::Archive).await;
         let notice = done.failure.unwrap();
         assert_eq!(notice.title, "Couldn’t archive the conversation");
         assert_eq!(notice.body, "Google didn’t accept the change.");
@@ -290,16 +267,7 @@ mod tests {
         let db = Db::open_in_memory().unwrap();
         let thread = conversation(&db, "g42");
         let (google, gmail) = held(|| CoreError::Auth("ended".into()), 0);
-        let turns = Turns::default();
-        let press = || {
-            apply(
-                &db,
-                |_| Ok(gmail.clone()),
-                &turns,
-                about(42),
-                Button::Archive,
-            )
-        };
+        let press = || apply(&db, |_| Ok(gmail.clone()), about(42), Button::Archive);
         let let_go = async {
             for _ in 0..2 {
                 // Both presses get as far as they can first.
@@ -319,9 +287,8 @@ mod tests {
         let db = Db::open_in_memory().unwrap();
         conversation(&db, "g42");
         let (google, gmail) = held(|| CoreError::Auth("ended".into()), 0);
-        let turns = Turns::default();
         // The second still waits its turn when the data goes.
-        let press = |button| apply(&db, |_| Ok(gmail.clone()), &turns, about(42), button);
+        let press = |button| apply(&db, |_| Ok(gmail.clone()), about(42), button);
         let wipe = async {
             for _ in 0..20 {
                 tokio::task::yield_now().await;

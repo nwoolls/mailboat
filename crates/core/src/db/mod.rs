@@ -17,6 +17,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use rusqlite::{params, Connection};
 
+use crate::actions::Turns;
 use crate::compose::react::Sending;
 use crate::error::{CoreError, Result};
 use crate::model::AccountId;
@@ -28,6 +29,8 @@ pub struct Db {
     /// Told when reading an email shows it's a reaction (`on_reaction`).
     on_reaction: OnceLock<Box<dyn Fn(AccountId) + Send + Sync>>,
     reacting: Mutex<HashSet<Sending>>,
+    /// Changes to one conversation wait for each other (`actions`).
+    pub(crate) turns: Turns,
 }
 
 /// The database's file name in the app's data folder.
@@ -99,6 +102,7 @@ impl Db {
             seen_version: AtomicI64::new(version),
             on_reaction: OnceLock::new(),
             reacting: Mutex::default(),
+            turns: Turns::default(),
         })
     }
 

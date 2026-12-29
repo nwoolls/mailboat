@@ -1302,9 +1302,7 @@ pub async fn threads_change_labels(
     add: Vec<LabelId>,
     remove: Vec<LabelId>,
 ) -> CmdResult<ThreadsChanged> {
-    // Read before the change, for its Undo: which emails it changes.
-    let labels = mail_core::actions::label_changes(&state.db, &thread_ids, &add, &remove)?;
-    let applied = mail_core::actions::change_labels(
+    let (applied, labels) = mail_core::actions::change_labels(
         &state.db,
         |account| state.gmail_for(account),
         &thread_ids,
@@ -1312,7 +1310,6 @@ pub async fn threads_change_labels(
         &remove,
     )
     .await?;
-    let labels = applied.kept(labels);
     Ok(ThreadsChanged {
         labels,
         ..applied.into()

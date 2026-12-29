@@ -17,7 +17,7 @@ use std::sync::Mutex;
 
 use mail_core::db::Db;
 use mail_core::mail::notify::{About, Notice};
-use mail_core::mail::notify_actions::{apply, failed_notice, Button, Done, Turns, GONE};
+use mail_core::mail::notify_actions::{apply, failed_notice, Button, Done, GONE};
 use mail_core::model::ThreadId;
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -125,10 +125,7 @@ fn act(app: &AppHandle, about: About, button: Button) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let done = match app.try_state::<AppState>() {
-            Some(state) => {
-                let turns = app.state::<Turns>();
-                apply(&state.db, |a| state.gmail_for(a), &turns, about, button).await
-            }
+            Some(state) => apply(&state.db, |a| state.gmail_for(a), about, button).await,
             None => Done {
                 account: None,
                 failure: Some(failed_notice(

@@ -670,6 +670,7 @@ impl MailServer {
     ) -> Outcome<Labeled> {
         let id = ThreadId(p.conversation_id);
         req.thread = Some(id);
+        crate::actions::settled(&self.db, id).await;
         let summary = self.visible(scope, id)?;
         let account = summary.account_id;
         req.account = Some(account);
@@ -774,6 +775,7 @@ impl MailServer {
     ) -> Outcome<Archived> {
         let id = ThreadId(p.conversation_id);
         req.thread = Some(id);
+        crate::actions::settled(&self.db, id).await;
         let summary = self.visible(scope, id)?;
         let account = summary.account_id;
         req.account = Some(account);
