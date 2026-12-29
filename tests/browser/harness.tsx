@@ -764,7 +764,10 @@ if (new URLSearchParams(location.search).has("importRunning"))
 /** `&summary=live`: the AI summary and mail events behave as in the app. */
 const summaryLive = new URLSearchParams(location.search).get("summary") === "live";
 const mailtoLate = new URLSearchParams(location.search).get("mailto") === "late";
-/** `&syncEvents`: the test sends sync status events (`window.__syncStatus`). */
+/**
+ * `&syncEvents`: the test sends sync status events (`window.__syncStatus`)
+ * and presses new-mail notifications (`window.__openNotified`).
+ */
 const syncEvents = new URLSearchParams(location.search).has("syncEvents");
 /** `&offerEvents=1` (updates): `window.__offerUpdate(version)` sends Rust's
  *  "update available" event, as a look nobody asked for does. */
@@ -829,10 +832,27 @@ if (summaryLive)
     lastSyncAt: Date.now(),
   });
 
-/** A clicked notification's conversation opens (`&syncEvents`). */
-(window as unknown as { __openNotified: (id: number) => Promise<void> }).__openNotified = (
-  threadId,
-) => emit("notification-opened-event", { threadId });
+/**
+ * A notification is clicked, or its Reply button pressed (`&syncEvents`):
+ * it waits in `window.__notificationWaiting` for `notification_opened_take`,
+ * as in Rust. A test sets that before the page loads for one that started
+ * the app.
+ */
+type Notified = { threadId: number; reply: boolean; order: number };
+let notifiedPresses = 0;
+const notifiedWindow = window as unknown as {
+  __notificationWaiting?: Notified | null;
+  __holdNotified?: boolean;
+  __releaseNotified?: () => void;
+  __openNotified: (threadId: number, reply?: boolean) => Promise<void>;
+};
+notifiedWindow.__openNotified = (threadId, reply = false) => {
+  notifiedWindow.__notificationWaiting = { threadId, reply, order: ++notifiedPresses };
+  return emit("notification-opened-event");
+};
+
+/** The saved reply's email (`window.__savedReply`). */
+const SAVED_REPLY = 99_002;
 
 /** What Rust says once Google no longer accepts this copy's client. */
 const RETIRED = {
@@ -2047,6 +2067,19 @@ const answer = (cmd: string, args: unknown): unknown => {
     case "code_copy":
       record(`code_copy:${(args as { code: string }).code}`);
       return null;
+    case "notification_opened_take": {
+      const waiting = notifiedWindow.__notificationWaiting ?? null;
+      notifiedWindow.__notificationWaiting = null;
+      // `window.__holdNotified = true`: the next one taken arrives only when
+      // the test calls `window.__releaseNotified()`.
+      if (notifiedWindow.__holdNotified) {
+        notifiedWindow.__holdNotified = false;
+        return new Promise((done) => {
+          notifiedWindow.__releaseNotified = () => done(waiting);
+        });
+      }
+      return waiting;
+    }
     case "mailto_take": {
       // `&mailto=late`: a link arrives just after the app's first take,
       // its event sent at once, before the app may be listening (Rust's
@@ -2484,25 +2517,31 @@ const answer = (cmd: string, args: unknown): unknown => {
       const came = (window as unknown as { __newReply?: boolean }).__newReply
         ? [{ ...last, id: 99_001, unread: true, draft: false }]
         : [];
+      // `window.__savedReply = true`: a reply to it is saved in Drafts.
+      const saved = (window as unknown as { __savedReply?: boolean }).__savedReply
+        ? [{ ...last, id: SAVED_REPLY, unread: false, draft: true }]
+        : [];
       const reacted = sentReactions
         .filter((r) => kept.messages.some((m) => m.id === r.on))
         .map((_, i) => ({ ...last, id: 99_100 + i, from: me, to: [last.from], unread: false }));
-      const messages = withUnsubscribe([...kept.messages, ...came, ...reacted]).map((m) => ({
-        ...m,
-        ...(aliasSender
-          ? {
-              from: aliasSender,
-              to: [{ name: "Maya Chen", email: "maya@chen.example" }, aliasSender],
-            }
-          : {}),
-        ...emailChanges.get(m.id),
-        // `window.__reactions = { [email]: { emoji, on } }`: that email is one
-        // of Gmail's reactions, on the email `on`.
-        reaction:
-          (window as unknown as { __reactions?: Record<number, unknown> }).__reactions?.[m.id] ??
-          sentReactions.filter((r) => kept.messages.some((e) => e.id === r.on))[m.id - 99_100] ??
-          null,
-      }));
+      const messages = withUnsubscribe([...kept.messages, ...came, ...reacted, ...saved]).map(
+        (m) => ({
+          ...m,
+          ...(aliasSender
+            ? {
+                from: aliasSender,
+                to: [{ name: "Maya Chen", email: "maya@chen.example" }, aliasSender],
+              }
+            : {}),
+          ...emailChanges.get(m.id),
+          // `window.__reactions = { [email]: { emoji, on } }`: that email is one
+          // of Gmail's reactions, on the email `on`.
+          reaction:
+            (window as unknown as { __reactions?: Record<number, unknown> }).__reactions?.[m.id] ??
+            sentReactions.filter((r) => kept.messages.some((e) => e.id === r.on))[m.id - 99_100] ??
+            null,
+        }),
+      );
       const shown = {
         ...kept,
         messages,
@@ -2785,7 +2824,7 @@ const answer = (cmd: string, args: unknown): unknown => {
         subject: "Re: Lisbon in May?",
         html: (window as unknown as { __draftHtml?: string }).__draftHtml ?? "<p>Draft</p>",
         text: "Draft",
-        replyingTo: null,
+        replyingTo: (args as { messageId: number }).messageId === SAVED_REPLY ? message.id : null,
         // The email whose image rule it follows: `window.__draftInReplyTo`.
         inReplyTo:
           (window as unknown as { __draftInReplyTo?: string | null }).__draftInReplyTo ?? null,

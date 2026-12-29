@@ -98,14 +98,16 @@ export function minimize(state: ComposeState, id: number): ComposeState {
 /**
  * Opens a reply in its conversation. A reply already there with writing
  * in it is kept (and focused) rather than thrown away; an untouched one
- * is replaced, so `r` then `a` switches to reply-all.
+ * is replaced, so `r` then `a` switches to reply-all. A saved draft that was
+ * reopened holds writing too: only another saved draft takes its place.
  */
 export function openReply(state: ComposeState, draft: Draft): ComposeState {
   // One reply per conversation: a popped-out one is brought forward.
   const popped = poppedReplyIn(state, draft.threadId);
   if (popped) return expand(state, popped.draft.id);
   const existing = replyIn(state, draft.threadId);
-  if (existing && hasChanges(existing.draft)) return focus(state, existing.draft.id);
+  const saved = existing?.draft.resumedFrom != null && draft.resumedFrom == null;
+  if (existing && (saved || hasChanges(existing.draft))) return focus(state, existing.draft.id);
   const others = state.replies.filter((r) => r.draft.threadId !== draft.threadId);
   return { ...state, replies: [...others, entry(draft)] };
 }

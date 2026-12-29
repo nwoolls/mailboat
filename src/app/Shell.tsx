@@ -1847,18 +1847,23 @@ export function Shell() {
   // in the list if it's there, otherwise from the Inbox (Settings, if
   // open, makes way): All Inboxes, or its account's own if All accounts
   // leaves that out. Read through a ref so the listener stays put.
-  const openNotified = useRef<(id: ThreadId, account?: AccountId) => void>(() => {});
-  // Only the latest one asked for opens.
-  const notifiedLast = useRef<ThreadId | null>(null);
+  // Its Reply button starts a reply there too.
+  const openNotified = useRef<(id: ThreadId, reply?: boolean, account?: AccountId) => void>(
+    () => {},
+  );
+  // Only the latest one asked for opens, two about one conversation too
+  // (its Reply, then a click).
+  const notifiedLast = useRef(0);
   useEffect(() => {
-    openNotified.current = (id, account) => {
-      notifiedLast.current = id;
+    openNotified.current = (id, reply = false, account) => {
+      const asked = ++notifiedLast.current;
       const listed = threads.some((t) => t.id === id);
       if (!listed && account === undefined) {
         void unwrap(commands.threadGet(id)).then(
           (detail) => {
             // Opened by what the window shows by then.
-            if (notifiedLast.current === id) openNotified.current(id, detail.thread.accountId);
+            if (notifiedLast.current === asked)
+              openNotified.current(id, reply, detail.thread.accountId);
           },
           // Gone, or its account is off: the window stays as it is.
           () => {},
@@ -1876,15 +1881,9 @@ export function Shell() {
       setSelectedId(id);
       setCursorId(id);
       setReaderOpen(true);
+      if (reply) void compose.startReply("reply", id);
     };
   });
-  useEffect(() => {
-    if (!IS_TAURI) return;
-    const unlisten = events.notificationOpenedEvent.listen(({ payload }) => {
-      if (payload.threadId !== null) openNotified.current(payload.threadId);
-    });
-    return () => void unlisten.then((fn) => fn());
-  }, []);
   // A folder chosen in the taskbar icon's menu (Windows) opens over all
   // accounts, or the only one's (Settings, if open, makes way). Requests
   // wait in Rust until the accounts have loaded; without accounts
@@ -1902,6 +1901,25 @@ export function Shell() {
     };
   });
   const accountsLoaded = accountsQuery.isSuccess;
+  // One pressed before the accounts have loaded waits in Rust: on the Mac it
+  // can start the app.
+  useEffect(() => {
+    if (!IS_TAURI || !accountsLoaded) return;
+    // Two presses' answers can come back in the other order.
+    let newest = 0;
+    return listenThenDrain(
+      (handler) => events.notificationOpenedEvent.listen(handler),
+      () =>
+        void unwrap(commands.notificationOpenedTake()).then(
+          (asked) => {
+            if (!asked || asked.order < newest) return;
+            newest = asked.order;
+            openNotified.current(asked.threadId, asked.reply);
+          },
+          () => {},
+        ),
+    );
+  }, [accountsLoaded]);
   useEffect(() => {
     if (!IS_TAURI || !accountsLoaded) return;
     return listenThenDrain(

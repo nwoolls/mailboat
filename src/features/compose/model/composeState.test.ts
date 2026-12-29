@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Identity } from "../../../platform/tauri/bindings";
+import type { Identity, MessageId } from "../../../platform/tauri/bindings";
 import {
   close,
   EMPTY,
@@ -59,6 +59,15 @@ describe("compose state", () => {
     s = openReply(s, reply(1, "forward"));
     expect(replyIn(s, 1)?.draft.kind).toBe("reply");
     expect(replyIn(s, 1)?.focusKey).toBe(1);
+  });
+
+  it("keeps a reopened saved reply, even unchanged, unless another saved one opens", () => {
+    let s = openReply(EMPTY, { ...reply(1), resumedFrom: 7 as MessageId });
+    s = openReply(s, reply(1));
+    expect(replyIn(s, 1)?.draft.resumedFrom).toBe(7);
+    expect(replyIn(s, 1)?.focusKey).toBe(1);
+    s = openReply(s, { ...reply(1), resumedFrom: 8 as MessageId });
+    expect(replyIn(s, 1)?.draft.resumedFrom).toBe(8);
   });
 
   it("a new message minimises the card with writing in it, and drops an untouched one", () => {

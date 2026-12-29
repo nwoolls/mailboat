@@ -1,12 +1,38 @@
 //! What a "new mail" notification says. Shown by macOS, so the sender and
 //! subject appear on screen; nothing is logged.
 
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::db::accounts;
 use crate::error::Result;
 use crate::model::{AccountId, MessageId, SyncStatus, ThreadId};
 use crate::settings::NotificationContent;
+
+/// The conversation a notification is about, by Google's own IDs. A
+/// notification can stay on screen longer than the cache it came from (after
+/// demo mode, or once the cache was rebuilt), where the numbers of its rows
+/// may belong to another account and conversation by then, which a button
+/// would change.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct About {
+    /// The account's permanent ID at Google.
+    pub google_sub: String,
+    pub gmail_thread_id: String,
+}
+
+impl About {
+    /// Its account and conversation in this cache, if it has them.
+    pub fn find(&self, conn: &Connection) -> Result<Option<(AccountId, ThreadId)>> {
+        Ok(conn
+            .query_row(
+                "SELECT a.id, t.id FROM threads t JOIN accounts a ON a.id = t.account_id
+                 WHERE a.google_sub = ?1 AND t.gmail_thread_id = ?2",
+                params![self.google_sub, self.gmail_thread_id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?)
+    }
+}
 
 /// One notification to show.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -15,7 +41,7 @@ pub struct Notice {
     pub body: String,
     /// The conversation it's about, which clicking it opens; `None` for
     /// the "N new messages" summary.
-    pub thread: Option<ThreadId>,
+    pub thread: Option<About>,
 }
 
 /// Whether the account may show notifications right now: they're on for new
@@ -70,21 +96,31 @@ pub fn notices(
     }
     let mut out = Vec::new();
     for &m in messages {
-        let row: Option<(Option<String>, String, String, String, ThreadId)> = conn
+        let row: Option<(Option<String>, String, String, String, About)> = conn
             .query_row(
-                "SELECT from_name, from_email, subject, snippet, thread_id FROM messages WHERE id = ?1 AND account_id = ?2",
+                "SELECT m.from_name, m.from_email, m.subject, m.snippet,
+                        a.google_sub, t.gmail_thread_id
+                 FROM messages m JOIN threads t ON t.id = m.thread_id
+                 JOIN accounts a ON a.id = m.account_id
+                 WHERE m.id = ?1 AND m.account_id = ?2",
                 params![m, account],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+                |r| {
+                    let about = About {
+                        google_sub: r.get(4)?,
+                        gmail_thread_id: r.get(5)?,
+                    };
+                    Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, about))
+                },
             )
             .ok();
-        if let Some((name, email, subject, snippet, thread)) = row {
+        if let Some((name, email, subject, snippet, about)) = row {
             let who = name.filter(|n| !n.trim().is_empty()).unwrap_or(email);
             // Less than everything: no subject and no sign-in code (the code
             // still reaches the window, which shows it on the row).
             let plain = |title: String| Notice {
                 title,
                 body: account_label.unwrap_or("New email").to_string(),
-                thread: Some(thread),
+                thread: Some(about.clone()),
             };
             match content {
                 NotificationContent::Sender => {
@@ -108,12 +144,12 @@ pub fn notices(
                 Some(code) => Notice {
                     title: format!("{code} · {who}"),
                     body: format!("Sign-in code · {subject}{suffix}"),
-                    thread: Some(thread),
+                    thread: Some(about.clone()),
                 },
                 None => Notice {
                     title: who,
                     body: format!("{subject}{suffix}"),
-                    thread: Some(thread),
+                    thread: Some(about.clone()),
                 },
             };
             out.push(notice);
@@ -299,12 +335,18 @@ mod tests {
             NotificationContent::Everything,
         )
         .unwrap();
-        let thread_of = |m: MessageId| -> ThreadId {
-            db.conn()
-                .query_row("SELECT thread_id FROM messages WHERE id = ?1", [m], |r| {
-                    r.get(0)
-                })
-                .unwrap()
+        let google_sub = accounts::google_sub(&db.conn(), a).unwrap();
+        let about = |m: MessageId| About {
+            google_sub: google_sub.clone(),
+            gmail_thread_id: db
+                .conn()
+                .query_row(
+                    "SELECT t.gmail_thread_id FROM messages m
+                     JOIN threads t ON t.id = m.thread_id WHERE m.id = ?1",
+                    [m],
+                    |r| r.get(0),
+                )
+                .unwrap(),
         };
         assert_eq!(
             n,
@@ -312,15 +354,40 @@ mod tests {
                 Notice {
                     title: "p0@y.example".into(),
                     body: "(no subject) · a@x.example".into(),
-                    thread: Some(thread_of(ids[0])),
+                    thread: Some(about(ids[0])),
                 },
                 Notice {
                     title: "Jane Doe".into(),
                     body: "Hello 1 · a@x.example".into(),
-                    thread: Some(thread_of(ids[1])),
+                    thread: Some(about(ids[1])),
                 },
             ]
         );
+    }
+
+    #[test]
+    fn a_leftover_notice_never_names_another_conversation() {
+        let (db, a, ids) = setup(1);
+        let content = NotificationContent::Everything;
+        let shown = notices(&db.conn(), a, &ids, None, content).unwrap();
+        let about = shown[0].thread.clone().unwrap();
+        let (_, row) = about.find(&db.conn()).unwrap().unwrap();
+        // Another cache (demo mode's, or one rebuilt), where the same row
+        // numbers belong to someone else, even with an equal thread ID.
+        let as_someone = |sub: &str| {
+            db.conn()
+                .execute("UPDATE accounts SET google_sub = ?1", [sub])
+                .unwrap()
+        };
+        let own = about.google_sub.clone();
+        as_someone("someone else");
+        assert_eq!(about.find(&db.conn()).unwrap(), None);
+        as_someone(&own);
+        assert_eq!(about.find(&db.conn()).unwrap(), Some((a, row)));
+        db.conn()
+            .execute("UPDATE threads SET gmail_thread_id = 'another'", [])
+            .unwrap();
+        assert_eq!(about.find(&db.conn()).unwrap(), None);
     }
 
     #[test]
@@ -365,7 +432,8 @@ mod tests {
         let n = notices(&db.conn(), a, &[id], None, NotificationContent::Everything).unwrap();
         assert_eq!(n[0].title, "346625 · Spotify");
         assert_eq!(n[0].body, "Sign-in code · Your Spotify login code");
-        assert_eq!(n[0].thread, Some(thread));
+        let about = n[0].thread.as_ref().unwrap();
+        assert_eq!(about.find(&db.conn()).unwrap(), Some((a, thread)));
         let (found, needs_body) = super::super::codes::in_messages(&db.conn(), &[id]).unwrap();
         assert!(needs_body.is_empty());
         assert_eq!(found[0].code, "346625");
