@@ -14914,11 +14914,13 @@ shouldn't wait for one, it moves out again, with a note.*
       mail only, and nothing in the app uses them yet.
       - [x] The rules. A sender's domain is compared with those the person
             knows: their own, those they've written to, and those that have
-            sent mail for a month or more. A look-alike letter, a letter
-            wrong in a longer name, or a known name put in front of another
-            domain counts. A link counts when its text is an address on
-            another site, except in mailing lists and quoted emails. Mail
-            from a domain the person knows isn't checked, links included.
+            sent three emails or more over at least 30 days. A look-alike
+            letter, a letter wrong in a longer name, or a known name put in
+            front of another domain counts. A link counts when its text is an
+            address on another site, except in mailing lists and quoted
+            emails. Mail from a domain the person has written to isn't
+            checked. One that has only written to them is still compared with
+            the domains they've dealt with, but its links aren't checked.
             On a mail service anyone can join (Gmail, Yahoo), only an
             address they've written to, or their own, is skipped (owner,
             2026-12-29).

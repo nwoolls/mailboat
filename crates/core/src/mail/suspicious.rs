@@ -7,14 +7,13 @@
 //! It is all worked out from the cache; no address is looked up anywhere.
 //! What it misses on purpose is listed at each rule.
 
-use std::cell::RefCell;
-use std::collections::HashSet;
+use std::cell::{Cell, RefCell};
+use std::collections::{HashMap, HashSet};
 
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension};
 use url::Url;
 
 use super::{entities::decode_entities, links};
-use crate::compose::contacts;
 use crate::db::store;
 use crate::error::Result;
 use crate::model::MessageId;
@@ -29,8 +28,8 @@ pub enum Suspicion {
 }
 
 /// Someone who only writes to the person (a bank, a store) is known once
-/// this many of their emails have come, over at least `KNOWN_DAYS`. Fewer
-/// could be the imitation itself.
+/// this many emails have come from their domain, over at least `KNOWN_DAYS`.
+/// Fewer could be the imitation itself.
 const KNOWN_EMAILS: i64 = 3;
 const KNOWN_DAYS: i64 = 30;
 const DAY_MS: i64 = 24 * 60 * 60 * 1000;
@@ -39,16 +38,9 @@ const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 /// a letter apart by chance all the time.
 const TYPO_LENGTH: usize = 7;
 
-/// Services that put their own address in front of every link in the mail
-/// they check, for whole companies.
-const LINK_CHECKERS: &[&str] = &[
-    "outlook.com",
-    "urldefense.com",
-    "proofpoint.com",
-    "mimecast.com",
-    "mimecastprotect.com",
-    "barracudanetworks.com",
-];
+/// The same for plain letters that look alike: "io" and "lo" are two names.
+/// A letter of another alphabet counts in a name of any length.
+const LOOKS_LENGTH: usize = 5;
 
 /// Mail services anyone can get an address at: knowing one of these domains
 /// says nothing about who is writing. By name for those with an ending per
@@ -63,7 +55,6 @@ const SHARED_NAMES: &[&str] = &[
     "hotmail",
     "icloud",
     "outlook",
-    "proton",
     "protonmail",
     "rocketmail",
     "yahoo",
@@ -80,6 +71,7 @@ const SHARED_DOMAINS: &[&str] = &[
     "msn.com",
     "naver.com",
     "pm.me",
+    "proton.me",
     "qq.com",
     "tuta.com",
     "web.de",
@@ -87,11 +79,18 @@ const SHARED_DOMAINS: &[&str] = &[
     "zohomail.com",
 ];
 
-/// The domains the person deals with (as `site` gives them): their own
-/// accounts', those they've written to, and those that have written to them
-/// for a while. Read once for many emails.
+/// Who the person deals with. Domains are as `site` gives them. Read once for
+/// many emails.
 #[derive(Debug, Default)]
-pub struct Known(HashSet<String>);
+pub struct Known {
+    /// The addresses they've written to and their own, in lower case.
+    addresses: HashSet<String>,
+    /// The domains of those.
+    dealt_with: HashSet<String>,
+    /// Domains that have only written to them, for a while. Anyone can do
+    /// that, so it doesn't clear a domain that imitates one of `dealt_with`.
+    heard_from: HashSet<String>,
+}
 
 impl Known {
     pub fn load(conn: &Connection) -> Result<Known> {
@@ -100,50 +99,74 @@ impl Known {
                SELECT m.id, m.to_json, m.cc_json FROM labels l
                JOIN message_labels ml ON ml.label_id = l.id
                JOIN messages m ON m.id = ml.message_id
-               WHERE l.gmail_label_id = 'SENT'),
-             junk AS MATERIALIZED (
+               WHERE l.gmail_label_id = 'SENT')
+             SELECT email FROM accounts
+             UNION SELECT json_extract(j.value, '$.email') FROM sent, json_each(sent.to_json) j
+             UNION SELECT json_extract(j.value, '$.email') FROM sent, json_each(sent.cc_json) j",
+        )?;
+        let addresses = stmt
+            .query_map([], |r| r.get::<_, Option<String>>(0))?
+            .filter_map(|e| e.map(|e| e.map(|e| address(&e))).transpose())
+            .collect::<rusqlite::Result<HashSet<_>>>()?;
+        let mut stmt = conn.prepare(
+            "WITH junk AS MATERIALIZED (
                SELECT ml.message_id FROM labels l
                JOIN message_labels ml ON ml.label_id = l.id
                WHERE l.gmail_label_id IN ('SPAM', 'TRASH'))
-             SELECT email FROM accounts
-             UNION SELECT json_extract(j.value, '$.email') FROM sent, json_each(sent.to_json) j
-             UNION SELECT json_extract(j.value, '$.email') FROM sent, json_each(sent.cc_json) j
-             UNION SELECT from_email FROM messages
-               WHERE id NOT IN (SELECT message_id FROM junk)
-               GROUP BY lower(from_email)
-               HAVING COUNT(*) >= ?1 AND MAX(internal_date) - MIN(internal_date) >= ?2",
+             SELECT lower(from_email), COUNT(*), MIN(internal_date), MAX(internal_date)
+             FROM messages
+             WHERE from_email IS NOT NULL AND id NOT IN (SELECT message_id FROM junk)
+             GROUP BY lower(from_email)",
         )?;
-        let emails = stmt
-            .query_map(params![KNOWN_EMAILS, KNOWN_DAYS * DAY_MS], |r| {
-                r.get::<_, Option<String>>(0)
-            })?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-        Ok(Known(
-            emails
-                .iter()
-                .flatten()
-                .filter_map(|e| site(host_of(e)?))
+        let senders = stmt
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
+            .collect::<rusqlite::Result<Vec<(String, i64, i64, i64)>>>()?;
+        // A company writes from several addresses (billing, orders).
+        let mut by_domain: HashMap<String, (i64, i64, i64)> = HashMap::new();
+        for (email, count, first, last) in senders {
+            let Some(domain) = host_of(&email).and_then(site) else {
+                continue;
+            };
+            let d = by_domain.entry(domain).or_insert((0, first, last));
+            *d = (d.0 + count, d.1.min(first), d.2.max(last));
+        }
+        Ok(Known {
+            dealt_with: addresses.iter().filter_map(|e| site(host_of(e)?)).collect(),
+            heard_from: by_domain
+                .into_iter()
+                .filter(|(_, (count, first, last))| {
+                    *count >= KNOWN_EMAILS && last - first >= KNOWN_DAYS * DAY_MS
+                })
+                .map(|(domain, _)| domain)
                 .collect(),
-        ))
+            addresses,
+        })
     }
 
-    /// The known domain that `host` (an email's or a link's) imitates.
+    fn has(&self, domain: &str) -> bool {
+        self.dealt_with.contains(domain) || self.heard_from.contains(domain)
+    }
+
+    /// The known domain that `host` (an email's) imitates.
     ///
     /// Left alone: the same name under another ending (`example.net` for
     /// `example.com`, which companies often hold both of), names with a word
-    /// added (`example-support.com`), and names that differ in a digit or a
-    /// final "s".
+    /// added (`example-support.com`), names that differ in a digit or a
+    /// final "s", and two domains that have both only written to the person.
     fn imitated_by(&self, host: &str) -> Option<&str> {
-        let host = host.trim_end_matches('.').to_ascii_lowercase();
+        let host = idna::domain_to_ascii(host.trim_end_matches('.')).ok()?;
         let domain = site(&host)?;
-        if self.0.contains(&domain) {
+        if self.dealt_with.contains(&domain) {
             return None;
         }
         let under = host.strip_suffix(&domain).unwrap_or_default();
         let (name, ending) = split(&domain)?;
+        let look = looks(name);
+        let others = (!self.heard_from.contains(&domain)).then_some(&self.heard_from);
         // The first by name, so the answer is the same every time.
-        self.0
+        self.dealt_with
             .iter()
+            .chain(others.into_iter().flatten())
             .filter(|known| {
                 let Some((known_name, known_ending)) = split(known) else {
                     return false;
@@ -151,7 +174,8 @@ impl Known {
                 // "bank.example.evil.example": the real name comes first,
                 // where a narrow window cuts the rest off.
                 let dressed = format!(".{under}").contains(&format!(".{known}."));
-                let looks_alike = name != known_name && looks(name) == looks(known_name);
+                let long_enough = name.starts_with("xn--") || known_name.len() >= LOOKS_LENGTH;
+                let looks_alike = long_enough && name != known_name && look == looks(known_name);
                 let typo = ending == known_ending && is_typo(name, known_name);
                 dressed || looks_alike || typo
             })
@@ -161,15 +185,16 @@ impl Known {
 }
 
 /// What looks suspicious in one email. Empty for one the person sent, one
-/// from someone they've written to and one from a domain they know. On a
-/// shared mail service only the address counts, not the domain.
+/// from someone they've written to and one from a domain where they've
+/// written to someone. On a shared mail service only the address counts, not
+/// the domain. One from a domain that has only written to them is empty too,
+/// unless that domain imitates one they've dealt with.
 pub fn check(conn: &Connection, known: &Known, message: MessageId) -> Result<Vec<Suspicion>> {
     let row: Option<(Option<String>, Option<String>, bool)> = conn
         .query_row(
             "SELECT m.from_email, m.list_json,
                EXISTS (SELECT 1 FROM message_labels ml JOIN labels l ON l.id = ml.label_id
                        WHERE ml.message_id = m.id AND l.gmail_label_id IN ('SENT', 'DRAFT'))
-               OR EXISTS (SELECT 1 FROM accounts a WHERE lower(a.email) = lower(m.from_email))
              FROM messages m WHERE m.id = ?1",
             [message],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
@@ -181,8 +206,11 @@ pub fn check(conn: &Connection, known: &Known, message: MessageId) -> Result<Vec
     let Some(domain) = host_of(&sender).and_then(site) else {
         return Ok(Vec::new());
     };
-    let known_company = known.0.contains(&domain) && !is_shared(&domain);
-    if mine || known_company || contacts::wrote_to(conn, &sender)? {
+    let shared = is_shared(&domain);
+    if mine
+        || known.addresses.contains(&address(&sender))
+        || (known.dealt_with.contains(&domain) && !shared)
+    {
         return Ok(Vec::new());
     }
     let mut found = Vec::new();
@@ -192,9 +220,14 @@ pub fn check(conn: &Connection, known: &Known, message: MessageId) -> Result<Vec
             known: imitated.to_string(),
         });
     }
+    if found.is_empty() && !shared && known.heard_from.contains(&domain) {
+        return Ok(found);
+    }
     // A newsletter's links go through the service that sends it, which
     // counts the clicks. Whether it's one isn't known until its headers have
-    // been read (NULL), so that waits too.
+    // been read (NULL), so that waits too. A sender can write these headers
+    // to get out of the check, and signing them proves nothing: the
+    // signature is the sender's own.
     if is_not_a_list(list.as_deref()) {
         if let Some(html) = store::get_body(conn, message)?.and_then(|b| b.html) {
             found.extend(misleading_link(known, &domain, &html));
@@ -215,8 +248,8 @@ fn is_not_a_list(list_json: Option<&str>) -> bool {
 ///
 /// Left alone: links in a quoted email, text that isn't wholly an address,
 /// the sender's own site (its links can go through a service that counts
-/// clicks; a shared mail service isn't the sender's), a link that carries the address shown (`?url=https://…`), and
-/// companies' link checkers.
+/// clicks; a shared mail service isn't the sender's), and a link checker's
+/// that goes on to the site shown (`goes_on_to`).
 fn misleading_link(known: &Known, sender: &str, html: &str) -> Option<Suspicion> {
     anchors(html).into_iter().find_map(|(href, text)| {
         let shown = shown_site(known, &text)?;
@@ -227,12 +260,13 @@ fn misleading_link(known: &Known, sender: &str, html: &str) -> Option<Suspicion>
         let host = target.host_str()?;
         // An address with no name to it (a number) stands for itself.
         let goes_to = site(host).unwrap_or_else(|| host.to_string());
-        let same_name = split(&shown).map(|s| s.0) == split(&goes_to).map(|s| s.0);
-        if same_name
-            || (shown == sender && !is_shared(sender))
-            || LINK_CHECKERS.contains(&goes_to.as_str())
-            || carries(&target, &shown)
-        {
+        // One company's site in two countries. Not two people's sites on two
+        // hosting services (`studio.github.io`, `studio.pages.dev`).
+        let same_name = shown == goes_to
+            || (split(&shown).map(|s| s.0) == split(&goes_to).map(|s| s.0)
+                && !is_hosted(&shown)
+                && !is_hosted(&goes_to));
+        if same_name || (shown == sender && !is_shared(sender)) || goes_on_to(&target, &shown) {
             return None;
         }
         Some(Suspicion::Link { shown, goes_to })
@@ -243,7 +277,13 @@ fn misleading_link(known: &Known, sender: &str, html: &str) -> Option<Suspicion>
 /// else. A bare name ("example.com") counts only for a site the person
 /// knows: "notes.md" and "setup.sh" are names of files too.
 fn shown_site(known: &Known, text: &str) -> Option<String> {
-    let text = decode_entities(text);
+    let mut text = decode_entities(text);
+    text.retain(|c| {
+        !matches!(
+            c,
+            '\u{200b}'..='\u{200f}' | '\u{2060}' | '\u{feff}' | '\u{ad}'
+        )
+    });
     let text = text.trim().trim_matches(['<', '>']);
     if text.is_empty() || text.contains(|c: char| c.is_whitespace() || c == '@') {
         return None;
@@ -259,26 +299,67 @@ fn shown_site(known: &Known, text: &str) -> Option<String> {
     };
     let url = Url::parse(&address).ok()?;
     let shown = site(url.host_str()?)?;
-    (explicit || known.0.contains(&shown)).then_some(shown)
+    (explicit || known.has(&shown)).then_some(shown)
 }
 
-/// Whether a link says in its query that it goes on to `shown`.
-fn carries(link: &Url, shown: &str) -> bool {
-    link.query_pairs().any(|(_, value)| {
-        Url::parse(&value)
-            .ok()
-            .and_then(|u| site(u.host_str()?))
-            .is_some_and(|s| s == shown)
-    })
+/// Whether a link is a known link checker's or redirect page's, and goes on
+/// to `shown`. Companies have every link in their mail rewritten this way.
+/// Only these services: anyone can put the site shown in a link of their own.
+fn goes_on_to(link: &Url, shown: &str) -> bool {
+    let host = link.host_str().unwrap_or_default();
+    let under = |service: &str| {
+        host.strip_suffix(service)
+            .is_some_and(|rest| rest.is_empty() || rest.ends_with('.'))
+    };
+    let query = |name: &str| {
+        link.query_pairs()
+            .find(|(k, _)| k == name)
+            .map(|(_, v)| v.into_owned())
+    };
+    let next = if under("safelinks.protection.outlook.com") {
+        query("url")
+    } else if under("linkprotect.cudasvc.com") {
+        query("a")
+    } else if host == "l.facebook.com" {
+        query("u")
+    } else if host == "www.google.com" && link.path() == "/url" {
+        query("q").or_else(|| query("url"))
+    } else if host == "urldefense.com" || host == "urldefense.proofpoint.com" {
+        // `/v3/__https://shop.example/a__;…`, and before that
+        // `/v2/url?u=https-3A__shop.example_a`.
+        match link.path().strip_prefix("/v3/__") {
+            Some(rest) => rest.split("__;").next().map(str::to_string),
+            None => query("u").and_then(|u| {
+                let u = u.replace('-', "%").replace('_', "/");
+                url::form_urlencoded::parse(u.as_bytes())
+                    .next()
+                    .map(|(address, _)| address.into_owned())
+            }),
+        }
+    } else {
+        // Mimecast's say nothing about where they go, so they pass.
+        return (under("mimecast.com") || under("mimecastprotect.com"))
+            && link.path().starts_with("/s/");
+    };
+    next.and_then(|n| site(Url::parse(&n).ok()?.host_str()?))
+        .is_some_and(|s| s == shown)
 }
 
-/// Each link outside a quoted email: where it goes, and its text.
+/// Each link outside a quoted email: where it goes, and the text it shows.
+/// Links and text hidden by their own `style` don't count (hidden by a style
+/// sheet, they do).
 fn anchors(html: &str) -> Vec<(String, String)> {
     use lol_html::{element, rewrite_str, text, RewriteStrSettings};
-    const QUOTED: &str = "blockquote a[href], .gmail_quote a[href]";
+    const LEFT_OUT: &str = "blockquote a[href], .gmail_quote a[href], \
+        a[href][style*='display:none' i], a[href][style*='display: none' i], \
+        [style*='display:none' i] a[href], [style*='display: none' i] a[href]";
+    const NOT_SHOWN: &str = "a[href] style, a[href] script, a[href] title, \
+        a[href] [style*='display:none' i], a[href] [style*='display: none' i]";
     let found = RefCell::new(Vec::<(String, String, bool)>::new());
+    // How long the link's text was before the last piece.
+    let before = Cell::new(0);
     // Handlers run in the order they're added, so a quoted link is listed
-    // by the first and marked by the second.
+    // by the first and marked by the second. Text the same way.
     let read = rewrite_str(
         html,
         RewriteStrSettings::new()
@@ -287,7 +368,7 @@ fn anchors(html: &str) -> Vec<(String, String)> {
                 found.borrow_mut().push((href, String::new(), false));
                 Ok(())
             }))
-            .append_element_content_handler(element!(QUOTED, |_| {
+            .append_element_content_handler(element!(LEFT_OUT, |_| {
                 if let Some(last) = found.borrow_mut().last_mut() {
                     last.2 = true;
                 }
@@ -295,7 +376,14 @@ fn anchors(html: &str) -> Vec<(String, String)> {
             }))
             .append_element_content_handler(text!("a[href]", |t| {
                 if let Some(last) = found.borrow_mut().last_mut() {
+                    before.set(last.1.len());
                     last.1.push_str(t.as_str());
+                }
+                Ok(())
+            }))
+            .append_element_content_handler(text!(NOT_SHOWN, |_| {
+                if let Some(last) = found.borrow_mut().last_mut() {
+                    last.1.truncate(before.get());
                 }
                 Ok(())
             })),
@@ -307,9 +395,14 @@ fn anchors(html: &str) -> Vec<(String, String)> {
     found
         .into_inner()
         .into_iter()
-        .filter(|(_, _, quoted)| !quoted)
+        .filter(|(_, _, left_out)| !left_out)
         .map(|(href, text, _)| (href, text))
         .collect()
+}
+
+/// An address to compare by.
+fn address(email: &str) -> String {
+    email.trim().to_ascii_lowercase()
 }
 
 fn host_of(email: &str) -> Option<&str> {
@@ -325,6 +418,11 @@ fn site(host: &str) -> Option<String> {
     }
     let domain = psl::domain_str(&host)?;
     Some(domain.to_string())
+}
+
+/// Whether `site` is one of many on a hosting service (`studio.github.io`).
+fn is_hosted(site: &str) -> bool {
+    psl::suffix(site.as_bytes()).is_some_and(|s| s.typ() == Some(psl::Type::Private))
 }
 
 /// Whether anyone can get an address at `site`.
@@ -362,13 +460,18 @@ fn is_typo(name: &str, known: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use rusqlite::params;
+
     use super::*;
     use crate::db::store::{upsert_thread, IncomingMessage, IncomingThread};
     use crate::db::{accounts, Db};
     use crate::model::{AccountId, Address};
 
     fn known(domains: &[&str]) -> Known {
-        Known(domains.iter().map(|d| d.to_string()).collect())
+        Known {
+            dealt_with: domains.iter().map(|d| d.to_string()).collect(),
+            ..Default::default()
+        }
     }
 
     #[test]
@@ -390,6 +493,7 @@ mod tests {
             // The real name in front of the one that counts.
             ("harborbank.example.evil.test", "harborbank.example"),
             ("mail.harborbank.example.evil.test", "harborbank.example"),
+            ("harborbank.example.caf\u{e9}.test", "harborbank.example"),
         ] {
             assert_eq!(k.imitated_by(host), Some(imitated), "{host}");
         }
@@ -414,6 +518,7 @@ mod tests {
         let k = known(&[
             "harborbank.example",
             "acme.example",
+            "io.example",
             "cloudhost1.example",
             "paperleaf.example",
         ]);
@@ -426,8 +531,9 @@ mod tests {
             "harborbank-news.example",
             "harborbanks.example",
             "cloudhost2.example",
-            // A letter off a short name.
+            // A letter off a short name, and one that looks like it.
             "acne.example",
+            "lo.test",
             // Two letters off, and nothing alike.
             "harbprbqnk.example",
             "circlet.example",
@@ -477,6 +583,50 @@ mod tests {
             link("http://192.0.2.7/login", "https://harborbank.example"),
             found("harborbank.example", "192.0.2.7")
         );
+        // Two people's sites on two hosting services.
+        assert_eq!(
+            link("https://studio.pages.dev", "https://studio.github.io"),
+            found("studio.github.io", "studio.pages.dev")
+        );
+        // The site shown is only a search, someone's own redirect, or where a
+        // link checker doesn't go.
+        for (href, goes_to) in [
+            (
+                "https://find.test/?q=https://harborbank.example",
+                "find.test",
+            ),
+            (
+                "https://www.google.com/search?q=https://harborbank.example",
+                "google.com",
+            ),
+            (
+                "https://urldefense.com/v3/__https://evil.test/harborbank.example__;!!x",
+                "urldefense.com",
+            ),
+            (
+                "https://www.mimecast.com/harborbank.example",
+                "mimecast.com",
+            ),
+        ] {
+            assert_eq!(
+                link(href, "harborbank.example"),
+                found("harborbank.example", goes_to),
+                "{href}"
+            );
+        }
+        // What isn't shown doesn't hide it.
+        for text in [
+            "<style>.a { color: red }</style>harborbank.example",
+            "harborbank<span style=\"DISPLAY: none\">x</span>.example",
+            "harborbank&#8203;.example",
+            "\u{200b}https://harborbank.example",
+        ] {
+            assert_eq!(
+                link("https://evil.test/a", text),
+                found("harborbank.example", "evil.test"),
+                "{text}"
+            );
+        }
     }
 
     #[test]
@@ -494,16 +644,28 @@ mod tests {
             ("mailto:maya@evil.test", "https://harborbank.example"),
             // The sender's own site, through a service that counts clicks.
             ("https://clicks.test/a", "https://www.sender.example"),
-            // It says where it goes on to.
+            // A link checker's or a redirect page's that goes on to the site.
             (
-                "https://go.test/?url=https%3A%2F%2Fwww.shop.example%2Fa&amp;x=1",
+                "https://eur01.safelinks.protection.outlook.com/?url=https%3A%2F%2Fwww.shop.example%2Fa&amp;data=1",
                 "https://shop.example/a",
             ),
-            // A company's link checker.
             (
-                "https://urldefense.com/v3/__https:/shop.example__;!!x",
+                "https://urldefense.com/v3/__https:/shop.example/a__;!!x",
+                "https://shop.example/a",
+            ),
+            (
+                "https://urldefense.proofpoint.com/v2/url?u=https-3A__www.shop.example_a&amp;d=x",
+                "https://shop.example/a",
+            ),
+            (
+                "https://linkprotect.cudasvc.com/url?a=https%3a%2f%2fshop.example&amp;c=1",
                 "https://shop.example",
             ),
+            (
+                "https://www.google.com/url?q=https://shop.example&amp;sa=D",
+                "https://shop.example",
+            ),
+            ("https://protect-us.mimecast.com/s/abc", "https://shop.example"),
         ] {
             assert_eq!(link(href, text), None, "{href} {text}");
         }
@@ -521,6 +683,17 @@ mod tests {
             // One of the email's own, after it, still counts.
             let both = format!("{quote}{bad}");
             assert!(misleading_link(&k, "sender.example", &both).is_some());
+        }
+    }
+
+    #[test]
+    fn a_hidden_link_is_left_alone() {
+        let bad = "<a href=\"https://evil.test\">https://shop.example</a>";
+        for html in [
+            format!("<div style=\"color:red;display:none\"><p>{bad}</p></div>"),
+            bad.replace("<a ", "<a style=\"display: none\" "),
+        ] {
+            assert_eq!(misleading_link(&known(&[]), "sender.example", &html), None);
         }
     }
 
@@ -627,7 +800,78 @@ mod tests {
     }
 
     #[test]
-    fn someone_you_wrote_to_is_never_suspicious() {
+    fn a_domain_is_known_by_all_its_addresses_and_by_cc() {
+        let mut mail = Mail::new();
+        // Three addresses at one company; two emails; and one in the Trash.
+        for (from, day) in [("billing", 1), ("orders", 20), ("support", 40)] {
+            mail.add(
+                &format!("{from}@mail.harborbank.example"),
+                ME,
+                &["INBOX"],
+                day,
+            );
+            mail.add("news@fernwood.example", ME, &["TRASH"], day);
+        }
+        for day in [1, 40] {
+            mail.add("news@paperleaf.example", ME, &["INBOX"], day);
+        }
+        let sent = mail.add(ME, ME, &["SENT"], 1);
+        mail.0
+            .conn()
+            .execute(
+                "UPDATE messages SET cc_json = '[{\"email\":\"maya@chenstudio.example\"}]'
+                 WHERE id = ?1",
+                [sent],
+            )
+            .unwrap();
+        let conn = mail.0.conn();
+        let k = Known::load(&conn).unwrap();
+        for (host, imitated) in [
+            ("harb0rbank.example", Some("harborbank.example")),
+            ("chenstudlo.example", Some("chenstudio.example")),
+            ("fernw00d.example", None),
+            ("paper1eaf.example", None),
+        ] {
+            assert_eq!(k.imitated_by(host), imitated, "{host}");
+        }
+    }
+
+    #[test]
+    fn writing_often_doesnt_clear_an_imitation() {
+        let mut mail = Mail::new();
+        mail.add(ME, "maya@harborbank.example", &["SENT"], 1);
+        for day in [1, 20, 40] {
+            mail.add("help@harb0rbank.example", ME, &["INBOX"], day);
+            mail.add("news@paperleaf.example", ME, &["INBOX"], day);
+            mail.add("news@paperleaff.example", ME, &["INBOX"], day);
+        }
+        let m = mail.add("help@harb0rbank.example", ME, &["INBOX"], 50);
+        assert_eq!(
+            mail.check(m),
+            imitates("harb0rbank.example", "harborbank.example")
+        );
+        // Two that have both only written, for a while, aren't compared. Nor
+        // are the links of either judged.
+        let m = mail.add("news@paperleaff.example", ME, &["INBOX"], 50);
+        mislead(&mail, m, "shop.example");
+        assert_eq!(mail.check(m), []);
+    }
+
+    #[test]
+    fn your_own_mail_is_never_suspicious() {
+        let mut mail = Mail::new();
+        mail.add(ME, "maya@harborbank.example", &["SENT"], 1);
+        // From another address of theirs, one the app doesn't know.
+        for label in ["SENT", "DRAFT"] {
+            let m = mail.add("alex@harb0rbank.example", ME, &[label], 2);
+            assert_eq!(mail.check(m), []);
+        }
+        let m = mail.add("alex@harb0rbank.example", ME, &["INBOX"], 2);
+        assert_eq!(mail.check(m).len(), 1);
+    }
+
+    #[test]
+    fn writing_to_a_domain_clears_it() {
         let mut mail = Mail::new();
         mail.add(ME, "maya@harborbank.example", &["SENT"], 1);
         let m = mail.add("jordan@harb0rbank.example", ME, &["INBOX"], 2);
