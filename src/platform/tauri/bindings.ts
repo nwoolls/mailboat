@@ -600,6 +600,19 @@ export const commands = {
 	imageCacheClear: () => typedError<null, AppError>(__TAURI_INVOKE("image_cache_clear")),
 	/**  Marks an account's rows with another colour from `AppInfo::account_colors`. */
 	accountSetColor: (accountId: AccountId, color: string) => typedError<Account, AppError>(__TAURI_INVOKE("account_set_color", { accountId, color })),
+	/**  Turns an account's notifications on or off (Settings → Accounts). */
+	accountSetNotifications: (accountId: AccountId, on: boolean) => typedError<Account, AppError>(__TAURI_INVOKE("account_set_notifications", { accountId, on })),
+	/**
+	 *  Shows an account's mail in All accounts, or leaves it out (Settings →
+	 *  Accounts).
+	 */
+	accountSetInAll: (accountId: AccountId, on: boolean) => typedError<Account, AppError>(__TAURI_INVOKE("account_set_in_all", { accountId, on })),
+	/**
+	 *  Turns an account on or off (Settings → Accounts → Use this account). Off:
+	 *  no new request to Google is made for it. What's already on its way
+	 *  finishes, except sync and an import, which stop (the import paused).
+	 */
+	accountSetActive: (accountId: AccountId, on: boolean) => typedError<Account, AppError>(__TAURI_INVOKE("account_set_active", { accountId, on })),
 	/**
 	 *  Saves how the AI writing assistant writes for an account (Settings → AI
 	 *  → Writing style); at most `AppInfo::writing_style_max` characters.
@@ -627,7 +640,7 @@ export const commands = {
 	/**  Removes a cancelled invitation's event from the account's calendar. */
 	inviteRemove: (messageId: MessageId) => typedError<InviteCard, AppError>(__TAURI_INVOKE("invite_remove", { messageId })),
 	/**
-	 *  Every account's rules (Gmail filters), or why an account's can't be
+	 *  The rules (Gmail filters) of every account in use, or why an account's can't be
 	 *  shown. Accounts are asked one after another; one failing doesn't stop
 	 *  the others.
 	 */
@@ -655,7 +668,7 @@ export const commands = {
 	 *  it). Compose picks the new one up straight away.
 	 */
 	signatureSet: (accountId: AccountId, email: string, html: string) => typedError<string | null, AppError>(__TAURI_INVOKE("signature_set", { accountId, email, html })),
-	/**  Every account's vacation responder, or why an account's can't be shown. */
+	/**  The vacation responder of every account in use, or why an account's can't be shown. */
 	vacationList: () => typedError<AccountVacation[], AppError>(__TAURI_INVOKE("vacation_list")),
 	/**  Saves an account's vacation responder. */
 	vacationSet: (accountId: AccountId, settings: VacationSettings) => typedError<AccountVacation, AppError>(__TAURI_INVOKE("vacation_set", { accountId, settings })),
@@ -1033,6 +1046,22 @@ export type Account = {
 	 *  one yet: it waits for that sign-in (docs/PAID.md → Switching route).
 	 */
 	moving: boolean,
+	/**
+	 *  Whether it shows notifications (Settings → Accounts), while they're
+	 *  on for new mail at all.
+	 */
+	notifications: boolean,
+	/**
+	 *  Whether its mail is in the folders of All accounts (Settings →
+	 *  Accounts). Search finds it either way.
+	 */
+	inAll: boolean,
+	/**
+	 *  Whether it's in use (Settings → Accounts). One that's off keeps its
+	 *  sign-in and its mail on this computer, but doesn't sync, and shows
+	 *  nowhere but there.
+	 */
+	active: boolean,
 };
 
 /**  Which accounts a query covers. A single-account view is `Only` with one ID. */
@@ -2308,6 +2337,11 @@ export type MessageMeta = {
 	labelIds: LabelId[],
 	/**  Whether it offers Unsubscribe from its mailing list. */
 	unsubscribe: Unsubscribe,
+	/**
+	 *  When it's one of Gmail's emoji reactions to an email that's here too.
+	 *  Still listed as an email: the reader alone shows it on the other one.
+	 */
+	reaction: Reaction | null,
 };
 
 /**
@@ -2772,6 +2806,13 @@ export type QuotePreview = {
 	rule: ImageRule,
 } & SafeMessage;
 
+/**  An emoji put on another email of the conversation (Gmail's reactions). */
+export type Reaction = {
+	emoji: string,
+	/**  The email it answers. */
+	on: MessageId,
+};
+
 /**  When the summary above an opened conversation appears. */
 export type ReaderSummary = "off" | 
 /**  A Summarize button; nothing is sent until it's pressed. */
@@ -2843,6 +2884,11 @@ export type ReplySource = {
 	inlineImages: AttachmentId[],
 	/**  You got it as a Bcc, which Reply all would tell everyone. */
 	bccd: boolean,
+	/**
+	 *  It's one of Gmail's emoji reactions, which fetching its text can be
+	 *  the first to show: a reply then answers the email it's on.
+	 */
+	reaction: boolean,
 };
 
 /**  Selected text, rewritten, as plain text and as the composer's HTML. */

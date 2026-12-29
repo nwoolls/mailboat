@@ -970,3 +970,33 @@ CREATE TABLE IF NOT EXISTS nudges_dismissed (
   PRIMARY KEY (account_id, gmail_message_id)
 );
 "#;
+
+/// Whether an account's new mail and sign-outs show notifications
+/// (Settings → Accounts → Notifications). Kept on the account's row, so
+/// removing the account removes it.
+pub const MIGRATION_V48: &str = r#"
+ALTER TABLE accounts ADD COLUMN notifications INTEGER NOT NULL DEFAULT 1;
+"#;
+
+/// Whether an account's mail is in the folders of All accounts (Settings →
+/// Accounts → Show in All accounts).
+pub const MIGRATION_V49: &str = r#"
+ALTER TABLE accounts ADD COLUMN in_all INTEGER NOT NULL DEFAULT 1;
+"#;
+
+/// Whether an account is in use (Settings → Accounts → Use this account).
+/// One that's off keeps its sign-in and its mail here, and does nothing.
+pub const MIGRATION_V50: &str = r#"
+ALTER TABLE accounts ADD COLUMN active INTEGER NOT NULL DEFAULT 1;
+"#;
+
+/// The emoji of an email that's one of Gmail's reactions (`mail::reaction`),
+/// read with its body. On the message, as a body's row can be large and every
+/// open of a conversation reads this. Reactions cached before this are
+/// fetched once more, found by the text Gmail gives apps that don't show them
+/// (in English; one in another language stays an ordinary email).
+pub const MIGRATION_V51: &str = r#"
+ALTER TABLE messages ADD COLUMN reaction TEXT;
+UPDATE message_bodies SET parts_version = 0
+WHERE message_id IN (SELECT id FROM messages WHERE snippet LIKE '%reacted via Gmail%');
+"#;

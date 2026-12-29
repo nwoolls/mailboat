@@ -1,4 +1,9 @@
 import type { MessageId, MessageMeta } from "../../../platform/tauri/bindings";
+import { foldReactions } from "../../reader/model/reactions";
+
+type Answerable = Pick<MessageMeta, "id" | "draft" | "trashed"> & {
+  reaction?: MessageMeta["reaction"];
+};
 
 /** Text selected in one of a conversation's emails. */
 export type SelectedText = { messageId: MessageId; text: string };
@@ -16,7 +21,7 @@ export type SelectedText = { messageId: MessageId; text: string };
  * when there's nothing to answer: the chosen email is gone, or became a
  * draft, or the conversation is only drafts.
  */
-export function replyTarget<M extends Pick<MessageMeta, "id" | "draft" | "trashed">>(
+export function replyTarget<M extends Answerable>(
   messages: M[],
   selected: SelectedText | null,
   chosen?: MessageId,
@@ -35,17 +40,18 @@ export function replyTarget<M extends Pick<MessageMeta, "id" | "draft" | "trashe
 }
 
 /**
- * The newest email a reply answers by default: not a draft, and one the
- * reader doesn't fold away (`foldedEmails`). That's one outside the Trash,
+ * The newest email a reply answers by default: not a draft or an emoji
+ * reaction to another, and one the reader doesn't fold away (`foldedEmails`). That's one outside the Trash,
  * or, opened from the Trash view, one in it; when none is, the newest of
  * the rest.
  */
-export function newestToAnswer<M extends Pick<MessageMeta, "draft" | "trashed">>(
+export function newestToAnswer<M extends Answerable>(
   messages: M[],
   inTrashView = false,
 ): M | undefined {
+  const { emails } = foldReactions(messages);
   return (
-    messages.findLast((m) => !m.draft && m.trashed === inTrashView) ??
-    messages.findLast((m) => !m.draft)
+    emails.findLast((m) => !m.draft && m.trashed === inTrashView) ??
+    emails.findLast((m) => !m.draft)
   );
 }

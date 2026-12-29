@@ -84,6 +84,7 @@ function source(over: Partial<ReplySource> = {}): ReplySource {
     attachments: [],
     inlineImages: [],
     bccd: false,
+    reaction: false,
     ...over,
   };
 }

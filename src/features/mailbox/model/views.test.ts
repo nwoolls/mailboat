@@ -4,6 +4,7 @@ import {
   ACCOUNT_VIEWS,
   ALL_INBOXES,
   UNIFIED_VIEWS,
+  inAllAccounts,
   viewSelection,
   requestedSelection,
   viewTitle,
@@ -29,6 +30,9 @@ const accounts: Account[] = [
     missingPermissions: [],
     writingStyle: "",
     moving: false,
+    notifications: true,
+    inAll: true,
+    active: true,
   },
   {
     id: 2,
@@ -40,6 +44,9 @@ const accounts: Account[] = [
     missingPermissions: [],
     writingStyle: "",
     moving: false,
+    notifications: true,
+    inAll: true,
+    active: true,
   },
 ];
 const work = (id: number, accountId: number): Label => ({
@@ -203,5 +210,18 @@ describe("requestedSelection", () => {
   });
   it("opens nothing before there are accounts", () => {
     expect(requestedSelection(starred, [])).toBeNull();
+  });
+});
+
+describe("inAllAccounts", () => {
+  const all = { kind: "all" } as const;
+  it("leaves out an account that doesn't show in All accounts", () => {
+    expect(inAllAccounts(accounts, all)).toEqual(all);
+    const [a, b] = accounts;
+    expect(inAllAccounts([a!, { ...b!, inAll: false }], all)).toEqual({ kind: "only", ids: [1] });
+  });
+  it("keeps an account's own folders", () => {
+    const own = { kind: "only" as const, ids: [2] };
+    expect(inAllAccounts([accounts[0]!, { ...accounts[1]!, inAll: false }], own)).toEqual(own);
   });
 });

@@ -3,6 +3,7 @@
 
 use rusqlite::{params, Connection};
 
+use crate::db::accounts;
 use crate::error::Result;
 use crate::model::{AccountId, MessageId, SyncStatus, ThreadId};
 use crate::settings::NotificationContent;
@@ -15,6 +16,18 @@ pub struct Notice {
     /// The conversation it's about, which clicking it opens; `None` for
     /// the "N new messages" summary.
     pub thread: Option<ThreadId>,
+}
+
+/// Whether the account may show notifications right now: they're on for new
+/// mail (Settings → Notifications), it isn't quiet hours, and the account is
+/// in use with its own on (Settings → Accounts).
+pub fn allowed(conn: &Connection, account: AccountId) -> Result<bool> {
+    let settings = crate::settings::load(conn)?;
+    let account = accounts::get(conn, account)?;
+    Ok(settings.new_mail_notifications
+        && !settings.quiet_hours.covers_now()
+        && account.active
+        && account.notifications)
 }
 
 /// Beyond this many at once, one summary instead of one each.
@@ -174,8 +187,58 @@ mod tests {
 
     use super::*;
     use crate::db::store::{upsert_thread, IncomingMessage, IncomingThread};
-    use crate::db::{accounts, Db};
+    use crate::db::Db;
     use crate::model::Address;
+
+    #[test]
+    fn an_account_shows_notifications_only_while_they_are_on_for_it_and_for_new_mail() {
+        use crate::settings::{self, QuietHours};
+        let db = Db::open_in_memory().unwrap();
+        let conn = db.conn();
+        let add = |sub: &str, email: &str| {
+            let new = accounts::NewAccount {
+                google_sub: sub,
+                email,
+                display_name: None,
+                avatar_url: None,
+                oauth_client: "default",
+            };
+            accounts::upsert(&conn, &new).unwrap().id
+        };
+        let (a, b) = (add("1", "a@x.example"), add("2", "b@x.example"));
+        let both = || (allowed(&conn, a).unwrap(), allowed(&conn, b).unwrap());
+        assert_eq!(both(), (true, true));
+        assert!(
+            !accounts::set_notifications(&conn, a, false)
+                .unwrap()
+                .notifications
+        );
+        assert_eq!(both(), (false, true));
+        // Signing in again keeps it.
+        assert_eq!(add("1", "a@x.example"), a);
+        assert_eq!(both(), (false, true));
+        // The switch for all of them, and quiet hours, still count.
+        let mut s = settings::load(&conn).unwrap();
+        s.new_mail_notifications = false;
+        settings::save(&conn, &s).unwrap();
+        assert_eq!(both(), (false, false));
+        s.new_mail_notifications = true;
+        s.quiet_hours = QuietHours {
+            on: true,
+            start: 0,
+            end: 24 * 60,
+        };
+        settings::save(&conn, &s).unwrap();
+        assert_eq!(both(), (false, false));
+        s.quiet_hours.on = false;
+        settings::save(&conn, &s).unwrap();
+        accounts::set_notifications(&conn, a, true).unwrap();
+        assert_eq!(both(), (true, true));
+        // Nor does one that's off.
+        accounts::set_active(&conn, a, false).unwrap();
+        assert_eq!(both(), (false, true));
+        assert!(accounts::set_notifications(&conn, AccountId(99), true).is_err());
+    }
 
     fn setup(n: usize) -> (Db, AccountId, Vec<MessageId>) {
         let db = Db::open_in_memory().unwrap();

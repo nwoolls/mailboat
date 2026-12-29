@@ -21,6 +21,7 @@ const source: ReplySource = {
   attachments: [],
   inlineImages: [],
   bccd: true,
+  reaction: false,
 };
 const reply = (kind: "reply" | "replyAll" | "forward", over: Partial<ReplySource> = {}) =>
   replyDraft(kind, { ...source, ...over }, [], "alex@x.example", () => "today");

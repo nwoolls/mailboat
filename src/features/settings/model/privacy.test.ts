@@ -42,7 +42,7 @@ const row = (s: AppSettings, id: string, accounts = 2) =>
 function everyText(): string[] {
   const texts: string[] = [];
   const add = (s: AppSettings, servers: number | null, polar: PolarUse) => {
-    for (const r of leavesRows(s, ids(12), servers, polar)) {
+    for (const r of leavesRows(s, ids(12), servers, polar, true)) {
       texts.push(r.gets, ...(r.now ? [r.now] : []));
     }
     for (const l of staysOnThisComputer(s, polar)) texts.push(l.text);
@@ -94,6 +94,11 @@ it("keeps every text to two short sentences", () => {
 });
 
 describe("what leaves the computer", () => {
+  it("says an account that's off isn't synced, only when one is", () => {
+    const google = (off: boolean) => leavesRows(settings(), ids(1), 0, "none", off)[0]!;
+    expect(google(false)).toMatchObject({ id: "google", now: null });
+    expect(google(true).now).toContain("off isn’t synced");
+  });
   it("lists the eight places, in order", () => {
     expect(leavesRows(settings(), ids(2)).map((r) => r.id)).toEqual([
       "google",

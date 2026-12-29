@@ -39,6 +39,7 @@ const email = (id: number, over: Partial<MessageMeta> = {}): MessageMeta => ({
   inInbox: true,
   labelIds: [],
   unsubscribe: { state: "none" },
+  reaction: null,
   ...over,
 });
 
@@ -64,6 +65,12 @@ describe("Mark unread from here", () => {
       email(5),
     ];
     expect(unreadFromHere(messages, 2)).toEqual([2, 5]);
+  });
+
+  it("takes in emoji reactions, though the reader folds them", () => {
+    const messages = [email(1), email(2), email(3, { reaction: { emoji: "👍", on: 1 } })];
+    expect(unreadFromHere(messages, 2)).toEqual([2, 3]);
+    expect(deleteTakesConversation([messages[0]!, messages[2]!], 1)).toBe(false);
   });
 
   it("goes by date, not by the order given", () => {

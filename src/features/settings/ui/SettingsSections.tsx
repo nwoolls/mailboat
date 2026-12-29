@@ -28,7 +28,10 @@ import {
   useOpenAtLogin,
   useSetOpenAtLogin,
   useSaveAppSettings,
+  useAllAccounts,
   useSetAccountColor,
+  useSetAccountInAll,
+  useSetAccountNotifications,
   useLicense,
   useSmtpIdentities,
 } from "../../../shared/lib/queries";
@@ -37,6 +40,7 @@ import { signInAgainReason } from "../../accounts/model/permissions";
 import { AccountAvatar } from "../../accounts/ui/AccountAvatar";
 import { DeleteAllDataDialog } from "../../accounts/ui/DeleteAllDataDialog";
 import { RemoveAccountDialog } from "../../accounts/ui/RemoveAccountDialog";
+import { useSetAccountActive } from "../../accounts/ui/useSetAccountActive";
 import { useSignIn } from "../../accounts/ui/useSignIn";
 import { explainSignInError } from "../../onboarding/model/onboarding";
 import { SHORTCUTS } from "../../mailbox/model/shortcuts";
@@ -221,13 +225,9 @@ export function GeneralSection() {
  * the real settings. Read-only: each row links to the section where it is
  * changed, so there is still one place to change each thing.
  */
-export function PrivacySection({
-  accounts,
-  onSelect,
-}: {
-  accounts: Account[];
-  onSelect: (section: SettingsSectionId) => void;
-}) {
+export function PrivacySection({ onSelect }: { onSelect: (section: SettingsSectionId) => void }) {
+  const accounts = useAllAccounts().data ?? [];
+  const inUse = accounts.filter((a) => a.active);
   const settings = useAppSettings().data;
   const smtp = useSmtpIdentities();
   const license = useLicense();
@@ -244,9 +244,10 @@ export function PrivacySection({
       <Group title="Leaves this computer">
         {leavesRows(
           settings,
-          accounts.map((a) => a.id),
+          inUse.map((a) => a.id),
           mailServers,
           polar,
+          inUse.length < accounts.length,
         ).map((r) => (
           <Row
             key={r.id}
@@ -343,17 +344,16 @@ function SystemGroup() {
 }
 
 export function AccountsSection({
-  accounts,
   syncStates,
   onAccountRemoved,
   header,
 }: {
-  accounts: Account[];
   syncStates: AccountSyncState[];
   onAccountRemoved: (id: AccountId) => void;
   /** The page header, which holds "Add account" (it shares the sign-in). */
   header: (action: React.ReactNode) => React.ReactNode;
 }) {
+  const accounts = useAllAccounts().data ?? [];
   const signIn = useSignIn();
   const [removing, setRemoving] = useState<Account | null>(null);
   const [deletingAll, setDeletingAll] = useState(false);
@@ -437,6 +437,16 @@ function AccountGroup({
 }) {
   const colors = useAppInfo().data?.accountColors ?? [];
   const setColor = useSetAccountColor();
+  const hints = useId();
+  const setNotifications = useSetAccountNotifications();
+  const setInAll = useSetAccountInAll();
+  const setActive = useSetAccountActive();
+  const others = (useAllAccounts().data ?? []).filter((a) => a.id !== account.id);
+  const onlyOne = account.active && !others.some((a) => a.active);
+  // All accounts always shows at least one.
+  const lastInAll = account.inAll && !others.some((a) => a.active && a.inAll);
+  // Settings → Notifications: off there is off for every account.
+  const notifies = useAppSettings().data?.newMailNotifications ?? true;
   // Gmail's own; those with their own mail server have a row of their own.
   const addresses = (useIdentities().data ?? []).filter(
     (i) => i.accountId === account.id && !i.smtp,
@@ -450,11 +460,11 @@ function AccountGroup({
   return (
     <Group
       title={
-        <>
+        <span className={`contents ${account.active ? "" : "[&>*]:opacity-50"}`}>
           <AccountAvatar account={account} state={state} />
           <span className="truncate">{name || account.email}</span>
           {name && <span className="truncate font-normal text-muted">{account.email}</span>}
-        </>
+        </span>
       }
     >
       <Row label="Color" description="Marks this account’s conversations in shared lists.">
@@ -476,84 +486,170 @@ function AccountGroup({
           }
         />
       </Row>
-      <Row label="Sync" description={syncHint(state, undefined, account.moving)}>
-        <Button onClick={() => void commands.syncNow([account.id])}>Sync now</Button>
-      </Row>
-      <Row
-        label="Sign in again"
-        description={
-          waiting ? (
-            "Finish in your browser. If Google says “Access blocked”, add this address as a test user in Google Cloud."
-          ) : reason ? (
-            <span className="text-warn">{reason}</span>
-          ) : (
-            "For when Google signs this account out."
-          )
-        }
-      >
-        {waiting ? (
-          <>
-            <Button onClick={onSignIn}>Start again</Button>
-            <Button onClick={onCancelSignIn}>Cancel</Button>
-          </>
-        ) : (
-          <Button onClick={onSignIn}>Sign in again</Button>
-        )}
-      </Row>
-      <Row
-        label="Send mail as"
-        description={
-          <>
-            <ul className="mt-1.5 space-y-1">
-              {addresses.map((a) => (
-                <li key={a.email} className="flex flex-wrap items-baseline gap-x-2">
-                  <span className="text-content/75">{a.email}</span>
-                  {a.name && <span>{a.name}</span>}
-                  {a.isDefault && addresses.length > 1 && <Tag>Default</Tag>}
-                  {a.signature?.trim() && <Tag>Signature</Tag>}
-                </li>
-              ))}
-            </ul>
-          </>
-        }
-      >
-        <Button
-          onClick={() =>
-            void unwrap(
-              commands.linkOpen(
-                `https://mail.google.com/mail/u/?authuser=${encodeURIComponent(account.email)}#settings/accounts`,
-              ),
-            ).catch((e: unknown) =>
-              showToast({ tone: "error", message: `Couldn’t open Gmail: ${errorText(e)}` }),
-            )
-          }
-        >
-          Open in Gmail
-        </Button>
-      </Row>
-      <SmtpAddressesRow account={account} />
-      {outsideRule?.workspace && (
+      {others.length > 0 && (
         <Row
-          label="Warn about outside recipients"
+          label="Use this account"
+          descriptionId={`${hints}-use`}
           description={
-            account.missingPermissions.includes("contacts")
-              ? "Marks people outside your domains, even your contacts."
-              : "Marks people outside your domains who aren’t in your contacts."
+            setActive.isPending && account.active
+              ? "Finishing what’s still being sent or changed…"
+              : onlyOne
+                ? "At least one account has to stay on."
+                : "When off, it doesn’t sync, and its mail is hidden but kept on this computer."
           }
         >
           <Toggle
-            label="Warn about outside recipients"
-            on={warnOutside}
+            label={`Use ${account.email}`}
+            describedBy={`${hints}-use`}
+            on={account.active}
+            disabled={onlyOne || setActive.isPending}
             onChange={(on) =>
-              composingPrefs.set({
-                ...prefs,
-                outsideWarningOff: on
-                  ? prefs.outsideWarningOff.filter((id) => id !== account.id)
-                  : [...prefs.outsideWarningOff, account.id],
-              })
+              setActive.mutate(
+                { account: account.id, on },
+                {
+                  onError: (e) =>
+                    showToast({
+                      tone: "error",
+                      message: `${on ? "Couldn’t turn it on" : "Still on"}: ${errorText(e)}`,
+                    }),
+                },
+              )
             }
           />
         </Row>
+      )}
+      <Row
+        label="Notifications"
+        descriptionId={`${hints}-notify`}
+        description={notifies ? undefined : "Off for all accounts in Settings → Notifications."}
+      >
+        <Toggle
+          label={`Notifications for ${account.email}`}
+          describedBy={`${hints}-notify`}
+          on={account.notifications}
+          disabled={!notifies || !account.active}
+          onChange={(on) =>
+            setNotifications.mutate(
+              { account: account.id, on },
+              {
+                onError: (e) =>
+                  showToast({ tone: "error", message: `Couldn’t save: ${errorText(e)}` }),
+              },
+            )
+          }
+        />
+      </Row>
+      {others.length > 0 && (
+        <Row
+          label="Show in All accounts"
+          descriptionId={`${hints}-all`}
+          description={
+            !account.active
+              ? undefined
+              : lastInAll
+                ? "All accounts needs at least one account."
+                : "Search finds its mail either way."
+          }
+        >
+          <Toggle
+            label={`Show ${account.email} in All accounts`}
+            describedBy={`${hints}-all`}
+            on={account.inAll}
+            disabled={lastInAll || !account.active}
+            onChange={(on) =>
+              setInAll.mutate(
+                { account: account.id, on },
+                {
+                  onError: (e) =>
+                    showToast({ tone: "error", message: `Couldn’t save: ${errorText(e)}` }),
+                },
+              )
+            }
+          />
+        </Row>
+      )}
+      {account.active && (
+        <>
+          <Row label="Sync" description={syncHint(state, undefined, account.moving)}>
+            <Button onClick={() => void commands.syncNow([account.id])}>Sync now</Button>
+          </Row>
+          <Row
+            label="Sign in again"
+            description={
+              waiting ? (
+                "Finish in your browser. If Google says “Access blocked”, add this address as a test user in Google Cloud."
+              ) : reason ? (
+                <span className="text-warn">{reason}</span>
+              ) : (
+                "For when Google signs this account out."
+              )
+            }
+          >
+            {waiting ? (
+              <>
+                <Button onClick={onSignIn}>Start again</Button>
+                <Button onClick={onCancelSignIn}>Cancel</Button>
+              </>
+            ) : (
+              <Button onClick={onSignIn}>Sign in again</Button>
+            )}
+          </Row>
+          <Row
+            label="Send mail as"
+            description={
+              <>
+                <ul className="mt-1.5 space-y-1">
+                  {addresses.map((a) => (
+                    <li key={a.email} className="flex flex-wrap items-baseline gap-x-2">
+                      <span className="text-content/75">{a.email}</span>
+                      {a.name && <span>{a.name}</span>}
+                      {a.isDefault && addresses.length > 1 && <Tag>Default</Tag>}
+                      {a.signature?.trim() && <Tag>Signature</Tag>}
+                    </li>
+                  ))}
+                </ul>
+              </>
+            }
+          >
+            <Button
+              onClick={() =>
+                void unwrap(
+                  commands.linkOpen(
+                    `https://mail.google.com/mail/u/?authuser=${encodeURIComponent(account.email)}#settings/accounts`,
+                  ),
+                ).catch((e: unknown) =>
+                  showToast({ tone: "error", message: `Couldn’t open Gmail: ${errorText(e)}` }),
+                )
+              }
+            >
+              Open in Gmail
+            </Button>
+          </Row>
+          <SmtpAddressesRow account={account} />
+          {outsideRule?.workspace && (
+            <Row
+              label="Warn about outside recipients"
+              description={
+                account.missingPermissions.includes("contacts")
+                  ? "Marks people outside your domains, even your contacts."
+                  : "Marks people outside your domains who aren’t in your contacts."
+              }
+            >
+              <Toggle
+                label="Warn about outside recipients"
+                on={warnOutside}
+                onChange={(on) =>
+                  composingPrefs.set({
+                    ...prefs,
+                    outsideWarningOff: on
+                      ? prefs.outsideWarningOff.filter((id) => id !== account.id)
+                      : [...prefs.outsideWarningOff, account.id],
+                  })
+                }
+              />
+            </Row>
+          )}
+        </>
       )}
       <Row
         label="Remove account"
@@ -692,8 +788,8 @@ export function NotificationsSection() {
           label="Unread count"
           description={
             PLATFORM === "linux"
-              ? "The sidebar’s count, for all your accounts. Some desktops don’t show a count."
-              : "The sidebar’s count, for all your accounts."
+              ? "The same count as the sidebar. Some desktops don’t show a count."
+              : "The same count as the sidebar."
           }
         >
           <Segmented
