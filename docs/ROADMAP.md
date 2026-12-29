@@ -14451,6 +14451,16 @@ Releasing).*
       Send and archive. To decide: keep Undo send's toast apart from the
       others, or hold the others back until its wait is over.
 
+- [ ] Two changes to one conversation that both fail can leave it wrong here
+      *(found in review of the notification buttons, 2026-12-29)*. Each puts
+      the labels back as it found them, and the second found the first's
+      change. It takes the same label changed from two places at once (the
+      window and a notification or an AI app), with Google refusing both.
+      The next sync that reads the conversation again puts it right. The
+      window's changes already wait for each other, and so do a
+      notification's. Share one queue per conversation in
+      `mail_core::actions`.
+
 ### If there's room
 
 - [x] Contact photos next to people. The People API returns contacts'
@@ -14907,6 +14917,8 @@ shouldn't wait for one, it moves out again, with a note.*
       opens its conversation too, which it didn't before. Its buttons work
       only while the app runs, and a notification kept in Windows'
       notification center after the app quits does nothing.
+      Reply on a conversation with a saved draft reply goes on with that one,
+      here and with the app's own Reply (R).
       Demo mode shows it: the answer to a reply, and the sign-in code that
       arrives after 45 seconds, each bring a real notification.
 - [ ] Try the notification buttons on each system *(owner, from the item

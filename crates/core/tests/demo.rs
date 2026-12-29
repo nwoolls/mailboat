@@ -320,7 +320,7 @@ async fn sending_lands_in_sent_and_the_other_person_answers() {
     assert_eq!(shown.len(), 1);
     assert_eq!(shown[0].title, "Maya Chen");
     let about = shown[0].thread.as_ref().unwrap();
-    assert_eq!(about.find(&db.conn()).unwrap(), Some(after.id));
+    assert_eq!(about.find(&db.conn()).unwrap(), Some((id, after.id)));
 }
 
 #[tokio::test]

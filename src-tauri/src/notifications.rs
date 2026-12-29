@@ -16,10 +16,9 @@
 use std::sync::Mutex;
 
 use mail_core::db::Db;
-use mail_core::gmail::GmailClient;
 use mail_core::mail::notify::{About, Notice};
-use mail_core::model::{AccountId, ThreadId};
-use mail_core::CoreError;
+use mail_core::mail::notify_actions::{apply, failed_notice, Button, Done, Turns};
+use mail_core::model::ThreadId;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::{AppHandle, Manager};
@@ -56,40 +55,7 @@ impl Opened {
             return Ok(None);
         };
         let found = about.find(&db.conn())?;
-        Ok(found.map(|thread_id| NotificationOpened { thread_id, reply }))
-    }
-}
-
-/// The buttons on a notification about a conversation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Button {
-    Archive,
-    MarkRead,
-    Reply,
-}
-
-impl Button {
-    const ALL: [Button; 3] = [Button::Archive, Button::MarkRead, Button::Reply];
-
-    /// How the system names it when it's pressed.
-    fn id(self) -> &'static str {
-        match self {
-            Button::Archive => "archive",
-            Button::MarkRead => "markRead",
-            Button::Reply => "reply",
-        }
-    }
-
-    fn label(self) -> &'static str {
-        match self {
-            Button::Archive => "Archive",
-            Button::MarkRead => "Mark as read",
-            Button::Reply => "Reply",
-        }
-    }
-
-    fn from_id(id: &str) -> Option<Button> {
-        Self::ALL.into_iter().find(|b| b.id() == id)
+        Ok(found.map(|(_, thread_id)| NotificationOpened { thread_id, reply }))
     }
 }
 
@@ -124,71 +90,37 @@ fn act(app: &AppHandle, about: About, button: Button) {
     tauri::async_runtime::spawn(async move {
         let done = match app.try_state::<AppState>() {
             Some(state) => {
-                let done = apply(&state.db, |a| state.gmail_for(a), &about, button).await;
-                // After a failure too: the lists may have shown the change.
-                let _ = MailChangedEvent::mail(about.account).emit(&app);
-                done
+                let turns = app.state::<Turns>();
+                apply(&state.db, |a| state.gmail_for(a), &turns, about, button).await
             }
-            None => Err(CoreError::Invalid("The app couldn’t open its mail.".into())),
+            None => Done {
+                account: None,
+                failure: Some(failed_notice(
+                    None,
+                    button,
+                    "The app couldn’t open its mail.",
+                )),
+            },
         };
-        if let Err(e) = done {
-            show(&app, vec![failed_notice(about, button, &e)]);
+        if let Some(account) = done.account {
+            // After a failure too: the lists may have shown the change.
+            let _ = MailChangedEvent::mail(account).emit(&app);
+        }
+        if let Some(notice) = done.failure {
+            show(&app, vec![notice]);
         }
     });
 }
 
-async fn apply(
-    db: &Db,
-    gmail_for: impl Fn(AccountId) -> mail_core::Result<GmailClient>,
-    about: &About,
-    button: Button,
-) -> mail_core::Result<()> {
-    let found = about.find(&db.conn())?;
-    let Some(thread) = found else {
-        return Err(CoreError::Invalid("It’s no longer in the app.".into()));
-    };
-    let applied = if button == Button::Archive {
-        mail_core::actions::set_archived(db, gmail_for, &[thread], true).await?
-    } else {
-        mail_core::actions::set_read(db, gmail_for, &[thread], true).await?
-    };
-    applied.error.map_or(Ok(()), Err)
-}
-
-/// Says what couldn't be done and why, with nothing from the email, as the
-/// person may have chosen to keep that out of notifications. It has the
-/// same buttons, so it can be tried again.
-fn failed_notice(about: About, button: Button, why: &CoreError) -> Notice {
-    Notice {
-        title: match button {
-            Button::Archive => "Couldn’t archive the conversation",
-            _ => "Couldn’t mark the conversation as read",
-        }
-        .into(),
-        body: reason(why),
-        thread: Some(about),
-    }
-}
-
-/// An error without its kind in front ("invalid input: …"), which isn't for
-/// people.
-fn reason(e: &CoreError) -> String {
-    match e {
-        CoreError::Network(_) => "Google can’t be reached right now.".into(),
-        CoreError::Invalid(why) | CoreError::Auth(why) | CoreError::Keychain(why) => why.clone(),
-        other => other.to_string(),
-    }
-}
-
 /// Each notification's identifier carries its conversation, so a click
-/// can find it again: `mail:<n>:<account>:<Gmail's thread ID>`, or
+/// can find it again: `mail:<n>:<the account's Google ID>:<Gmail's thread ID>`, or
 /// `mail:<n>` for the summary. macOS only: Linux numbers them itself, and
 /// a toast on Windows keeps its own handler. (Up to 0.6 they were
 /// `thread:<n>:<row>`; one of those left on screen only opens the app.)
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn identifier(seq: u64, about: Option<&About>) -> String {
     match about {
-        Some(a) => format!("mail:{seq}:{}:{}", a.account.0, a.gmail_thread_id),
+        Some(a) => format!("mail:{seq}:{}:{}", a.google_sub, a.gmail_thread_id),
         None => format!("mail:{seq}"),
     }
 }
@@ -200,11 +132,9 @@ fn about_of(identifier: &str) -> Option<About> {
         return None;
     }
     parts.next()?;
-    let account = AccountId(parts.next()?.parse().ok()?);
-    let gmail_thread_id = parts.next()?.to_string();
     Some(About {
-        account,
-        gmail_thread_id,
+        google_sub: parts.next()?.to_string(),
+        gmail_thread_id: parts.next()?.to_string(),
     })
 }
 
@@ -212,7 +142,7 @@ fn about_of(identifier: &str) -> Option<About> {
 #[cfg(test)]
 fn about(n: i64) -> About {
     About {
-        account: AccountId(1),
+        google_sub: "sam".into(),
         gmail_thread_id: format!("g{n}"),
     }
 }
@@ -303,7 +233,9 @@ mod toasts {
                 let mut toast = Toast::new(&id)
                     .title(&notice.title)
                     .text1(&notice.body)
-                    .duration(Duration::Short);
+                    .duration(Duration::Short)
+                    // Silent, as the notification plugin shows them.
+                    .sound(None);
                 if notice.thread.is_some() {
                     for button in Button::ALL {
                         toast = toast.add_button(button.label(), button.id());
@@ -2708,29 +2640,6 @@ mod tests {
     }
 
     #[test]
-    fn a_button_is_known_by_its_name_and_a_click_is_none() {
-        for button in Button::ALL {
-            assert_eq!(Button::from_id(button.id()), Some(button));
-        }
-        assert_eq!(
-            Button::from_id("com.apple.UNNotificationDefaultActionIdentifier"),
-            None
-        );
-    }
-
-    #[test]
-    fn a_failure_says_what_and_why_and_can_be_tried_again() {
-        let notice = failed_notice(
-            about(42),
-            Button::Archive,
-            &CoreError::Network("dns".into()),
-        );
-        assert_eq!(notice.title, "Couldn’t archive the conversation");
-        assert_eq!(notice.body, "Google can’t be reached right now.");
-        assert_eq!(notice.thread, Some(about(42)));
-    }
-
-    #[test]
     fn one_that_waits_is_taken_once_and_only_if_the_cache_has_it() {
         let db = Db::open_in_memory().unwrap();
         let opened = Opened::default();
@@ -2739,33 +2648,13 @@ mod tests {
         assert_eq!(opened.take(&db).unwrap(), None);
 
         let thread = conversation(&db, "g42");
-        let account = db
-            .conn()
-            .query_row("SELECT account_id FROM threads", [], |r| r.get(0))
-            .unwrap();
-        let known = About {
-            account,
-            gmail_thread_id: "g42".into(),
-        };
-        *opened.0.lock().unwrap() = Some((known, true));
+        *opened.0.lock().unwrap() = Some((about(42), true));
         let taken = Some(NotificationOpened {
             thread_id: thread,
             reply: true,
         });
         assert_eq!(opened.take(&db).unwrap(), taken);
         assert_eq!(opened.take(&db).unwrap(), None);
-    }
-
-    #[test]
-    fn a_button_on_a_leftover_notification_changes_nothing() {
-        let db = Db::open_in_memory().unwrap();
-        // The cache's only conversation isn't the one it's about.
-        conversation(&db, "another");
-        for button in [Button::Archive, Button::MarkRead] {
-            let asked = |_| panic!("nothing is asked of Google");
-            let done = tauri::async_runtime::block_on(apply(&db, asked, &about(42), button));
-            assert_eq!(reason(&done.unwrap_err()), "It’s no longer in the app.");
-        }
     }
 
     /// An account with one conversation.
@@ -2789,6 +2678,7 @@ mod tests {
                 gmail_thread_id: gmail_thread_id.into(),
                 messages: vec![store::IncomingMessage {
                     gmail_message_id: "m1".into(),
+                    label_ids: vec!["INBOX".into(), "UNREAD".into()],
                     ..Default::default()
                 }],
             },

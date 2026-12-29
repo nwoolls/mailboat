@@ -818,12 +818,17 @@ if (summaryLive)
 type Notified = { threadId: number; reply: boolean };
 const notifiedWindow = window as unknown as {
   __notificationWaiting?: Notified | null;
+  __holdNotified?: boolean;
+  __releaseNotified?: () => void;
   __openNotified: (threadId: number, reply?: boolean) => Promise<void>;
 };
 notifiedWindow.__openNotified = (threadId, reply = false) => {
   notifiedWindow.__notificationWaiting = { threadId, reply };
   return emit("notification-opened-event");
 };
+
+/** The saved reply's email (`window.__savedReply`). */
+const SAVED_REPLY = 99_002;
 
 /** What Rust says once Google no longer accepts this copy's client. */
 const RETIRED = {
@@ -2041,6 +2046,14 @@ const answer = (cmd: string, args: unknown): unknown => {
     case "notification_opened_take": {
       const waiting = notifiedWindow.__notificationWaiting ?? null;
       notifiedWindow.__notificationWaiting = null;
+      // `window.__holdNotified = true`: the next one taken arrives only when
+      // the test calls `window.__releaseNotified()`.
+      if (notifiedWindow.__holdNotified) {
+        notifiedWindow.__holdNotified = false;
+        return new Promise((done) => {
+          notifiedWindow.__releaseNotified = () => done(waiting);
+        });
+      }
       return waiting;
     }
     case "mailto_take": {
@@ -2480,7 +2493,11 @@ const answer = (cmd: string, args: unknown): unknown => {
       const came = (window as unknown as { __newReply?: boolean }).__newReply
         ? [{ ...last, id: 99_001, unread: true, draft: false }]
         : [];
-      const messages = withUnsubscribe([...kept.messages, ...came]).map((m) => ({
+      // `window.__savedReply = true`: a reply to it is saved in Drafts.
+      const saved = (window as unknown as { __savedReply?: boolean }).__savedReply
+        ? [{ ...last, id: SAVED_REPLY, unread: false, draft: true }]
+        : [];
+      const messages = withUnsubscribe([...kept.messages, ...came, ...saved]).map((m) => ({
         ...m,
         ...(aliasSender
           ? {
@@ -2777,7 +2794,7 @@ const answer = (cmd: string, args: unknown): unknown => {
         subject: "Re: Lisbon in May?",
         html: (window as unknown as { __draftHtml?: string }).__draftHtml ?? "<p>Draft</p>",
         text: "Draft",
-        replyingTo: null,
+        replyingTo: (args as { messageId: number }).messageId === SAVED_REPLY ? message.id : null,
         // The email whose image rule it follows: `window.__draftInReplyTo`.
         inReplyTo:
           (window as unknown as { __draftInReplyTo?: string | null }).__draftInReplyTo ?? null,

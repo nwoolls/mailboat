@@ -1845,17 +1845,18 @@ export function Shell() {
   const openNotified = useRef<(id: ThreadId, reply?: boolean, account?: AccountId) => void>(
     () => {},
   );
-  // Only the latest one asked for opens.
-  const notifiedLast = useRef<ThreadId | null>(null);
+  // Only the latest one asked for opens, two about one conversation too
+  // (its Reply, then a click).
+  const notifiedLast = useRef(0);
   useEffect(() => {
     openNotified.current = (id, reply = false, account) => {
-      notifiedLast.current = id;
+      const asked = ++notifiedLast.current;
       const listed = threads.some((t) => t.id === id);
       if (!listed && account === undefined) {
         void unwrap(commands.threadGet(id)).then(
           (detail) => {
             // Opened by what the window shows by then.
-            if (notifiedLast.current === id)
+            if (notifiedLast.current === asked)
               openNotified.current(id, reply, detail.thread.accountId);
           },
           // Gone, or its account is off: the window stays as it is.
@@ -1898,15 +1899,22 @@ export function Shell() {
   // can start the app.
   useEffect(() => {
     if (!IS_TAURI || !accountsLoaded) return;
+    // Two presses' answers can come back in the other order.
+    let takes = 0;
+    let newest = 0;
     return listenThenDrain(
       (handler) => events.notificationOpenedEvent.listen(handler),
-      () =>
+      () => {
+        const take = ++takes;
         void unwrap(commands.notificationOpenedTake()).then(
           (asked) => {
-            if (asked) openNotified.current(asked.threadId, asked.reply);
+            if (!asked || take < newest) return;
+            newest = take;
+            openNotified.current(asked.threadId, asked.reply);
           },
           () => {},
-        ),
+        );
+      },
     );
   }, [accountsLoaded]);
   useEffect(() => {

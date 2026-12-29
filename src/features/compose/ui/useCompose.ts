@@ -652,6 +652,19 @@ export function useComposeActions(accounts: Account[]) {
             showToast({ message: "That email is no longer in this conversation." });
           return;
         }
+        // A reply saved in this conversation is the one to go on with; the
+        // reader may not have reopened it yet (a notification's Reply).
+        const saved = detail.messages.findLast((m) => m.draft && !draftFinished(m.id));
+        if (
+          kind === "reply" &&
+          messageId === undefined &&
+          !selected &&
+          saved &&
+          !S.replyIn(state, threadId) &&
+          !S.poppedReplyIn(state, threadId)
+        ) {
+          if ((await resumeDraft(saved.id)) === "opened" || superseded()) return;
+        }
         // Fetching its text can show that the newest email is an emoji
         // reaction. Unless it was chosen, the reply answers the email that's
         // newest without it; when there's none, this one.

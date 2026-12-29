@@ -381,6 +381,7 @@ pub fn run() {
         .manage(mail_handler::MailtoQueue::default())
         .manage(jump_list::ViewRequest::default())
         .manage(notifications::Opened::default())
+        .manage(mail_core::mail::notify_actions::Turns::default())
         .manage(menu::MenuBar::default())
         .manage(ai::AiState::new())
         .manage(login_item::Offered(mode.is_normal()))
