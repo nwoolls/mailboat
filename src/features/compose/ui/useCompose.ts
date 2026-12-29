@@ -497,8 +497,8 @@ function couldNotDelete(e: unknown) {
 
 /** What Send and archive does with the conversation as sending goes on. */
 export type AfterSend = {
-  /** Sent: it can be archived now. Says so itself. */
-  sent: () => void;
+  /** Sent: archives it and says how that went. An update waits for this. */
+  sent: () => Promise<void>;
   /** Not sent after all: the conversation comes back. */
   undone: () => void;
   failed: () => void;
@@ -728,7 +728,8 @@ export function useComposeActions(accounts: Account[]) {
         })
         .then(async () => {
           await dropKept(draft.id);
-          if (then) then.sent();
+          // Sent, so nothing past here may reopen it as a failed send.
+          if (then) await then.sent().catch(() => {});
           else showToast({ message: "Message sent" });
         })
         .catch((e: unknown) => {

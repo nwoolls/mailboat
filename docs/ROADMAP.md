@@ -14806,10 +14806,13 @@ shouldn't wait for one, it moves out again, with a note.*
       Permission: existing (`gmail.modify`). Effort: low to medium
       Built on 2026-12-28 from a mockup: an arrow beside Send on replies and
       forwards, with Send and archive in its menu (⇧⌘↩, or Ctrl+Shift+Enter).
-      The conversation leaves the list at once, but Gmail is asked to archive
-      it only once the reply is sent. A send that fails says so in a toast
-      with an Open button. If another email comes in to the conversation
-      while the reply is being sent, it stays in the Inbox.
+      The conversation leaves the Inbox at once, but Gmail is asked to
+      archive it only once the reply is sent. A send that fails says so in a
+      toast with an Open button. If a new unread email syncs into the
+      conversation while the reply is being sent, it stays in the Inbox. The
+      review found that a reply that failed to send, or was undone, replaced
+      another one started in the same conversation meanwhile (after a plain
+      Send too). It now opens in a card of its own.
 
 - [x] Mark as important, or not important *(app survey, owner,
       2026-12-28)*. An action on conversations, with Undo, in the menus and

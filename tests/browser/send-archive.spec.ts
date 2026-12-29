@@ -10,6 +10,10 @@ type Win = {
   __failSend?: string;
   __newReply?: boolean;
   __refuseThreadChange?: boolean;
+  __goneThreads?: number[];
+  __holdChanges?: () => void;
+  __releaseChanges?: () => void;
+  __changesWaiting?: string[];
 };
 const calls = (page: Page) =>
   page.evaluate(() =>
@@ -120,16 +124,102 @@ test("a reply that comes in meanwhile keeps it in the Inbox", async ({ page }) =
   expect(await calls(page)).toEqual(["message_send"]);
 });
 
-test("an archive Gmail refuses says so, and it's back in the Inbox", async ({ page }) => {
+test("an archive Gmail refuses says only that, and it's back in the Inbox", async ({ page }) => {
   const { row } = await replying(page);
   await page.evaluate(() => {
-    (window as unknown as Win).__refuseThreadChange = true;
+    const w = window as unknown as Win;
+    w.__refuseThreadChange = true;
+    w.__holdChanges!();
   });
   await page.keyboard.press("ControlOrMeta+Shift+Enter");
   await expect(row).toHaveCount(0);
   await waitOver(page);
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as Win).__changesWaiting!.length))
+    .toBe(1);
+  // Not said before Gmail has done it.
+  await expect(page.getByText("conversation archived")).toHaveCount(0);
+  await page.evaluate(() => (window as unknown as Win).__releaseChanges!());
   await expect(toast(page, "Message sent, but couldn’t archive the conversation")).toBeVisible();
   await expect(row).toBeVisible();
+});
+
+test("an archive that takes long says the reply was sent", async ({ page }) => {
+  const { row } = await replying(page);
+  await page.evaluate(() => (window as unknown as Win).__holdChanges!());
+  await page.keyboard.press("ControlOrMeta+Shift+Enter");
+  await waitOver(page);
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as Win).__changesWaiting!.length))
+    .toBe(1);
+  await page.clock.fastForward(3000);
+  await expect(page.getByRole("status").getByText("Message sent", { exact: true })).toBeVisible();
+  await expect(row).toHaveCount(0);
+});
+
+test("a conversation that can't be read again isn't archived", async ({ page }) => {
+  const { row, id } = await replying(page);
+  await page.keyboard.press("ControlOrMeta+Shift+Enter");
+  await expect(row).toHaveCount(0);
+  await page.evaluate((gone) => {
+    (window as unknown as Win).__goneThreads = [Number(gone)];
+  }, id);
+  await waitOver(page);
+  await expect(toast(page, "Message sent, but couldn’t archive the conversation")).toBeVisible();
+  await expect(row).toBeVisible();
+  expect(await calls(page)).toEqual(["message_send"]);
+});
+
+test("Undo of a popped-out reply opens the reader only if it was open", async ({ page }) => {
+  const { row } = await replying(page);
+  await page.getByRole("button", { name: "Pop out" }).click();
+  const card = page.locator("section.compose-card");
+  const text = card.getByRole("textbox", { name: "Message" });
+  await textFocused(text);
+  await page.keyboard.press("ControlOrMeta+Shift+Enter");
+  await expect(row).toHaveCount(0);
+  const undo = toast(page, "Sending…").getByRole("button", { name: "Undo", exact: true });
+  await undo.click();
+  await expect(text).toContainText("The second option, please.");
+  await expect(row).toHaveAttribute("aria-selected", "true");
+
+  await page.getByRole("button", { name: "Hide reader" }).click();
+  await expect(page.getByRole("button", { name: "Show reader" })).toBeVisible();
+  await text.click();
+  await textFocused(text);
+  await page.keyboard.press("ControlOrMeta+Shift+Enter");
+  await expect(row).toHaveCount(0);
+  await undo.click();
+  await expect(text).toContainText("The second option, please.");
+  await expect(row).toBeVisible();
+  await expect(page.getByRole("button", { name: "Show reader" })).toBeVisible();
+});
+
+test("a forward has it too, and a new message only sends with the same keys", async ({ page }) => {
+  const { row, id } = await replying(page);
+  await page.getByRole("button", { name: "Pop out" }).click();
+  await page.locator("section.compose-card").getByRole("button", { name: "Discard" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Discard" }).click();
+  await page.getByRole("button", { name: "Forward", exact: true }).click();
+  const to = page.getByRole("combobox", { name: "To" });
+  await to.click();
+  await page.keyboard.type("maya@x.example,");
+  await arrow(page).click();
+  await item(page).click();
+  await expect(row).toHaveCount(0);
+  await waitOver(page);
+  const both = ["message_send", `threads_set_archived:${id}:true`];
+  await expect.poll(() => calls(page)).toEqual(both);
+
+  await page.locator("[role=listbox][aria-label=Conversations]").focus();
+  await page.keyboard.press("c");
+  await to.click();
+  await page.keyboard.type("maya@x.example,");
+  await page.getByRole("textbox", { name: "Subject" }).click();
+  await page.keyboard.insertText("Plans");
+  await page.keyboard.press("ControlOrMeta+Shift+Enter");
+  await waitOver(page);
+  await expect.poll(() => calls(page)).toEqual([...both, "message_send"]);
 });
 
 test("Send anyway goes on with Send and archive", async ({ page }) => {

@@ -183,7 +183,8 @@ export function entryById(state: ComposeState, id: number): ComposeEntry | undef
 /**
  * Puts a draft back on screen as it was (after Undo send, or when sending
  * failed): a new message (or popped-out reply) as the open card, a reply
- * in its conversation.
+ * in its conversation. If another reply was started there meanwhile, that
+ * one stays and this one opens as a card, so neither is lost.
  */
 export function reopen(
   state: ComposeState,
@@ -201,6 +202,9 @@ export function reopen(
   };
   if (e.draft.kind === "new" || e.popped)
     return { ...state, cards: [...stepAside(state.cards), back] };
+  const there = replyIn(state, e.draft.threadId);
+  if (there && there.draft.id !== e.draft.id && hasChanges(there.draft))
+    return { ...state, cards: [...stepAside(state.cards), { ...back, popped: true }] };
   const others = state.replies.filter((r) => r.draft.threadId !== e.draft.threadId);
   return { ...state, replies: [...others, back] };
 }

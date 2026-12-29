@@ -112,6 +112,21 @@ describe("compose state", () => {
     expect(replyIn(r, 3)?.error).toBe("Network error");
   });
 
+  it("puts a reply back beside another started there meanwhile", () => {
+    let s = openReply(EMPTY, reply(3));
+    const first = s.replies[0]!;
+    s = openReply(close(s, first.draft.id), reply(3));
+    const second = s.replies[0]!.draft.id;
+    // Untouched, the second makes way.
+    expect(replyIn(reopen(s, first), 3)?.draft.id).toBe(first.draft.id);
+    s = updateDraft(s, second, (d) => ({ ...d, text: "Second", html: "Second", edited: true }));
+    s = reopen(s, first, "Network error");
+    expect(replyIn(s, 3)?.draft.text).toBe("Second");
+    expect(openCardEntry(s)?.draft.id).toBe(first.draft.id);
+    expect(openCardEntry(s)?.popped).toBe(true);
+    expect(openCardEntry(s)?.error).toBe("Network error");
+  });
+
   it("keeps the note that an email may have gone until it is sent", () => {
     let s = openCard(EMPTY, newDraft(identities, 1, "me@x.example"));
     const sent = s.cards[0]!;

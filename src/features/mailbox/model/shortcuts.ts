@@ -103,7 +103,7 @@ export const SHORTCUTS: { group: string; keys: [string, string][] }[] = [
       ["a", "Reply all"],
       ["f", "Forward"],
       [accelLabel("Cmd+Enter"), "Send"],
-      [accelLabel("Shift+Cmd+Enter"), "Send and archive (a reply)"],
+      [accelLabel("Shift+Cmd+Enter"), "Send and archive (a reply or forward)"],
       ["Esc", "Minimize the message, or leave a reply's text (the reply is outlined)"],
       [accelLabel("Cmd+K"), "Link (in the message)"],
       [accelLabel("Shift+Cmd+T"), "Templates (in the message)"],

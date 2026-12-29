@@ -391,6 +391,8 @@ function useIgnoreStrayDrops() {
 /** How long without a `dragover` before a file drag counts as gone. */
 const FILE_DRAG_PAUSE_MS = 400;
 
+/** Send and archive: how long "Message sent" waits for the archive, to say both. */
+const ARCHIVE_WAIT_MS = 3000;
 /** How long the search text must stay the same before Gmail is asked. */
 const SEARCH_SETTLE_MS = 700;
 
@@ -603,7 +605,7 @@ export function Shell() {
   // Unread does (the text being edited too).
   const keepsReadHere = keepsReadRowsOf(selection.view, savedSearches);
   // The conversations of a Send and archive still on its way.
-  const [sentAway, setSentAway] = useState<ReadonlySet<ThreadId>>(new Set());
+  const [sentAway, setSentAway] = useState<readonly { thread: ThreadId }[]>([]);
   const threadsQuery = useThreads(selection, settingsKnown || !inboxShown, keepsReadHere);
   // In the Trash, a conversation only partly there gets no Trash action
   // (`markPartlyTrashed`). While the list still shows the previous view's
@@ -621,7 +623,7 @@ export function Shell() {
           dismissedNudges,
           selection.view,
         ),
-        sentAway,
+        new Set(sentAway.map((a) => a.thread)),
         selection.view,
       ),
     [threadsQuery.data, inTrashView, standingIn, dismissedNudges, sentAway, selection.view],
@@ -1885,43 +1887,58 @@ export function Shell() {
     const id = draft.threadId;
     if (id === null) return compose.send(draft);
     const archive: ThreadAction = { kind: "archive", archived: true };
-    const wasOpen = selectedId === id;
-    const back = () =>
-      setSentAway((away) => {
-        const rest = new Set(away);
-        rest.delete(id);
-        return rest;
-      });
+    const wasOpen = selectedId === id && readerOpen;
+    // One per send: a second one from the same conversation keeps it hidden.
+    const away = { thread: id };
+    const back = () => setSentAway((all) => all.filter((a) => a !== away));
     const emails = () =>
       unwrap(commands.threadGet(id)).then(
         (d) => d.messages,
         () => null,
       );
-    const before = emails();
-    setSentAway((away) => new Set([...away, id]));
+    // What the reader shows now, if it's loaded: anything newer is unseen.
+    const seen = queryClient.getQueryData<ThreadDetail>(keys.thread(id))?.messages;
+    const before = seen ? Promise.resolve(seen) : emails();
+    setSentAway((all) => [...all, away]);
     if (leavesView(archive, selection.view)) moveOn([id]);
+    const notArchived = (why: string) => {
+      back();
+      showToast({
+        tone: "error",
+        message: `Message sent, but couldn’t archive the conversation: ${why}`,
+      });
+    };
     const archiveSent = async () => {
       const [had, has] = await Promise.all([before, emails()]);
+      if (!had || !has) return notArchived("it couldn’t be read");
       // One that arrived while it was being sent hasn't been seen.
-      if (had && has?.some((m) => m.unread && !had.some((h) => h.id === m.id))) {
+      if (has.some((m) => m.unread && !had.some((h) => h.id === m.id))) {
         back();
         showToast({
           message: "Message sent. A new email came in, so the conversation stays in the Inbox.",
         });
         return;
       }
-      showToast({ message: "Message sent and conversation archived" });
-      mutateThreads({ ids: [id], action: archive })
-        .catch((error: Error) =>
-          showToast({
-            tone: "error",
-            message: `Message sent, but couldn’t archive the conversation: ${error.message}`,
-          }),
-        )
-        .finally(back);
+      let waiting = true;
+      const archived = mutateThreads({ ids: [id], action: archive }).then(
+        () => {
+          back();
+          if (waiting) showToast({ message: "Message sent and conversation archived" });
+        },
+        (error: Error) => notArchived(error.message),
+      );
+      // Offline, the archive waits for the connection. The reply has gone,
+      // so that's said, and an update waiting to restart the app goes on.
+      const late = new Promise<void>((done) => {
+        window.setTimeout(done, ARCHIVE_WAIT_MS);
+      }).then(() => "late" as const);
+      if ((await Promise.race([archived, late])) === "late") {
+        waiting = false;
+        showToast({ message: "Message sent" });
+      }
     };
     compose.send(draft, {
-      sent: () => void archiveSent(),
+      sent: archiveSent,
       undone: () => {
         back();
         // A popped-out reply is back in its own card.
