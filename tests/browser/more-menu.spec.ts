@@ -26,6 +26,23 @@ test("Create a task and Create an event open their forms from More", async ({ pa
   await task.getByRole("button", { name: "Cancel" }).click();
   await expect(task).toHaveCount(0);
   await page.getByTitle("More", { exact: true }).click();
-  await menu.getByRole("menuitem", { name: /^Create an event…/ }).click();
-  await expect(page.getByRole("dialog", { name: "New event" })).toBeVisible();
+  // By keyboard: the form takes it from the menu.
+  const event = menu.getByRole("menuitem", { name: /^Create an event…/ });
+  await event.focus();
+  await page.keyboard.press("Enter");
+  await expect(menu).toHaveCount(0);
+  await expect(page.getByRole("dialog", { name: "New event" }).getByLabel("Title")).toBeFocused();
+});
+
+test("Send again in More opens the email you sent as a new message", async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 800 });
+  await page.goto("/tests/browser/harness.html?mode=shell&rows=3");
+  await page.getByRole("option").filter({ hasText: "Lisbon in May?" }).first().click();
+  await page.getByTitle("More", { exact: true }).click();
+  const menu = page.getByRole("menu", { name: "More" });
+  await menu.getByRole("menuitem", { name: /^Send again…/ }).click();
+  await expect(menu).toHaveCount(0);
+  await expect(
+    page.getByRole("form", { name: "New message" }).getByRole("textbox", { name: "Subject" }),
+  ).toHaveText("Lisbon in May?");
 });
