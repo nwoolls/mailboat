@@ -1,0 +1,178 @@
+import { expect, type Locator, type Page, test } from "@playwright/test";
+
+/**
+ * Send and archive (0.7.0): the arrow beside a reply's Send, and ⇧⌘↩. The
+ * conversation leaves the list at once; Gmail is told to archive it only
+ * once the reply is sent, so Undo and a failed send leave it in the Inbox.
+ */
+type Win = {
+  __order?: string[];
+  __failSend?: string;
+  __newReply?: boolean;
+  __refuseThreadChange?: boolean;
+};
+const calls = (page: Page) =>
+  page.evaluate(() =>
+    ((window as unknown as Win).__order ?? []).filter((c) =>
+      /^(message_send|threads_set_archived)/.test(c),
+    ),
+  );
+const toast = (page: Page, text: string) => page.getByRole("status").filter({ hasText: text });
+const arrow = (page: Page) => page.getByRole("button", { name: "More ways to send" });
+const item = (page: Page) => page.getByRole("menuitem", { name: "Send and archive" });
+
+/** Undo send's wait goes by at once. */
+async function waitOver(page: Page) {
+  await expect(toast(page, "Sending…")).toBeVisible();
+  await page.clock.fastForward(5000);
+}
+
+/**
+ * The message's text has the keyboard for good: it takes it as it opens and
+ * again a frame later (TipTap's focus, in WebKit), which on a slow machine
+ * came after the next step and took the keyboard back from the menu.
+ */
+async function textFocused(editor: Locator) {
+  await expect(editor).toBeFocused();
+  await editor.evaluate(
+    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+  );
+}
+
+/** The Inbox's first conversation open, with a reply written in it. */
+async function replying(page: Page) {
+  await page.clock.install();
+  await page.addInitScript(() =>
+    localStorage.setItem("prefs.viewing", JSON.stringify({ markRead: "never" })),
+  );
+  await page.goto("/tests/browser/harness.html?mode=shell&rows=1&inboxRows");
+  const rows = page.getByRole("option");
+  await expect(rows.nth(1)).toBeVisible();
+  const id = (await rows.first().getAttribute("data-thread-id"))!;
+  await rows.first().click();
+  await expect(page.locator("section[data-message-id]").first()).toBeVisible();
+  await page.keyboard.press("r");
+  const editor = page.getByRole("textbox", { name: "Message" });
+  await textFocused(editor);
+  await editor.click();
+  await page.keyboard.insertText("The second option, please.");
+  return { row: page.locator(`[role=option][data-thread-id="${id}"]`), id, editor };
+}
+
+test("the arrow's menu sends, then archives", async ({ page }) => {
+  const { row, id } = await replying(page);
+  await arrow(page).click();
+  // Above the button at the window's bottom, not over it.
+  const [menu, button] = await Promise.all([
+    page.locator("[data-menu=send]").boundingBox(),
+    arrow(page).boundingBox(),
+  ]);
+  const apart = menu!.y + menu!.height <= button!.y || menu!.y >= button!.y + button!.height;
+  expect(apart).toBe(true);
+  await item(page).click();
+  await expect(row).toHaveCount(0);
+  // Nothing has gone to Gmail while Undo can still stop it.
+  expect(await calls(page)).toEqual([]);
+  await waitOver(page);
+  await expect(toast(page, "Message sent and conversation archived")).toBeVisible();
+  await expect.poll(() => calls(page)).toEqual(["message_send", `threads_set_archived:${id}:true`]);
+  await expect(row).toHaveCount(0);
+});
+
+test("Shift with the Send key does the same, and Undo brings both back", async ({ page }) => {
+  const { row, editor } = await replying(page);
+  await page.keyboard.press("ControlOrMeta+Shift+Enter");
+  await expect(row).toHaveCount(0);
+  await toast(page, "Sending…").getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(row).toHaveAttribute("aria-selected", "true");
+  await expect(editor).toContainText("The second option, please.");
+  expect(await calls(page)).toEqual([]);
+});
+
+test("a send that fails keeps it in the Inbox, and Open shows the reply", async ({ page }) => {
+  const { row, editor } = await replying(page);
+  await page.evaluate(() => {
+    (window as unknown as Win).__failSend = "No connection";
+  });
+  await page.keyboard.press("ControlOrMeta+Shift+Enter");
+  await expect(row).toHaveCount(0);
+  await expect(editor).toHaveCount(0);
+  await waitOver(page);
+  const failed = toast(page, "Couldn’t send: No connection");
+  await expect(row).toBeVisible();
+  await failed.getByRole("button", { name: "Open", exact: true }).click();
+  await expect(editor).toContainText("The second option, please.");
+  expect(await calls(page)).toEqual(["message_send"]);
+});
+
+test("a reply that comes in meanwhile keeps it in the Inbox", async ({ page }) => {
+  const { row } = await replying(page);
+  await page.keyboard.press("ControlOrMeta+Shift+Enter");
+  await expect(row).toHaveCount(0);
+  await page.evaluate(() => {
+    (window as unknown as Win).__newReply = true;
+  });
+  await waitOver(page);
+  await expect(
+    toast(page, "A new email came in, so the conversation stays in the Inbox."),
+  ).toBeVisible();
+  await expect(row).toBeVisible();
+  expect(await calls(page)).toEqual(["message_send"]);
+});
+
+test("an archive Gmail refuses says so, and it's back in the Inbox", async ({ page }) => {
+  const { row } = await replying(page);
+  await page.evaluate(() => {
+    (window as unknown as Win).__refuseThreadChange = true;
+  });
+  await page.keyboard.press("ControlOrMeta+Shift+Enter");
+  await expect(row).toHaveCount(0);
+  await waitOver(page);
+  await expect(toast(page, "Message sent, but couldn’t archive the conversation")).toBeVisible();
+  await expect(row).toBeVisible();
+});
+
+test("Send anyway goes on with Send and archive", async ({ page }) => {
+  const { row, id } = await replying(page);
+  await page.keyboard.insertText(" I’ve attached the plan.");
+  await page.keyboard.press("ControlOrMeta+Shift+Enter");
+  const line = page.getByRole("alert").filter({ hasText: "You mention an attachment" });
+  await expect(line).toBeVisible();
+  await expect(row).toBeVisible();
+  await line.getByRole("button", { name: "Send anyway" }).click();
+  await expect(row).toHaveCount(0);
+  await waitOver(page);
+  await expect.poll(() => calls(page)).toEqual(["message_send", `threads_set_archived:${id}:true`]);
+});
+
+test("Send alone never archives, and a new message has no arrow", async ({ page }) => {
+  const { row } = await replying(page);
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await waitOver(page);
+  await expect(toast(page, "Message sent")).toBeVisible();
+  await expect(row).toBeVisible();
+  expect(await calls(page)).toEqual(["message_send"]);
+  await page.locator("[role=listbox][aria-label=Conversations]").focus();
+  await page.keyboard.press("c");
+  const card = page.getByRole("form", { name: "New message" });
+  await expect(card.getByRole("button", { name: "Send", exact: true })).toBeVisible();
+  await expect(arrow(page)).toHaveCount(0);
+});
+
+test("Esc closes only the menu, in a popped-out reply too", async ({ page }) => {
+  await replying(page);
+  await arrow(page).click();
+  await expect(page.locator("[data-menu=send]")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(item(page)).toHaveCount(0);
+  await expect(arrow(page)).toBeFocused();
+  await page.getByRole("button", { name: "Pop out" }).click();
+  const card = page.locator("section.compose-card");
+  await textFocused(card.getByRole("textbox", { name: "Message" }));
+  await card.getByRole("button", { name: "More ways to send" }).click();
+  await expect(page.locator("[data-menu=send]")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(item(page)).toHaveCount(0);
+  await expect(card).toBeVisible();
+  await expect(card.getByRole("button", { name: "More ways to send" })).toBeFocused();
+});

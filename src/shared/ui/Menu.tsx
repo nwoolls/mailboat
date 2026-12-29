@@ -49,8 +49,9 @@ const FITS_WINDOW = "max-h-[calc(100vh-16px)] overflow-x-hidden overflow-y-auto 
 /**
  * Where a menu opens: below a point (the pointer, or a button's corner).
  * "end" lines the menu's right edge up with the point instead of its left.
+ * `above`: where it ends instead, without room below (`menuTop`).
  */
-export type MenuAnchor = { x: number; y: number; align?: "start" | "end" };
+export type MenuAnchor = { x: number; y: number; align?: "start" | "end"; above?: number };
 
 /** An anchor just below a button, right edges aligned. */
 export function anchorBelow(el: Element): MenuAnchor {
@@ -121,7 +122,7 @@ export function Menu({
       // The window can have shrunk past the point it opened at.
       left = Math.min(left, window.innerWidth - MENU_MARGIN - width);
       el.style.left = `${Math.max(MENU_MARGIN, left)}px`;
-      el.style.top = `${menuTop(anchor.y, el.offsetHeight, window.innerHeight)}px`;
+      el.style.top = `${menuTop(anchor.y, el.offsetHeight, window.innerHeight, anchor.above)}px`;
     };
     place();
     const onResize = () => {

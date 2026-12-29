@@ -495,6 +495,17 @@ function couldNotDelete(e: unknown) {
   });
 }
 
+/** What Send and archive does with the conversation as sending goes on. */
+export type AfterSend = {
+  /** Sent: it can be archived now. Says so itself. */
+  sent: () => void;
+  /** Not sent after all: the conversation comes back. */
+  undone: () => void;
+  failed: () => void;
+  /** Shows the conversation, where a reply that failed is open again. */
+  open: () => void;
+};
+
 /** Opens, replies and sends. Needs the accounts to know each one's address. */
 export function useComposeActions(accounts: Account[]) {
   const qc = useQueryClient();
@@ -686,7 +697,7 @@ export function useComposeActions(accounts: Account[]) {
    * Undo puts it back as it was; if sending then fails, it reopens with
    * the error.
    */
-  const send = useCallback((draft: Draft) => {
+  const send = useCallback((draft: Draft, then?: AfterSend) => {
     const entry = S.entryById(state, draft.id);
     if (!entry) return;
     // No more saving: the pending save is dropped, and one in flight is
@@ -717,22 +728,27 @@ export function useComposeActions(accounts: Account[]) {
         })
         .then(async () => {
           await dropKept(draft.id);
-          showToast({ message: "Message sent" });
+          if (then) then.sent();
+          else showToast({ message: "Message sent" });
         })
         .catch((e: unknown) => {
+          then?.failed();
+          // Its conversation was left behind, so the toast leads back to it.
+          const action = then && { label: "Open", run: then.open };
           // Only an update helps: said on the message, which is kept here.
           if (isRetired(e)) {
             const savedId = pending.savedId ?? entry.draft.savedId;
             const back = { ...entry, draft: { ...entry.draft, savedId } };
             set(S.reopen(state, back, S.sendFailure(e).error));
             void saveNow(draft.id);
+            if (action) showToast({ tone: "error", message: S.sendFailure(e).toast, action });
             return;
           }
           const failed = S.sendFailure(e);
           set(S.reopen(state, entry, failed.error, failed.maybeSent));
           // Its copy here must say that it may have been sent.
           if (kept.has(draft.id)) void saveNow(draft.id);
-          showToast({ tone: "error", message: failed.toast });
+          showToast({ tone: "error", message: failed.toast, action });
         })
         .finally(over);
     }, holdMs);
@@ -754,6 +770,7 @@ export function useComposeActions(accounts: Account[]) {
           window.clearTimeout(timer);
           const savedId = pending.savedId ?? entry.draft.savedId;
           set(S.reopen(state, { ...entry, draft: { ...entry.draft, savedId } }));
+          then?.undone();
           over();
         },
       },

@@ -95,7 +95,7 @@ describe("accelLabel", () => {
   it("uses the Mac's symbols there", () => {
     expect(accelLabel("Shift+Cmd+R", true)).toBe("⇧⌘R");
     expect(accelLabel("Ctrl+Cmd+S", true)).toBe("⌃⌘S");
-    expect(accelLabel("Cmd+Enter", true)).toBe("⌘↩");
+    expect(accelLabel("Cmd+Enter", true)).toBe("⌘↩\uFE0E");
     expect(accelLabel("Cmd+,", true)).toBe("⌘,");
   });
 

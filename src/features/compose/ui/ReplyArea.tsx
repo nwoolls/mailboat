@@ -54,7 +54,8 @@ export function ReplyArea({
   onStart: (kind: ReplyKind) => void;
   /** Turns the reply being written into another kind, keeping its text. */
   onSwitch: (id: number, kind: ReplyKind) => void;
-  onSend: (entry: ComposeEntry) => void;
+  /** `archive`: Send and archive. */
+  onSend: (entry: ComposeEntry, archive: boolean) => void;
 }) {
   const compose = useComposeState();
   const reply = replyIn(compose, detail.thread.id);
@@ -135,7 +136,7 @@ export function ReplyArea({
           inline
           onChange={(change) => updateDraft(draft.id, change)}
           onSwitchKind={canSwitchKind(draft) ? (kind) => onSwitch(draft.id, kind) : undefined}
-          onSend={() => onSend(reply)}
+          onSend={(archive) => onSend(reply, archive)}
           onDiscard={() => closeDraft(draft.id)}
           assistant={
             aiReady ? { open: assistant, shown: assistantShown, onToggle: setAssistant } : undefined

@@ -1,4 +1,5 @@
 import { expect, it } from "vitest";
+import { RETURN } from "../../../shared/lib/platform";
 import { goToView, SHORTCUTS } from "./shortcuts";
 
 it("maps Gmail's go-to letters to views", () => {
@@ -14,6 +15,14 @@ it("lists every go-to letter in the help", () => {
 
 it("lists the reading and range keys", () => {
   const listed = SHORTCUTS.flatMap((g) => g.keys.map(([k]) => k));
-  for (const k of ["↩ or o", "Space", "n / p", "PgDn / PgUp", "⇧↓ / ⇧↑", "→ or ↩", "→ / ←"])
+  for (const k of [
+    `${RETURN} or o`,
+    "Space",
+    "n / p",
+    "PgDn / PgUp",
+    "⇧↓ / ⇧↑",
+    `→ or ${RETURN}`,
+    "→ / ←",
+  ])
     expect(listed).toContain(k);
 });

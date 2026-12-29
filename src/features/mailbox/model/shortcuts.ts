@@ -1,5 +1,5 @@
 import type { MailView } from "../../../platform/tauri/bindings";
-import { IS_MAC } from "../../../shared/lib/platform";
+import { IS_MAC, RETURN } from "../../../shared/lib/platform";
 import {
   accelLabel,
   appCommands,
@@ -46,7 +46,7 @@ export const SHORTCUTS: { group: string; keys: [string, string][] }[] = [
       ["↓ / ↑", "The same"],
       ["PgDn / PgUp", "A page down / up the list"],
       ["Home / End", "First / last conversation"],
-      ["↩ or o", "Preview the selected one"],
+      [`${RETURN} or o`, "Preview the selected one"],
       ["Esc", "Clear picks, then hide the reader"],
       ["/", "Search"],
       [accelLabel("Cmd+K"), "Command palette"],
@@ -64,10 +64,10 @@ export const SHORTCUTS: { group: string; keys: [string, string][] }[] = [
     group: "Reading",
     keys: [
       // The open conversation takes the keyboard (owner, 2026-11-23).
-      ["→ or ↩", "Move into the open conversation"],
+      [`→ or ${RETURN}`, "Move into the open conversation"],
       ["↓ / ↑", "Next / previous email there, reading down a long one first"],
       ["→ / ←", "Open / close that email"],
-      ["→ or ↩", "On the reply you're writing (the last stop): back into its text"],
+      [`→ or ${RETURN}`, "On the reply you're writing (the last stop): back into its text"],
       ["PgDn / PgUp", "A page down / up the conversation, there"],
       ["Esc or ←", "Back to the list (← closes an open email first)"],
       ["Space", "Scroll down"],
@@ -103,6 +103,7 @@ export const SHORTCUTS: { group: string; keys: [string, string][] }[] = [
       ["a", "Reply all"],
       ["f", "Forward"],
       [accelLabel("Cmd+Enter"), "Send"],
+      [accelLabel("Shift+Cmd+Enter"), "Send and archive (a reply)"],
       ["Esc", "Minimize the message, or leave a reply's text (the reply is outlined)"],
       [accelLabel("Cmd+K"), "Link (in the message)"],
       [accelLabel("Shift+Cmd+T"), "Templates (in the message)"],

@@ -14683,6 +14683,9 @@ Releasing).*
       - Mark as important, or not important: a `docs/FEATURES.md` line with
         its keys. Nothing new leaves the computer but the change to Gmail,
         like a star. Demo mode can show it.
+      - Send and archive: a `docs/FEATURES.md` line with its shortcut.
+        Nothing new leaves the computer but the archive, sent to Gmail as
+        Archive does. Demo mode can show it on a reply.
       - Send-as aliases count as you: nothing on the website or in
         `docs/FEATURES.md`; a line among the smaller changes is enough.
 
@@ -14796,12 +14799,17 @@ shouldn't wait for one, it moves out again, with a note.*
       or originals) could take the same name in Downloads, so one file
       replaced the other. A name is now taken as the file is created.
 
-- [ ] Send and archive *(app survey, owner, 2026-12-28)*. A second way to
-      send a reply, which also archives the conversation. To decide: where
-      it goes beside Send, its shortcut, and what Undo send does (it should
-      bring the conversation back to the Inbox too). If the send fails, the
-      conversation must stay in the Inbox.
+- [x] Send and archive *(app survey, owner, 2026-12-28)*. A second way to
+      send a reply, which also archives the conversation. Undo send brings
+      the conversation back to the Inbox too, and if the send fails, it
+      stays in the Inbox.
       Permission: existing (`gmail.modify`). Effort: low to medium
+      Built on 2026-12-28 from a mockup: an arrow beside Send on replies and
+      forwards, with Send and archive in its menu (⇧⌘↩, or Ctrl+Shift+Enter).
+      The conversation leaves the list at once, but Gmail is asked to archive
+      it only once the reply is sent. A send that fails says so in a toast
+      with an Open button. If another email comes in to the conversation
+      while the reply is being sent, it stays in the Inbox.
 
 - [x] Mark as important, or not important *(app survey, owner,
       2026-12-28)*. An action on conversations, with Undo, in the menus and
