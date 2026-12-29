@@ -14690,6 +14690,8 @@ Releasing).*
       - Mark as important, or not important: a `docs/FEATURES.md` line with
         its keys. Nothing new leaves the computer but the change to Gmail,
         like a star. Demo mode can show it.
+      - The toolbar's More menu has more in it: check pictures that show it
+        open.
       - Send and archive: a `docs/FEATURES.md` line with its shortcut.
         Nothing new leaves the computer but the archive, sent to Gmail as
         Archive does. Demo mode can show it on a reply.
@@ -14716,11 +14718,16 @@ shouldn't wait for one, it moves out again, with a note.*
       one. In another account's mail it stays another person. A row says
       "me" once when you wrote from two of your addresses.
 
-- [ ] What the toolbar's More menu holds *(owner, 2026-12-27)*: compare it
+- [x] What the toolbar's More menu holds *(owner, 2026-12-27)*: compare it
       with the right-click menu, and decide for each action that is only in
       the right-click menu whether More should have it too. "Create a task…"
       is one of them.
       *(moved from "Later / unscheduled", owner, 2026-12-28)*
+      Built on 2026-12-28. More now has Send again (for an email you sent),
+      Create a task (once a task app is connected) and Create an event. The
+      replies, Reply with AI and Summarize stay out, as the open conversation
+      shows them. Items in More show their shortcut keys. Print is still
+      only in More, not in the right-click menu.
 
 - [ ] Calendar events over several days *(owner, 2026-12-28; follows
       0.7.0's "Create a calendar event from an email")*. The form has one

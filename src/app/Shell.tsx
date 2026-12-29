@@ -180,6 +180,7 @@ import {
   menuBarSpecs,
   type MenuState,
   menuStates,
+  moreMenu,
 } from "../features/commands/model/commands";
 import { criteriaLikeThreads, senderToBlock } from "../features/rules/model/likeThis";
 import { BlockSenderDialog } from "../features/rules/ui/BlockSenderDialog";
@@ -3357,33 +3358,25 @@ export function Shell() {
       )}
       {moreAnchor && targets.length > 0 && (
         <Menu anchor={moreAnchor} onClose={() => setMoreAnchor(null)} label="More">
-          {[
-            // Toolbar buttons that didn't fit, in the order they left it.
-            ...OVERFLOW_ORDER.slice(0, overflow).flatMap((id) =>
-              conversationList.filter((c) => c.id === id),
-            ),
-            ...conversationList.filter(
-              (c) =>
-                ["important", "mute", "filterLike", "block", "original", "print"].includes(c.id) ||
-                // Only for an email you sent, as in the right-click menu.
-                (c.id === "saveAsTemplate" && c.enabled),
-            ),
-          ].map((c, i) => (
-            <Fragment key={c.id}>
-              {c.id === "filterLike" && i > 0 && <MenuSeparator />}
-              <MenuItem
-                icon={commandIcon(c) ?? MoreIcon}
-                disabled={!c.enabled}
-                hint={OVERFLOW_ORDER.some((o) => o === c.id) ? c.key : undefined}
-                onSelect={() => {
-                  setMoreAnchor(null);
-                  // Labels opens its picker under More, where the menu was,
-                  // as `l` does, so it follows that button too.
-                  runCommand(c.id, targets);
-                }}
-              >
-                {c.title}
-              </MenuItem>
+          {moreMenu(conversationList, OVERFLOW_ORDER.slice(0, overflow)).map((group, i) => (
+            <Fragment key={group[0]!.id}>
+              {i > 0 && <MenuSeparator />}
+              {group.map((c) => (
+                <MenuItem
+                  key={c.id}
+                  icon={commandIcon(c) ?? MoreIcon}
+                  disabled={!c.enabled}
+                  hint={c.key}
+                  onSelect={() => {
+                    setMoreAnchor(null);
+                    // Labels opens its picker under More, where the menu was,
+                    // as `l` does, so it follows that button too.
+                    runCommand(c.id, targets);
+                  }}
+                >
+                  {c.title}
+                </MenuItem>
+              ))}
             </Fragment>
           ))}
         </Menu>

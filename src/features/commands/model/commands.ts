@@ -344,6 +344,36 @@ export const MENU_BAR: MenuSpec[] = [
   { title: "Help", items: ["whatsNew"] },
 ];
 
+/** What the More menu holds besides `moved`, a line between the groups. */
+const MORE_MENU: { always: ConversationCommandId[]; whenEnabled: ConversationCommandId[] }[] = [
+  { always: [], whenEnabled: ["sendAgain", "createTask", "createEvent"] },
+  { always: ["important", "mute"], whenEnabled: [] },
+  { always: ["filterLike", "block", "original", "print"], whenEnabled: ["saveAsTemplate"] },
+];
+
+/**
+ * The toolbar's More menu, in groups: the toolbar's own buttons that didn't
+ * fit (`moved`, in the order they left it), then what has no button on
+ * screen. Not the replies, Reply with AI or Summarize, which the open
+ * conversation shows (owner, 2026-12-28). Those that don't apply to every
+ * selection (`whenEnabled`) are left out then, as in the right-click menu.
+ */
+export function moreMenu(
+  commands: Command[],
+  moved: readonly ConversationCommandId[],
+): Command[][] {
+  return [
+    moved.flatMap((id) => commands.filter((c) => c.id === id)),
+    ...MORE_MENU.map(({ always, whenEnabled }) =>
+      commands.filter(
+        ({ id, enabled, unlisted }) =>
+          always.some((a) => a === id) ||
+          (enabled && !unlisted && whenEnabled.some((w) => w === id)),
+      ),
+    ),
+  ].filter((group) => group.length > 0);
+}
+
 /** What a list of every command (shortcuts, IDs) passes for no conversation. */
 export const NO_CONVERSATION = {
   editing: false,
