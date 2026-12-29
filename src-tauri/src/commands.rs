@@ -616,7 +616,7 @@ pub async fn threads_load_older(
         // A search naming Spam or Trash takes them in (as `threads_list`).
         view => (accounts, mail_core::db::local_search::search_box_view(view)),
     };
-    let ids: Vec<AccountId> = match accounts {
+    let ids: Vec<AccountId> = match query::covered(&state.db.conn(), &accounts, &view)? {
         AccountFilter::All => accounts::list(&state.db.conn())?
             .into_iter()
             .map(|a| a.id)
@@ -2054,7 +2054,8 @@ pub async fn subscriptions_fill(
     state: State<'_, AppState>,
     accounts: AccountFilter,
 ) -> CmdResult<Vec<subscriptions::FillProgress>> {
-    let ids = match accounts {
+    let covered = query::in_all_accounts(&state.db.conn(), &accounts)?;
+    let ids = match covered {
         AccountFilter::All => {
             let all = accounts::list(&state.db.conn())?;
             all.into_iter().map(|a| a.id).collect()
@@ -2539,6 +2540,18 @@ pub fn account_set_notifications(
     )?)
 }
 
+/// Shows an account's mail in All accounts, or leaves it out (Settings →
+/// Accounts).
+#[tauri::command]
+#[specta::specta]
+pub fn account_set_in_all(
+    state: State<'_, AppState>,
+    account_id: AccountId,
+    on: bool,
+) -> CmdResult<Account> {
+    Ok(accounts::set_in_all(&state.db.conn(), account_id, on)?)
+}
+
 /// Saves how the AI writing assistant writes for an account (Settings → AI
 /// → Writing style); at most `AppInfo::writing_style_max` characters.
 #[tauri::command]
@@ -2946,7 +2959,8 @@ pub async fn spam_empty(
     state: State<'_, AppState>,
     accounts: AccountFilter,
 ) -> CmdResult<mail_core::actions::EmptiedSpam> {
-    let ids: Vec<AccountId> = match accounts {
+    let covered = query::in_all_accounts(&state.db.conn(), &accounts)?;
+    let ids: Vec<AccountId> = match covered {
         AccountFilter::All => accounts::list(&state.db.conn())?
             .into_iter()
             .map(|a| a.id)
@@ -2994,6 +3008,7 @@ mod tests {
             writing_style: String::new(),
             moving: false,
             notifications: true,
+            in_all: true,
         }
     }
 

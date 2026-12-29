@@ -14700,6 +14700,9 @@ Releasing).*
       - Notifications for each account: a `docs/FEATURES.md` line. Nothing
         new leaves the computer. Demo mode can show it in Settings →
         Accounts.
+      - Show in All accounts: a `docs/FEATURES.md` line next to it, saying
+        that search still covers the account. Nothing new leaves the
+        computer.
 
 ### Added while the paid option waits
 
@@ -14739,7 +14742,7 @@ shouldn't wait for one, it moves out again, with a note.*
       reading the last day of a range. Mockup first.
       *(moved from "Later / unscheduled", owner, 2026-12-28)*
 
-- [ ] Leave an account out of the unified folders *(owner, 2026-12-23)*:
+- [x] Leave an account out of the unified folders *(owner, 2026-12-23)*:
       a setting per account in Settings → Accounts. The account keeps
       syncing and keeps its own section in the sidebar, but its mail
       stays out of the unified Inbox, Starred and the other unified
@@ -14753,6 +14756,9 @@ shouldn't wait for one, it moves out again, with a note.*
       Dock badge leaves the account out too, as it matches the unified
       Inbox. Its notifications have a switch of their own (below), and
       search and saved searches over all accounts still find its mail.)*
+      Built on 2026-12-28. The last account shown there can't be left out.
+      A clicked notification of a left-out account's mail opens that
+      account's own Inbox.
 
 - [ ] Turn an account off without removing it *(owner, 2026-12-23)*: a
       setting per account in Settings → Accounts. An account that's off

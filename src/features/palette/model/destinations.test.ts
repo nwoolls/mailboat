@@ -13,6 +13,7 @@ const account = (id: number, email: string): Account => ({
   writingStyle: "",
   moving: false,
   notifications: true,
+  inAll: true,
 });
 const label = (id: number, accountId: number, name: string): Label => ({
   id,

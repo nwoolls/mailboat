@@ -806,6 +806,11 @@ if (summaryLive)
     lastSyncAt: Date.now(),
   });
 
+/** A clicked notification's conversation opens (`&syncEvents`). */
+(window as unknown as { __openNotified: (id: number) => Promise<void> }).__openNotified = (
+  threadId,
+) => emit("notification-opened-event", { threadId });
+
 /** What Rust says once Google no longer accepts this copy's client. */
 const RETIRED = {
   kind: "client_retired",
@@ -975,6 +980,8 @@ const OWN_PICTURE = squarePicture("#e76f51");
 
 /** Accounts whose notifications are off (`account_set_notifications`). */
 const silencedIds = new Set<number>();
+/** Accounts left out of All accounts (`account_set_in_all`). */
+const leftOutIds = new Set<number>();
 
 const shellAccounts = () => {
   const list =
@@ -988,7 +995,7 @@ const shellAccounts = () => {
     onboardingParams.get("photos") === "demo"
       ? list.map((a) => (a.id === account.id ? { ...a, avatarUrl: OWN_PICTURE } : a))
       : list
-  ).map((a) => ({ ...a, notifications: !silencedIds.has(a.id) }));
+  ).map((a) => ({ ...a, notifications: !silencedIds.has(a.id), inAll: !leftOutIds.has(a.id) }));
   // `&calendar=0`, until an account signs in again.
   const allowed = calendarGranted
     ? pictured
@@ -1571,6 +1578,13 @@ const answer = (cmd: string, args: unknown): unknown => {
       record(`account_set_notifications:${accountId}:${on}`);
       if (on) silencedIds.delete(accountId);
       else silencedIds.add(accountId);
+      return shellAccounts().find((a) => a.id === accountId);
+    }
+    case "account_set_in_all": {
+      const { accountId, on } = args as { accountId: number; on: boolean };
+      record(`account_set_in_all:${accountId}:${on}`);
+      if (on) leftOutIds.delete(accountId);
+      else leftOutIds.add(accountId);
       return shellAccounts().find((a) => a.id === accountId);
     }
     case "account_remove":

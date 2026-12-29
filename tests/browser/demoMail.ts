@@ -40,6 +40,7 @@ export const account = {
   writingStyle: "",
   moving: false,
   notifications: true,
+  inAll: true,
 };
 export const me: Person = { name: personal.name, email: personal.email };
 export const identity = {

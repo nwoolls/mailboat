@@ -29,6 +29,7 @@ import {
   useSetOpenAtLogin,
   useSaveAppSettings,
   useSetAccountColor,
+  useSetAccountInAll,
   useSetAccountNotifications,
   useLicense,
   useSmtpIdentities,
@@ -439,6 +440,10 @@ function AccountGroup({
   const colors = useAppInfo().data?.accountColors ?? [];
   const setColor = useSetAccountColor();
   const setNotifications = useSetAccountNotifications();
+  const setInAll = useSetAccountInAll();
+  const others = (useAccounts().data ?? []).filter((a) => a.id !== account.id);
+  // All accounts always shows at least one.
+  const lastInAll = account.inAll && !others.some((a) => a.inAll);
   // Settings → Notifications: off there is off for every account.
   const notifies = useAppSettings().data?.newMailNotifications ?? true;
   // Gmail's own; those with their own mail server have a row of their own.
@@ -499,6 +504,31 @@ function AccountGroup({
           }
         />
       </Row>
+      {others.length > 0 && (
+        <Row
+          label="Show in All accounts"
+          description={
+            lastInAll
+              ? "All accounts needs at least one account."
+              : "Search finds its mail either way."
+          }
+        >
+          <Toggle
+            label={`Show ${account.email} in All accounts`}
+            on={account.inAll}
+            disabled={lastInAll}
+            onChange={(on) =>
+              setInAll.mutate(
+                { account: account.id, on },
+                {
+                  onError: (e) =>
+                    showToast({ tone: "error", message: `Couldn’t save: ${errorText(e)}` }),
+                },
+              )
+            }
+          />
+        </Row>
+      )}
       <Row label="Sync" description={syncHint(state, undefined, account.moving)}>
         <Button onClick={() => void commands.syncNow([account.id])}>Sync now</Button>
       </Row>
@@ -715,8 +745,8 @@ export function NotificationsSection() {
           label="Unread count"
           description={
             PLATFORM === "linux"
-              ? "The sidebar’s count, for all your accounts. Some desktops don’t show a count."
-              : "The sidebar’s count, for all your accounts."
+              ? "The same count as the sidebar. Some desktops don’t show a count."
+              : "The same count as the sidebar."
           }
         >
           <Segmented

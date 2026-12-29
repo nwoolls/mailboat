@@ -1219,6 +1219,20 @@ export function useSetAccountNotifications() {
   });
 }
 
+/** Shows an account's mail in All accounts, or leaves it out (Settings → Accounts). */
+export function useSetAccountInAll() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ account, on }: { account: AccountId; on: boolean }) =>
+      unwrap(commands.accountSetInAll(account, on)),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: keys.accounts });
+      void qc.invalidateQueries({ queryKey: ["threads"] });
+      void qc.invalidateQueries({ queryKey: ["subscriptions"] });
+    },
+  });
+}
+
 /** Saves how the AI writing assistant writes for an account. */
 export function useSetWritingStyle() {
   const qc = useQueryClient();

@@ -977,3 +977,9 @@ CREATE TABLE IF NOT EXISTS nudges_dismissed (
 pub const MIGRATION_V48: &str = r#"
 ALTER TABLE accounts ADD COLUMN notifications INTEGER NOT NULL DEFAULT 1;
 "#;
+
+/// Whether an account's mail is in the folders of All accounts (Settings →
+/// Accounts → Show in All accounts).
+pub const MIGRATION_V49: &str = r#"
+ALTER TABLE accounts ADD COLUMN in_all INTEGER NOT NULL DEFAULT 1;
+"#;

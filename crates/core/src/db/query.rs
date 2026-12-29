@@ -225,6 +225,49 @@ pub fn list_threads(conn: &Connection, query: &ListQuery) -> Result<ThreadPage> 
     list(conn, query, false, &CategorySplit::default())
 }
 
+/// The accounts All accounts covers: all of them, less any left out in
+/// Settings → Accounts. Other filters are as given.
+pub fn in_all_accounts(conn: &Connection, accounts: &AccountFilter) -> Result<AccountFilter> {
+    if *accounts != AccountFilter::All {
+        return Ok(accounts.clone());
+    }
+    let mut stmt = conn.prepare("SELECT id, in_all FROM accounts ORDER BY sort_order, id")?;
+    let all: Vec<(AccountId, bool)> = stmt
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(if all.iter().all(|(_, shown)| *shown) {
+        AccountFilter::All
+    } else {
+        AccountFilter::Only(
+            all.into_iter()
+                .filter_map(|(id, shown)| shown.then_some(id))
+                .collect(),
+        )
+    })
+}
+
+/// The accounts a view covers: a folder over all accounts leaves out those
+/// `in_all_accounts` does, while a search (saved ones too) finds mail in
+/// every account.
+pub fn covered(
+    conn: &Connection,
+    accounts: &AccountFilter,
+    view: &MailView,
+) -> Result<AccountFilter> {
+    match view {
+        MailView::System { .. }
+        | MailView::AllMail
+        | MailView::Archive
+        | MailView::ToReply
+        | MailView::Waiting
+        | MailView::InboxCategory { .. } => in_all_accounts(conn, accounts),
+        MailView::UserLabel { .. }
+        | MailView::Search { .. }
+        | MailView::SavedSearch { .. }
+        | MailView::SavedSearchDraft { .. } => Ok(accounts.clone()),
+    }
+}
+
 /// `list_threads`, with the Inbox split into categories as the settings
 /// say (`MailView::InboxCategory`): what the app's list asks for.
 pub fn list_threads_split(
@@ -281,6 +324,10 @@ fn list(
     visible: bool,
     split: &CategorySplit,
 ) -> Result<ThreadPage> {
+    let query = &ListQuery {
+        accounts: covered(conn, &query.accounts, &query.view)?,
+        ..query.clone()
+    };
     let last = if visible {
         VISIBLE_LAST
     } else {
@@ -1201,9 +1248,9 @@ pub fn category_counts(
     Ok(out)
 }
 
-/// Unread conversations across every account, for the Dock badge: in an
-/// Inbox, or anywhere (Spam and Trash left out either way). Same rules as
-/// the sidebar's counts, so All Inboxes and the badge agree.
+/// Unread conversations in All accounts, for the Dock badge: in an Inbox,
+/// or anywhere (Spam and Trash left out either way). Same rules as the
+/// sidebar's counts, so All Inboxes and the badge agree.
 /// With Inbox categories on for an account, its Inbox count is Primary's.
 pub fn unread_threads(conn: &Connection, inbox_only: bool, split: &CategorySplit) -> Result<u32> {
     let inbox = if inbox_only {
@@ -1212,7 +1259,9 @@ pub fn unread_threads(conn: &Connection, inbox_only: bool, split: &CategorySplit
         String::new()
     };
     let sql = format!(
-        "SELECT COUNT(*) FROM threads t WHERE t.unread_count > 0 {inbox} AND {IN_ALL_MAIL}"
+        "SELECT COUNT(*) FROM threads t
+         WHERE t.unread_count > 0 {inbox} AND {IN_ALL_MAIL}
+           AND t.account_id IN (SELECT id FROM accounts WHERE in_all)"
     );
     Ok(conn.query_row(&sql, [], |r| r.get(0))?)
 }

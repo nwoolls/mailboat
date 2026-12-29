@@ -18,6 +18,7 @@ use rusqlite::{params_from_iter, types::Value, Connection};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
+use crate::db::query::in_all_accounts;
 use crate::db::{placeholders, Db};
 use crate::error::Result;
 use crate::gmail::GmailClient;
@@ -74,7 +75,7 @@ pub struct FillProgress {
 /// first (then by name).
 pub fn list(conn: &Connection, accounts: &AccountFilter, now: i64) -> Result<Vec<Subscription>> {
     let mut values = vec![Value::Integer(now - DAYS * DAY_MS)];
-    let filter = match accounts {
+    let filter = match &in_all_accounts(conn, accounts)? {
         AccountFilter::All => String::new(),
         AccountFilter::Only(ids) if ids.is_empty() => return Ok(vec![]),
         AccountFilter::Only(ids) => {

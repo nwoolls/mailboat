@@ -881,6 +881,72 @@ fn dock_badge_counts_unread_in_every_account() {
     assert_eq!(anywhere, 3);
 }
 
+/// Settings → Accounts → Show in All accounts: an account left out isn't in
+/// the folders over all accounts, their Subscriptions or the Dock badge. Its
+/// own folders and a search over all accounts still have its mail.
+#[test]
+fn an_account_left_out_of_all_accounts() {
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "sub-a", "me@home.example");
+    let b = add_account(&db, "sub-b", "me@work.example.com");
+    for account in [a.id, b.id] {
+        for (t, m, labels) in [
+            ("t1", "m1", vec!["INBOX", "UNREAD", "STARRED"]),
+            ("t2", "m2", vec!["SENT"]),
+        ] {
+            store::upsert_thread(
+                &mut db.conn(),
+                account,
+                &thread(t, m, "x@y.example", "Hi", 1_000, &labels),
+            )
+            .unwrap();
+        }
+    }
+    let of = |accounts: AccountFilter, view: MailView| -> Vec<AccountId> {
+        let mut ids: Vec<_> = list(&db, accounts, view)
+            .iter()
+            .map(|t| t.account_id)
+            .collect();
+        ids.sort();
+        ids
+    };
+    let star = || MailView::System {
+        label: SystemLabel::Starred,
+    };
+    let badge =
+        || query::unread_threads(&db.conn(), false, &query::CategorySplit::default()).unwrap();
+    assert_eq!(of(AccountFilter::All, INBOX), [a.id, b.id]);
+    assert_eq!(badge(), 2);
+
+    assert!(
+        !accounts::set_in_all(&db.conn(), b.id, false)
+            .unwrap()
+            .in_all
+    );
+    assert_eq!(of(AccountFilter::All, INBOX), [a.id]);
+    assert_eq!(of(AccountFilter::All, star()), [a.id]);
+    assert_eq!(of(AccountFilter::All, MailView::Archive), [a.id]);
+    assert_eq!(of(AccountFilter::All, MailView::AllMail), [a.id, a.id]);
+    assert_eq!(badge(), 1);
+    assert_eq!(of(AccountFilter::Only(vec![b.id]), INBOX), [b.id]);
+    let search = MailView::Search {
+        text: "Hi".into(),
+        with_spam_trash: false,
+    };
+    assert_eq!(
+        of(AccountFilter::All, search),
+        [a.id, a.id, b.id, b.id],
+        "search covers every account"
+    );
+
+    // The last one shown there stays.
+    assert!(accounts::set_in_all(&db.conn(), a.id, false).is_err());
+    assert_eq!(of(AccountFilter::All, INBOX), [a.id]);
+    // Removing it shows the others there again.
+    accounts::remove(&db.conn(), a.id).unwrap();
+    assert_eq!(of(AccountFilter::All, INBOX), [b.id]);
+}
+
 /// Every conversation the Inbox lists is in exactly one category, and no
 /// other conversation is in any, including a conversation whose only Inbox
 /// email is in the Trash while a reply is archived: the Inbox lists it, by

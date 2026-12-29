@@ -141,6 +141,7 @@ import { dismissToast, showToast, toastUndo, useToast } from "../shared/lib/toas
 import { Toast } from "../shared/ui/Toast";
 import {
   ALL_INBOXES,
+  inAllAccounts,
   type Selection,
   selectionKey,
   selectionNeedsAccount,
@@ -541,17 +542,16 @@ export function Shell() {
     anyCategoriesOn(inboxCategorySettings ?? [], accountIds),
   );
   const categoryCounts = categoryCountsQuery.data;
+  // The accounts its folder covers, for its category tabs and their counts.
+  const allCounted = useMemo(() => inAllAccounts(accountList, { kind: "all" }), [accountList]);
+  const countedAccounts =
+    baseSelection.accounts.kind === "all" ? allCounted : baseSelection.accounts;
   const allTabs = search.trim()
     ? null
-    : inboxTabs(
-        baseSelection.view,
-        baseSelection.accounts,
-        inboxCategorySettings ?? [],
-        accountIds,
-      );
+    : inboxTabs(baseSelection.view, countedAccounts, inboxCategorySettings ?? [], accountIds);
   // Kept as the same array while its tabs are the same, for the listeners.
   const tabsKey =
-    allTabs && categoryCounts && !inboxEmpty(categoryCounts, baseSelection.accounts)
+    allTabs && categoryCounts && !inboxEmpty(categoryCounts, countedAccounts)
       ? allTabs.join(",")
       : "";
   const tabs = useMemo(() => (tabsKey ? (tabsKey.split(",") as Category[]) : null), [tabsKey]);
@@ -696,7 +696,7 @@ export function Shell() {
   // isn't empty).
   const categoryNote =
     emptyView.kind === "inboxCategory" && tabs
-      ? emptyCategoryNote(categoryCounts ?? [], baseSelection.accounts, tabs, emptyView.category)
+      ? emptyCategoryNote(categoryCounts ?? [], countedAccounts, tabs, emptyView.category)
       : null;
   // Without tabs (Inbox zero, or the counts not in yet), an empty category
   // is the empty Inbox: "All caught up".
@@ -1830,18 +1830,30 @@ export function Shell() {
   }, []);
   // A clicked new-mail notification opens its conversation, as in Mail:
   // in the list if it's there, otherwise from the Inbox (Settings, if
-  // open, makes way). Read through a ref so the listener stays put.
+  // open, makes way): All Inboxes, or its account's own if All accounts
+  // leaves that out. Read through a ref so the listener stays put.
   const openNotified = useRef<(id: ThreadId) => void>(() => {});
   useEffect(() => {
     openNotified.current = (id) => {
-      setSettings(null);
-      setSubscriptions(null);
-      if (!threads.some((t) => t.id === id))
-        goTo(onlyAccount ? systemSelection("inbox", onlyAccount.id) : ALL_INBOXES);
-      setChecked(NONE);
-      setSelectedId(id);
-      setCursorId(id);
-      setReaderOpen(true);
+      const listed = threads.some((t) => t.id === id);
+      const open = (account?: AccountId) => {
+        setSettings(null);
+        setSubscriptions(null);
+        if (!listed) {
+          const out = accountList.some((a) => a.id === account && !a.inAll);
+          const own = out ? account : onlyAccount?.id;
+          goTo(own === undefined ? ALL_INBOXES : systemSelection("inbox", own));
+        }
+        setChecked(NONE);
+        setSelectedId(id);
+        setCursorId(id);
+        setReaderOpen(true);
+      };
+      if (listed || accountList.every((a) => a.inAll)) return open();
+      void unwrap(commands.threadGet(id)).then(
+        (detail) => open(detail.thread.accountId),
+        () => open(),
+      );
     };
   });
   useEffect(() => {
@@ -2939,7 +2951,7 @@ export function Shell() {
                   <CategoryTabs
                     tabs={tabs}
                     open={openCategory}
-                    unread={(c) => categoryUnread(categoryCounts ?? [], baseSelection.accounts, c)}
+                    unread={(c) => categoryUnread(categoryCounts ?? [], countedAccounts, c)}
                     onOpen={showCategory}
                   />
                 )}

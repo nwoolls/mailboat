@@ -603,6 +603,11 @@ export const commands = {
 	/**  Turns an account's notifications on or off (Settings → Accounts). */
 	accountSetNotifications: (accountId: AccountId, on: boolean) => typedError<Account, AppError>(__TAURI_INVOKE("account_set_notifications", { accountId, on })),
 	/**
+	 *  Shows an account's mail in All accounts, or leaves it out (Settings →
+	 *  Accounts).
+	 */
+	accountSetInAll: (accountId: AccountId, on: boolean) => typedError<Account, AppError>(__TAURI_INVOKE("account_set_in_all", { accountId, on })),
+	/**
 	 *  Saves how the AI writing assistant writes for an account (Settings → AI
 	 *  → Writing style); at most `AppInfo::writing_style_max` characters.
 	 */
@@ -1040,6 +1045,11 @@ export type Account = {
 	 *  on for new mail at all.
 	 */
 	notifications: boolean,
+	/**
+	 *  Whether its mail is in the folders of All accounts (Settings →
+	 *  Accounts). Search finds it either way.
+	 */
+	inAll: boolean,
 };
 
 /**  Which accounts a query covers. A single-account view is `Only` with one ID. */

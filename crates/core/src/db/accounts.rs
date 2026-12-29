@@ -21,7 +21,7 @@ pub struct NewAccount<'a> {
 }
 
 const COLUMNS: &str =
-    "id, email, display_name, avatar_url, color, oauth_client, granted_scopes, writing_style, moving_from IS NOT NULL, notifications";
+    "id, email, display_name, avatar_url, color, oauth_client, granted_scopes, writing_style, moving_from IS NOT NULL, notifications, in_all";
 
 fn from_row(row: &Row<'_>) -> rusqlite::Result<Account> {
     Ok(Account {
@@ -35,6 +35,7 @@ fn from_row(row: &Row<'_>) -> rusqlite::Result<Account> {
         writing_style: row.get(7)?,
         moving: row.get(8)?,
         notifications: row.get(9)?,
+        in_all: row.get(10)?,
     })
 }
 
@@ -298,6 +299,30 @@ pub fn set_notifications(conn: &Connection, id: AccountId, on: bool) -> Result<A
     get(conn, id)
 }
 
+/// Shows an account's mail in the folders of All accounts, or leaves it
+/// out. The last one there stays, as those folders would hold nothing.
+pub fn set_in_all(conn: &Connection, id: AccountId, on: bool) -> Result<Account> {
+    let tx = conn.unchecked_transaction()?;
+    let changed = tx.execute(
+        "UPDATE accounts SET in_all = ?2 WHERE id = ?1",
+        params![id, on],
+    )?;
+    if changed == 0 {
+        return Err(CoreError::NotFound(format!("account {}", id.0)));
+    }
+    if !tx.query_row(
+        "SELECT EXISTS (SELECT 1 FROM accounts WHERE in_all)",
+        [],
+        |r| r.get::<_, bool>(0),
+    )? {
+        return Err(CoreError::Invalid(
+            "All accounts needs at least one account".into(),
+        ));
+    }
+    tx.commit()?;
+    get(conn, id)
+}
+
 /// The longest writing style, in characters. It goes into every writing
 /// request, and Apple's on-device model reads about 4,000 tokens in all,
 /// so it stays a few sentences (about 75 tokens) and leaves the room to
@@ -330,6 +355,12 @@ pub fn set_writing_style(conn: &Connection, id: AccountId, style: &str) -> Resul
 pub fn remove(conn: &Connection, id: AccountId) -> Result<()> {
     let tx = conn.unchecked_transaction()?;
     tx.execute("DELETE FROM accounts WHERE id = ?1", [id])?;
+    // It was the last one shown in All accounts: the others are, again.
+    tx.execute(
+        "UPDATE accounts SET in_all = 1
+         WHERE NOT EXISTS (SELECT 1 FROM accounts WHERE in_all)",
+        [],
+    )?;
     let mut settings = crate::settings::load(&tx)?;
     let before = settings.mcp.clone();
     settings.mcp.read.retain(|a| *a != id);

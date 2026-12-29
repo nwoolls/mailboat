@@ -66,6 +66,9 @@ pub struct Account {
     /// Whether it shows notifications (Settings → Accounts), while they're
     /// on for new mail at all.
     pub notifications: bool,
+    /// Whether its mail is in the folders of All accounts (Settings →
+    /// Accounts). Search finds it either way.
+    pub in_all: bool,
 }
 
 /// Optional Google permissions, by the feature that needs them.
