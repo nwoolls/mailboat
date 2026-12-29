@@ -1,7 +1,7 @@
 #!/bin/sh
 # Quick checks while working (`bun run check:quick`): only the parts the
 # uncommitted changes touch, and only the fast tests. `bun run check` runs
-# everything, and is the rule before every push.
+# everything. AGENTS.md says what to run before a push.
 #
 # Always: the app's name only in brand.json (scripts/check-brand.ts).
 # Always: the version README.md names (scripts/check-readme.ts).
@@ -61,4 +61,4 @@ fi
 if ! $web && ! $rust; then
   echo "check:quick: nothing to check in the changed files (docs only?)"
 fi
-echo "check:quick: passed. Run \`bun run check\` before pushing."
+echo "check:quick: passed. AGENTS.md says what to run before a push."

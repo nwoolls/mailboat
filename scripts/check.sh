@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Everything, before every commit (`bun run check`). The web and Rust checks
+# Everything (`bun run check`); AGENTS.md says when it's needed. The web and
+# Rust checks
 # run side by side (they print in turn when both are done), then the browser
 # tests on 4 workers. The browser tests never run beside a Rust build: their
 # timing tests fail more often on a busy Mac (docs/ROADMAP.md → Flaky

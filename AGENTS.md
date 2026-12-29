@@ -11,13 +11,23 @@ Agents write all the code, so:
 - Before each commit, run `bun run check:quick` (seconds to about a minute)
   and the tests for what changed, browser tests included. Never commit code
   without them passing.
-- Before each push, run the full `bun run check` once, on the tree that will
-  be pushed: review fixes in and `origin/main` merged. Never push code
-  without it passing. Only docs changed since it passed: no need to run it
-  again. (Owner, 2026-12-29: it used to run before every commit.)
-- A commit or push with no code in it (only docs such as `docs/`,
-  `README.md` or this file) needs only `bun run check:privacy` (seconds),
-  because docs are where real mail details leak most easily.
+- Before each push, run the tests for all the code the branch changed, once,
+  on the tree that will be pushed: review fixes in and `origin/main` merged.
+  Never push code without them passing. Run a test only if the code under it
+  changed (owner, 2026-12-29; the full check used to run before every
+  commit):
+
+  | The branch changed | Run before the push |
+  |---|---|
+  | Only docs (`docs/`, `README.md`, this file, changesets), or only comments or a printed message in a script | `bun run check:privacy` (seconds; docs are where real mail details leak most easily), and `bun run fmt:check` |
+  | Only the website | `bun run check:web` |
+  | Only scripts or tooling | `bun run check:web`, and run the script itself |
+  | Only Rust, with `bindings.ts` unchanged | `bun run check:rust`, then `bun run check:web` (the browser tests fake the Rust side) |
+  | Anything in `src/`, `tests/browser/` or `demo/`, or the web dependencies or build | The full `bun run check` |
+
+  In doubt, run the full check. If something changes after it passes, run
+  only what that change calls for. CI runs its own checks on every pull
+  request.
 - Explain decisions in plain language. Never leave the owner to debug by hand.
 
 ## Real mail never goes in the repository
@@ -308,7 +318,7 @@ Nothing goes to `main` directly. For each piece of work:
    (the checks and commit rules above still apply), and push the branch.
    Before every push (the first one too), bring the branch up to date:
    `git fetch origin`, then `git merge origin/main`, resolve any conflict,
-   and then run the full check, once (see the top of this file). Merge, don't
+   and then run the checks for a push (see the top of this file). Merge, don't
    rebase: a rebased branch needs a force push, which is never allowed.
    Other sessions merge work all day, and a branch is often hours old by
    the time its reviews are done, so a branch pushed without this tends to
@@ -398,7 +408,7 @@ shipped and the workaround is gone.
 | Install JS deps | `bun install` |
 | Run the app | `bun tauri dev` |
 | Quick checks while working (what changed, fast tests only) | `bun run check:quick` |
-| Everything (run before every push) | `bun run check` |
+| Everything (before a push that changes the UI; see the top of this file) | `bun run check` |
 | Web checks only (format, lint, types, brand, Vitest) | `bun run check:web` |
 | The app's name only in `brand.json` | `bun run check:brand` |
 | The README's version notice against `package.json` | `bun run check:readme` |
