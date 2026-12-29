@@ -67,6 +67,12 @@ describe("Mark unread from here", () => {
     expect(unreadFromHere(messages, 2)).toEqual([2, 5]);
   });
 
+  it("takes in emoji reactions, though the reader folds them", () => {
+    const messages = [email(1), email(2), email(3, { reaction: { emoji: "👍", on: 1 } })];
+    expect(unreadFromHere(messages, 2)).toEqual([2, 3]);
+    expect(deleteTakesConversation([messages[0]!, messages[2]!], 1)).toBe(false);
+  });
+
   it("goes by date, not by the order given", () => {
     const messages = [email(3), email(1), email(2)];
     expect(unreadFromHere(messages, 2)).toEqual([3, 2]);

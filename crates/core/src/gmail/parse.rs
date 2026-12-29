@@ -197,17 +197,11 @@ pub fn calendar_part(payload: &MessagePart) -> Option<CalendarPart> {
 
 /// The emoji, when the message is one of Gmail's reactions
 /// (`mail::reaction`): the message itself or one of its parts. Not in a file
-/// or an email attached to it, and not when it brings files of its own,
-/// which the emoji alone would hide.
+/// or an email attached to it, and not when it brings an invitation or files
+/// of its own, which the emoji alone would hide.
 pub fn reaction(payload: &MessagePart, attachments: &[IncomingAttachment]) -> Option<String> {
     use crate::mail::reaction::{read, MIME_TYPE};
-    if attachments
-        .iter()
-        .any(|a| !a.inline && !a.mime_type.eq_ignore_ascii_case(MIME_TYPE))
-    {
-        return None;
-    }
-    read(&inline_text(payload, MIME_TYPE, &|part| {
+    let part = inline_part(payload, MIME_TYPE, &|part| {
         let attached = header(part, "Content-Disposition").is_some_and(|d| {
             let kind = d.split(';').next().unwrap_or_default();
             kind.trim().eq_ignore_ascii_case("attachment")
@@ -215,35 +209,42 @@ pub fn reaction(payload: &MessagePart, attachments: &[IncomingAttachment]) -> Op
         attached
             || !part.filename.is_empty()
             || part.mime_type.eq_ignore_ascii_case("message/rfc822")
-    })?)
+    })?;
+    // The emoji's own part is listed as a file when it has a Content-ID.
+    let brings_files = attachments
+        .iter()
+        .any(|a| !a.inline && part.part_id.as_ref() != Some(&a.part_id));
+    if brings_files || calendar_part(payload).is_some() {
+        return None;
+    }
+    read(&part_text(part)?)
 }
 
 fn inline_calendar(part: &MessagePart) -> Option<String> {
-    inline_text(part, "text/calendar", &|_| false)
+    part_text(inline_part(part, "text/calendar", &|_| false)?)
 }
 
-/// The text of the first part of a type that came with the payload, leaving
+/// The first part of a type that came with its text in the payload, leaving
 /// out the parts `skip` names and everything in them.
-fn inline_text(
-    part: &MessagePart,
+fn inline_part<'a>(
+    part: &'a MessagePart,
     mime: &str,
     skip: &dyn Fn(&MessagePart) -> bool,
-) -> Option<String> {
+) -> Option<&'a MessagePart> {
     if skip(part) {
         return None;
     }
-    if part.mime_type.eq_ignore_ascii_case(mime) {
-        if let Some(bytes) = part
-            .body
-            .as_ref()
-            .and_then(|b| b.data.as_deref())
-            .and_then(decode_base64url)
-        {
-            let charset = header(part, "Content-Type").and_then(charset_of);
-            return Some(decode_charset(&bytes, charset.as_deref()));
-        }
+    if part.mime_type.eq_ignore_ascii_case(mime) && part_text(part).is_some() {
+        return Some(part);
     }
-    part.parts.iter().find_map(|p| inline_text(p, mime, skip))
+    part.parts.iter().find_map(|p| inline_part(p, mime, skip))
+}
+
+fn part_text(part: &MessagePart) -> Option<String> {
+    let data = part.body.as_ref()?.data.as_deref()?;
+    let bytes = decode_base64url(data)?;
+    let charset = header(part, "Content-Type").and_then(charset_of);
+    Some(decode_charset(&bytes, charset.as_deref()))
 }
 
 fn attached_calendar(part: &MessagePart) -> Option<String> {

@@ -242,7 +242,7 @@ test("a reaction to an email in the open conversation marks it read again, once"
   page,
 }) => {
   await page.setViewportSize({ width: 1200, height: 800 });
-  await page.goto(URL);
+  await page.goto(`${URL}&syncEvents`);
   const row = (await unreadRows(page))[0]!;
   const id = await row.getAttribute("data-thread-id");
   await row.click();
@@ -259,13 +259,13 @@ test("a reaction to an email in the open conversation marks it read again, once"
       const w = window as unknown as {
         __newReply: boolean;
         __reactions: Record<number, unknown>;
-        __invalidateAll: () => Promise<void>;
+        __mailMoved: () => Promise<void>;
       };
       const email = document.querySelector<HTMLElement>("section[data-message-id]")!;
       const on = Number(email.dataset.messageId);
       w.__newReply = true;
       w.__reactions = known ? { 99_001: { emoji: "👍", on } } : {};
-      await w.__invalidateAll();
+      await w.__mailMoved();
     }, reaction);
   await show(true);
   const reactions = page.getByRole("list", { name: "Reactions" });

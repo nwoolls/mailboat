@@ -125,6 +125,36 @@ async fn demo_mail_fills_every_inbox_category() {
     }
 }
 
+/// Emoji reactions can be shown: once their text is read, two people's sit
+/// on one of your emails.
+#[tokio::test]
+async fn demo_mail_has_reactions_on_one_of_your_emails() {
+    let (google, data) = start().await;
+    let db = Db::open_in_memory().unwrap();
+    let work = &data.accounts[1].email;
+    let id = add_account(&db, work);
+    let gmail = demo::client(http(), &google, work);
+    sync(&db, &gmail, id).await;
+    let thread = subject_in(&inbox(&db), "Fernhill rebrand: round 2 feedback").id;
+    let messages = || query::thread_detail(&db.conn(), thread).unwrap().messages;
+    for m in messages() {
+        mail_core::sync::fetch_body(&db, &gmail, m.id)
+            .await
+            .unwrap();
+    }
+    let messages = messages();
+    let on_mine: Vec<_> = messages
+        .iter()
+        .filter_map(|m| m.reaction.as_ref().map(|r| (m, r)))
+        .map(|(m, r)| {
+            let answered = messages.iter().find(|a| a.id == r.on).unwrap();
+            assert_eq!(&answered.from.email, work);
+            (m.from.name.as_deref().unwrap(), r.emoji.as_str())
+        })
+        .collect();
+    assert_eq!(on_mine, [("Lena Fischer", "🎉"), ("Jordan Park", "👍")]);
+}
+
 #[tokio::test]
 async fn both_demo_accounts_sync_into_a_unified_inbox() {
     let (google, data) = start().await;

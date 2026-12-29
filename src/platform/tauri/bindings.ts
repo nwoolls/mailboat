@@ -2882,6 +2882,11 @@ export type ReplySource = {
 	inlineImages: AttachmentId[],
 	/**  You got it as a Bcc, which Reply all would tell everyone. */
 	bccd: boolean,
+	/**
+	 *  It's one of Gmail's emoji reactions, which fetching its text can be
+	 *  the first to show: a reply then answers the email it's on.
+	 */
+	reaction: boolean,
 };
 
 /**  Selected text, rewritten, as plain text and as the composer's HTML. */

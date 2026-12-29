@@ -14,7 +14,9 @@ const order = (page: Page) =>
 
 /** Opens the conversation of five; its emails' IDs, oldest first. */
 async function open(page: Page) {
-  await page.goto("/tests/browser/harness.html?mode=shell&rows=1&threadIds=1&conversation=all");
+  await page.goto(
+    "/tests/browser/harness.html?mode=shell&rows=1&threadIds=1&conversation=all&syncEvents",
+  );
   await page.getByRole("option").first().click();
   await expect(cards(page)).toHaveCount(5);
   return cards(page).evaluateAll((all) =>
@@ -28,12 +30,12 @@ const react = (page: Page, on: number, emojis: Record<number, string>) =>
     async (to) => {
       const w = window as unknown as {
         __reactions: Record<string, { emoji: string; on: number }>;
-        __invalidateAll: () => Promise<void>;
+        __mailMoved: () => Promise<void>;
       };
       w.__reactions = Object.fromEntries(
         Object.entries(to.emojis).map(([id, emoji]) => [id, { emoji, on: to.on }]),
       );
-      await w.__invalidateAll();
+      await w.__mailMoved();
     },
     { on, emojis },
   );
@@ -93,4 +95,30 @@ test("deleting an email leaves the reactions to it, as emails, and Undo folds th
   await expect(cards(page)).toHaveCount(1);
   await expect(reactions(page)).toBeVisible();
   expect((await trashed())[1]).toBe(`messages_set_trashed:${first}:trashed=false,inbox=true`);
+});
+
+test("a reply that finds the newest email is a reaction answers the one before it", async ({
+  page,
+}) => {
+  const ids = await open(page);
+  const [previous, newest] = ids.slice(-2);
+  await page.evaluate(() => {
+    (window as unknown as { __holdReplySource: boolean }).__holdReplySource = true;
+  });
+  await page.keyboard.press("r");
+  await page.waitForFunction(() => "__releaseReplySource" in window);
+  // Fetching its text is what tells.
+  await page.evaluate(
+    ([on, id]) => {
+      const w = window as unknown as {
+        __reactions: Record<number, unknown>;
+        __releaseReplySource: () => void;
+      };
+      w.__reactions = { [id!]: { emoji: "👍", on } };
+      w.__releaseReplySource();
+    },
+    [previous, newest],
+  );
+  const asked = async () => (await order(page)).filter((c) => c.startsWith("reply_source:"));
+  await expect.poll(asked).toEqual([`reply_source:${newest}`, `reply_source:${previous}`]);
 });

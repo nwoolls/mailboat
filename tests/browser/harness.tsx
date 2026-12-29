@@ -2638,6 +2638,9 @@ const answer = (cmd: string, args: unknown): unknown => {
         html: null,
         attachments: [],
         inlineImages: [],
+        reaction:
+          (args as { messageId: number }).messageId in
+          ((window as unknown as { __reactions?: Record<number, unknown> }).__reactions ?? {}),
       };
     }
     case "html_preview":

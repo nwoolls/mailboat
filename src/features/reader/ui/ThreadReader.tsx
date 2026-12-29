@@ -78,12 +78,16 @@ export function unreadArrivals(
 /**
  * The email a conversation opens scrolled to: the first unread one, when
  * read ones come before it (it's at the top already otherwise). In the
- * order shown, so "newest first" lands on the newest unread.
+ * order shown, so "newest first" lands on the newest unread. An email with
+ * an unread emoji reaction on it counts as unread.
  */
 export function landingMessage(
   shown: Pick<MessageMeta, "id" | "unread" | "draft">[],
+  reactions: ReadonlyMap<MessageId, Pick<MessageMeta, "unread">[]> = new Map(),
 ): MessageId | null {
-  const index = shown.findIndex((m) => m.unread && !m.draft);
+  const index = shown.findIndex(
+    (m) => !m.draft && (m.unread || reactions.get(m.id)?.some((r) => r.unread)),
+  );
   return index > 0 ? shown[index]!.id : null;
 }
 
@@ -392,7 +396,15 @@ function ThreadBody({
   const selfEmails = ownAddresses(account, useIdentities().data);
   // Which account it's in matters only when there's more than one.
   const showAccount = accounts.size > 1;
-  const [landed] = useState(() => landingMessage(shown.filter((m) => !folded.has(m.id))));
+  const [landed, setLanded] = useState(() =>
+    landingMessage(
+      shown.filter((m) => !folded.has(m.id)),
+      reactions,
+    ),
+  );
+  // Landed on what turned out to be a reaction: on to the email it's on.
+  if (landed !== null && !isShown(landed))
+    setLanded(data.messages.find((m) => m.id === landed)?.reaction?.on ?? null);
   const personCard = usePersonCard();
   // The email whose menu is open, and where (its ⋯, or the pointer).
   const [emailMenu, setEmailMenu] = useState<{
@@ -807,12 +819,15 @@ function ThreadBody({
  * Scrolls the reader so the given email's card is at the top, and keeps it
  * there while what's above it finishes laying out (the summary arriving,
  * an expanded email measured), or it would land short. Stops as soon as
- * the reader is scrolled by hand.
+ * the reader is scrolled by hand. Given another email before that, it goes
+ * to that one instead; after, it leaves the reader where it is.
  */
 function useLandOn(messageId: MessageId | null) {
   const ref = useRef<HTMLElement>(null);
+  const over = useRef(false);
   useEffect(() => {
     const scroller = ref.current;
+    if (over.current) return;
     const card = scroller?.querySelector(`[data-message-id="${messageId}"]`);
     if (messageId === null || !scroller || !card) return;
     // A reply already holding it (back to a conversation being answered)
@@ -845,7 +860,7 @@ function useLandOn(messageId: MessageId | null) {
       const wasLoading = loading;
       loading = scroller.querySelector(`[${EMAIL_LOADING_ATTR}]`) !== null;
       if (loading || wasLoading) later();
-      else stop();
+      else end();
     };
     const growing = new ResizeObserver(() => {
       land();
@@ -862,7 +877,7 @@ function useLandOn(messageId: MessageId | null) {
       if (Math.abs(scroller.scrollTop - at.top) <= 1) return;
       const resized = scroller.scrollHeight !== at.height || scroller.clientHeight !== at.view;
       const overEmail = scroller.querySelector("iframe:hover") !== null;
-      if (overEmail && !resized) stop();
+      if (overEmail && !resized) end();
       else land();
     };
     const byHand = ["wheel", "pointerdown", "keydown", "touchstart"] as const;
@@ -871,16 +886,20 @@ function useLandOn(messageId: MessageId | null) {
       growing.disconnect();
       window.clearTimeout(settled);
       scroller.removeEventListener("scroll", onScroll);
-      for (const type of byHand) window.removeEventListener(type, stop, { capture: true });
-      scroller.removeEventListener(REPLY_FOLLOW_EVENT, stop);
+      for (const type of byHand) window.removeEventListener(type, end, { capture: true });
+      scroller.removeEventListener(REPLY_FOLLOW_EVENT, end);
+    };
+    const end = () => {
+      over.current = true;
+      stop();
     };
     later();
     if (scroller.firstElementChild) growing.observe(scroller.firstElementChild);
     scroller.addEventListener("scroll", onScroll, { passive: true });
-    for (const type of byHand) window.addEventListener(type, stop, { capture: true });
+    for (const type of byHand) window.addEventListener(type, end, { capture: true });
     // A reply opening (a resumed draft, with no hand input) keeps itself in
     // view from then on.
-    scroller.addEventListener(REPLY_FOLLOW_EVENT, stop);
+    scroller.addEventListener(REPLY_FOLLOW_EVENT, end);
     return stop;
   }, [messageId]);
   return ref;

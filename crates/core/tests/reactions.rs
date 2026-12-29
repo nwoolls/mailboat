@@ -98,6 +98,18 @@ fn a_reaction_is_the_email_or_a_part_of_it() {
     assert_eq!(read(mixed).as_deref(), Some("🎉"));
 }
 
+#[test]
+fn a_reaction_with_an_invitation_is_an_ordinary_email() {
+    let invited = multipart(
+        "multipart/mixed",
+        vec![
+            reaction("🎉"),
+            part("text/calendar", "BEGIN:VCALENDAR\r\nEND:VCALENDAR"),
+        ],
+    );
+    assert_eq!(read(invited), None);
+}
+
 /// A real reply must never be taken for a reaction because of what's attached
 /// to it, or lose its files behind an emoji.
 #[test]
@@ -126,6 +138,12 @@ fn a_reply_with_something_attached_is_an_ordinary_email() {
     file["filename"] = "plan.pdf".into();
     let with_file = multipart("multipart/mixed", vec![reaction("🎉"), file]);
     assert_eq!(read(with_file), None);
+    // Even one that's another reaction saved as a file.
+    let mut saved = emoji_part("👍");
+    saved["partId"] = "2".into();
+    saved["filename"] = "reaction.json".into();
+    let with_saved = multipart("multipart/mixed", vec![reaction("🎉"), saved]);
+    assert_eq!(read(with_saved), None);
 }
 
 /// The conversation as the reader gets it: each email's sender, with the
@@ -145,7 +163,7 @@ fn listed(db: &Db, thread: ThreadId) -> Vec<(String, Option<String>)> {
 #[tokio::test]
 async fn a_reaction_names_the_email_it_answers_and_stays_listed() {
     let server = MockServer::start().await;
-    let db = Db::open_in_memory().unwrap();
+    let db = Arc::new(Db::open_in_memory().unwrap());
     let account = accounts::upsert(
         &db.conn(),
         &accounts::NewAccount {
@@ -158,9 +176,23 @@ async fn a_reaction_names_the_email_it_answers_and_stays_listed() {
     )
     .unwrap()
     .id;
-    let told: Arc<Mutex<Vec<AccountId>>> = Arc::default();
-    let tell = told.clone();
-    db.on_reaction(move |account| tell.lock().unwrap().push(account));
+    // As the window does when told, it reads the database: another thread,
+    // so a lock still held fails here rather than hanging.
+    let told: Arc<Mutex<Vec<(AccountId, i64)>>> = Arc::default();
+    db.on_reaction({
+        let (tell, db) = (told.clone(), Arc::downgrade(&db));
+        move |account| {
+            let (send, saved) = std::sync::mpsc::channel();
+            let db = db.upgrade().unwrap();
+            std::thread::spawn(move || {
+                let count = "SELECT COUNT(*) FROM messages WHERE reaction IS NOT NULL";
+                let _ = send.send(db.conn().query_row(count, [], |r| r.get(0)).unwrap());
+            });
+            let saved = saved.recv_timeout(std::time::Duration::from_secs(5));
+            let saved = saved.expect("the database was still locked");
+            tell.lock().unwrap().push((account, saved));
+        }
+    });
     let inbox = &["INBOX"];
     let thread = store::IncomingThread {
         gmail_thread_id: "t".into(),
@@ -204,7 +236,11 @@ async fn a_reaction_names_the_email_it_answers_and_stays_listed() {
         let found = usize::from(id != "m4");
         assert_eq!(told.lock().unwrap().len() - before, found, "{id}");
     }
-    assert!(told.lock().unwrap().iter().all(|a| *a == account));
+    // Each was saved by the time it was told.
+    assert_eq!(
+        *told.lock().unwrap(),
+        [(account, 1), (account, 2), (account, 3)]
+    );
     let expected = [
         ("me@x.example", None),
         ("maya@x.example", Some("👍 me@x.example")),
