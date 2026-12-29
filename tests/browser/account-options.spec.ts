@@ -96,8 +96,9 @@ test("an account turned off is only in Settings, after what was being sent", asy
   await expect(editor).toBeFocused();
   await page.keyboard.insertText("Sounds good.");
   await expect(editor).toContainText("Sounds good.");
-  // Stopped, so Undo send's wait can't run out before it's looked at.
-  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 100));
+  // Stopped, so Undo send's wait can't run out before it's looked at. A
+  // minute on, as a slow runner can take longer than a moment to stop it.
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 60_000));
   await page.keyboard.press("ControlOrMeta+Enter");
   await expect(page.getByRole("status").filter({ hasText: "Sending…" })).toBeVisible();
 
