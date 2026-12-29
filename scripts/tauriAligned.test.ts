@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { APP_CRATE, dependencyVersion, lockPackages, misaligned } from "./tauriAligned";
+import { misaligned } from "./tauriAligned";
 
 const read = (path: string) => readFileSync(resolve(__dirname, "..", path), "utf8");
 
@@ -77,17 +77,6 @@ describe("crates held to Tauri's version", () => {
       'name = "desktop"\nversion = "0.0.0"\ndependencies = [\n "serde",\n]',
     );
     expect(misaligned(gone)).toEqual(["desktop no longer depends on zbus: remove it from ALIGNED"]);
-  });
-
-  // Remove this test together with the ignore (docs/ROADMAP.md, "Issues filed
-  // upstream").
-  it("ignore zbus's advisory only while zbus is the version without a fix", () => {
-    const ignored = read("deny.toml").includes("RUSTSEC-2026-0724");
-    const zbus = dependencyVersion(lockPackages(read("Cargo.lock")), APP_CRATE, "zbus");
-    expect(
-      ignored && zbus !== "5.19.0",
-      `zbus moved to ${zbus}: if it has the fix, remove RUSTSEC-2026-0724 from deny.toml`,
-    ).toBe(false);
   });
 
   it("are the ones Dependabot leaves at their major version", () => {

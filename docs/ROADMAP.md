@@ -5197,7 +5197,7 @@ An entry is ticked when the fix is released and the workaround is removed.*
       plugin can install these packages: upgrade it, try an update on Fedora
       45, then remove `rpm.rs` and `install_package`, and call the plugin's
       `install` again.
-- [ ] zbus 5: a message with an unknown header field stops the D-Bus
+- [x] zbus 5: a message with an unknown header field stops the D-Bus
       connection it arrives on (RUSTSEC-2026-0724, published 2026-12-26). Not filed by us:
       others asked for the fix in zbus 5
       ([z-galaxy/zbus#2264](https://github.com/z-galaxy/zbus/issues/2264))
@@ -5217,6 +5217,10 @@ An entry is ticked when the fix is released and the workaround is removed.*
       from `scripts/tauriAligned.test.ts`, and check that `cargo deny check`
       passes. The test fails as soon as `Cargo.lock` lists a different zbus
       version for the app while the ignore is still there.
+      *(2026-12-29: done. zbus 5.19.1 has the fix. The app is on 5.19.2,
+      which also fixes two flaws published since, RUSTSEC-2026-0740 in zbus
+      and RUSTSEC-2026-0741 in `zvariant`. Those two made `cargo-deny` fail
+      on `main`. The advisory's ignore and its test are removed.)*
 
 ## Flaky tests
 
