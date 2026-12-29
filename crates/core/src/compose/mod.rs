@@ -17,7 +17,7 @@ pub mod mime;
 pub mod outside;
 pub mod react;
 
-use rusqlite::{params, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
@@ -426,7 +426,23 @@ pub async fn send_with_files(
     msg: &OutgoingMessage,
     carried: &Carried,
 ) -> Result<Option<ThreadId>> {
-    send_out(db, gmail, secrets, msg, carried, None).await
+    let sent = send_out(db, gmail, secrets, msg, carried, None).await;
+    if let (Err(CoreError::MaybeSent(note)), Some(draft)) = (&sent, msg.draft) {
+        // The failure itself is what the person must hear about.
+        let _ = note_maybe_sent(&db.conn(), draft, note);
+    }
+    sent
+}
+
+/// Marks a saved draft as one that may already have been sent, with what to
+/// say above it when it's opened again. It goes with the draft: sent for
+/// certain, or discarded.
+pub fn note_maybe_sent(conn: &Connection, draft: DraftId, note: &str) -> Result<()> {
+    conn.execute(
+        "UPDATE drafts SET maybe_sent = ?2 WHERE id = ?1",
+        params![draft, note],
+    )?;
+    Ok(())
 }
 
 /// [`send_with_files`], or with `reaction` one of Gmail's reactions
@@ -960,6 +976,8 @@ pub struct OpenedDraft {
     pub in_reply_to: Option<String>,
     /// Its attached files, downloaded, ready to go with it again.
     pub files: Vec<OutgoingAttachment>,
+    /// It may already have been sent ([`note_maybe_sent`]): what to say.
+    pub maybe_sent: Option<String>,
 }
 
 /// The local draft ID for a draft message, recording it if it was made
@@ -1177,6 +1195,11 @@ async fn open_cached_draft(
             )
             .optional()?
     };
+    let maybe_sent = db.conn().query_row(
+        "SELECT maybe_sent FROM drafts WHERE id = ?1",
+        [draft],
+        |r| r.get(0),
+    )?;
     Ok(OpenedDraft {
         draft,
         message,
@@ -1192,6 +1215,7 @@ async fn open_cached_draft(
         replying_to,
         in_reply_to: Some(in_reply_to.trim().to_string()).filter(|id| !id.is_empty()),
         files,
+        maybe_sent,
     })
 }
 

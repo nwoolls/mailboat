@@ -1277,9 +1277,14 @@ impl GmailClient {
             let result = build().bearer_auth(token).send().await;
             let response = match result {
                 Ok(r) => r,
+                // One that timed out took `CONNECT_TIMEOUT` already: someone
+                // waiting to hear whether their mail went is told.
                 Err(e)
                     if attempt < self.retry.max_retries
-                        && (e.is_connect() || (e.is_timeout() && retry == Retry::Transient)) =>
+                        && match retry {
+                            Retry::Transient => e.is_connect() || e.is_timeout(),
+                            Retry::OnlyUnsent | Retry::Mail => e.is_connect() && !e.is_timeout(),
+                        } =>
                 {
                     tokio::time::sleep(self.retry.delay(attempt, None)).await;
                     attempt += 1;
@@ -1464,6 +1469,11 @@ fn received(response: &Response, total: usize) -> Result<usize> {
     }
 }
 
+/// How long connecting to Google may take, encryption included. Its own
+/// limit, so a connection that never opened isn't taken for a request that
+/// ran out of time after Google had it (`Retry::Mail`).
+pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
+
 /// Which failures a request may be sent again after.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Retry {
@@ -1479,8 +1489,8 @@ enum Retry {
 /// Sending broke off once Google may have had the email.
 fn maybe_sent() -> CoreError {
     CoreError::MaybeSent(
-        "The connection to Gmail broke while the email was being sent, so it may have gone. \
-         Look in Sent before sending it again."
+        "Gmail didn't confirm that the email was sent, so it may have gone. Look in Sent before \
+         sending it again."
             .into(),
     )
 }

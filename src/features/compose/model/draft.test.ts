@@ -349,6 +349,7 @@ describe("drafts", () => {
         files: [],
         replyingTo: null,
         inReplyTo: null,
+        maybeSent: null,
         threadId: 3,
       },
       44,
@@ -376,6 +377,7 @@ describe("drafts", () => {
         files: [file],
         replyingTo: null,
         inReplyTo: null,
+        maybeSent: null,
         threadId: 3,
       },
       44,
@@ -492,6 +494,7 @@ it("a resumed draft goes inline when it's a reply, in the card otherwise", () =>
     text: "Sure",
     replyingTo: 10,
     inReplyTo: "<a@x.example>",
+    maybeSent: null,
     files: [{ filename: "a.txt", mimeType: "text/plain", data: "aGk=" }],
   };
   const reply = resumedDraft(opened, 77);
@@ -705,6 +708,7 @@ it("a reopened draft and Send again's copy show the blank lines the email has, o
       text: "",
       replyingTo: null,
       inReplyTo: null,
+      maybeSent: null,
       files: [],
     },
     44,
@@ -750,6 +754,7 @@ describe("a reopened draft's signature", () => {
     files: [],
     replyingTo: null,
     inReplyTo: null,
+    maybeSent: null,
     threadId: 3,
   });
   const logo = '<div>Me<br/><img src="https://img.x.example/logo.png"></div><br>';

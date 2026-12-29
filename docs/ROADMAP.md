@@ -14459,6 +14459,8 @@ Releasing).*
       `messages.send`, for emails and reactions alike.
       Fixed on 2026-12-29: a send that breaks off once Gmail may have had
       the message says it may have gone, and Send then reads "Send anyway".
+      The saved draft remembers it, so it still says so when it's closed and
+      opened again.
       One that never connected, or that Gmail refused, still says it wasn't
       sent. An answer to an invitation sent by email does the same.
 
