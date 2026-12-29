@@ -1,4 +1,4 @@
-import { memo, useDeferredValue, useEffect, useId, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { PickerGroup } from "../../../platform/tauri/bindings";
 import { imeKey } from "../../../shared/lib/platform";
 import { useRealMovesOnly } from "../../../shared/lib/pointer";
@@ -40,7 +40,12 @@ export function ReactionPicker({
   const ref = usePickerPopover(anchor, follow, onClose, trigger);
   const [all, setAll] = useState(false);
   // Once it shows (the effect above): nothing hidden can take the keyboard.
-  useEffect(() => ref.current?.querySelector("button")?.focus(), [ref]);
+  const before = useRef<Element | null>(null);
+  useEffect(() => {
+    // Once: development runs effects twice, the second time from in here.
+    before.current ??= document.activeElement;
+    ref.current?.querySelector("button")?.focus();
+  }, [ref]);
   // Asked for as the first six show, so "+" has them.
   const emojis = useReactionEmojis().data;
   const pick = (emoji: string) => {
@@ -57,6 +62,8 @@ export function ReactionPicker({
         if (imeKey(e) || e.key !== "Escape") return;
         e.preventDefault();
         onClose();
+        // Back to the email, so its keys work again.
+        if (before.current instanceof HTMLElement) before.current.focus({ preventScroll: true });
       }}
       className="menu fixed m-0 max-h-[min(420px,70vh)] rounded-lg p-1 text-[13px] font-normal text-content outline-none"
       style={{ inset: "auto", left: anchor.x, top: anchor.y }}
@@ -124,13 +131,11 @@ function AllEmojis({
   const listId = useId();
   const realMovesOnly = useRealMovesOnly();
   const groups = useMemo(() => pickerGroups(emojis ?? [], recent, text), [emojis, recent, text]);
-  // Typing stays quick while the long list is drawn.
-  const shown = useDeferredValue(groups);
   const flat = groups.flatMap((g) => g.emojis);
   // Once something is typed, Return picks the first one found.
   const highlighted = at < 0 && text.trim() && flat.length > 0 ? 0 : at;
-  const starts = shown.map((_, i) =>
-    shown.slice(0, i).reduce((sum, g) => sum + g.emojis.length, 0),
+  const starts = groups.map((_, i) =>
+    groups.slice(0, i).reduce((sum, g) => sum + g.emojis.length, 0),
   );
 
   const onKeyDown = (e: React.KeyboardEvent) => {
@@ -193,7 +198,7 @@ function AllEmojis({
         {emojis && groups.length === 0 && (
           <p className="px-2 py-1.5 text-xs text-content/50">No matching emojis.</p>
         )}
-        {shown.map((g, i) => {
+        {groups.map((g, i) => {
           const start = starts[i]!;
           const here = highlighted >= start && highlighted < start + g.emojis.length;
           return (

@@ -89,22 +89,56 @@ test("Undo takes it back, and a failed one goes with the reason", async ({ page 
   await expect(reactions).toHaveCount(0);
 });
 
-test("a reaction leaves the conversation's summary as it is", async ({ page }) => {
+test("one Gmail took stays, and isn't sent again, until the conversation has it", async ({
+  page,
+}) => {
+  const at = await open(page, "&react=late");
+  await openPicker(page, at);
+  await quick(page, "👍").click();
+  await page.clock.fastForward(5000);
+  await expect.poll(() => sent(page)).toHaveLength(1);
+  await page.clock.runFor(1000);
+  const chip = at.card.getByRole("list", { name: "Reactions" }).getByRole("listitem");
+  await expect(chip).toHaveText("👍me");
+  await openPicker(page, at);
+  await quick(page, "👍").click();
+  await page.clock.fastForward(6000);
+  expect(await sent(page)).toHaveLength(1);
+  // A sync brings it: still one.
+  await page.evaluate(async () => {
+    const w = window as unknown as {
+      __reactionSynced: () => void;
+      __mailMoved: () => Promise<void>;
+    };
+    w.__reactionSynced();
+    await w.__mailMoved();
+  });
+  await page.clock.runFor(1000);
+  await expect(chip).toHaveText("👍me");
+});
+
+test("a reaction leaves the conversation's summary on screen", async ({ page }) => {
   const at = await open(page, "&summary=live");
   const summary = page.getByRole("region", { name: "Summary" });
   await expect(summary.getByRole("listitem")).toHaveCount(4);
-  const asked = () =>
-    page.evaluate(() => (window as unknown as { __summaries: number }).__summaries);
-  const before = await asked();
+  // The fewest points it showed at any moment: a new summary starts with none.
+  await page.evaluate(() => {
+    const w = window as unknown as { __fewest: number };
+    w.__fewest = 4;
+    new MutationObserver(() => {
+      const points = document.querySelectorAll('section[aria-label="Summary"] li').length;
+      w.__fewest = Math.min(w.__fewest, points);
+    }).observe(document.body, { childList: true, subtree: true });
+  });
   await openPicker(page, at);
   await quick(page, "👍").click();
   await page.clock.fastForward(5000);
   // Read again, the conversation has the reaction as its newest message.
   await expect.poll(() => sent(page)).toHaveLength(1);
   await page.clock.runFor(1000);
-  await expect(at.card.getByRole("listitem")).toHaveText("👍me");
+  await expect(at.card.getByRole("list", { name: "Reactions" })).toHaveText("👍me");
   await expect(summary.getByRole("listitem")).toHaveCount(4);
-  expect(await asked()).toBe(before);
+  expect(await page.evaluate(() => (window as unknown as { __fewest: number }).__fewest)).toBe(4);
 });
 
 test("+ finds any emoji by the keyboard, and lists the last ones used", async ({ page }) => {
@@ -131,6 +165,20 @@ test("+ finds any emoji by the keyboard, and lists the last ones used", async ({
   await picker(page).getByRole("button", { name: "All emojis" }).click();
   await expect(page.getByRole("group", { name: "Recent" }).getByRole("option")).toHaveText("🎉");
   await page.keyboard.press("Escape");
+  await expect(picker(page)).toHaveCount(0);
+  await expect(at.card).toBeFocused();
+});
+
+test("the emojis close with the reader, and stay closed", async ({ page }) => {
+  const at = await open(page);
+  await openPicker(page, at);
+  // As its shortcut does: a press outside would close them anyway.
+  const press = (name: string) =>
+    page.getByRole("button", { name }).evaluate((b) => (b as HTMLElement).click());
+  await press("Hide reader");
+  await expect(picker(page)).toHaveCount(0);
+  await press("Show reader");
+  await expect(at.header).toBeVisible();
   await expect(picker(page)).toHaveCount(0);
 });
 

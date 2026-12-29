@@ -477,10 +477,13 @@ async fn send_out(
     let cached = store::upsert_thread(&mut conn, msg.account_id, &parse::thread_to_incoming(&t));
     if let (Some(emoji), Ok(_)) = (reaction, &cached) {
         // Reading its body would find the same emoji later.
-        let _ = conn.execute(
+        let marked = conn.execute(
             "UPDATE messages SET reaction = ?3 WHERE account_id = ?1 AND gmail_message_id = ?2",
             params![msg.account_id, sent.id, emoji],
         );
+        if !matches!(marked, Ok(1)) {
+            return Ok(None);
+        }
     }
     Ok(cached.ok())
 }

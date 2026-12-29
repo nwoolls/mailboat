@@ -2833,8 +2833,15 @@ const answer = (cmd: string, args: unknown): unknown => {
       w.__failReact = undefined;
       if (refusal) throw { kind: "network", message: refusal };
       const sent = () => {
-        sentReactions.push({ on: messageId, emoji });
-        return null;
+        // `&react=late`: Gmail took it, but the conversation doesn't have it
+        // until the test calls `__reactionSynced()`.
+        const late = new URLSearchParams(location.search).get("react") === "late";
+        const arrive = () => sentReactions.push({ on: messageId, emoji });
+        if (late) (window as unknown as { __reactionSynced: () => void }).__reactionSynced = arrive;
+        else arrive();
+        // As Rust does.
+        void emit("mail-changed-event", { accountId: 1, draftsOnly: false });
+        return !late;
       };
       // `&react=held`: sent once the test calls `__releaseReact()`.
       if (new URLSearchParams(location.search).get("react") !== "held") return sent();

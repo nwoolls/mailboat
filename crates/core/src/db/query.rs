@@ -8,6 +8,7 @@ use rusqlite::types::Value;
 use rusqlite::{params_from_iter, Connection, OptionalExtension, Row};
 
 use super::{local_search, placeholders};
+use crate::compose::mime::is_message_id;
 use crate::compose::react;
 use crate::error::{CoreError, Result};
 use crate::model::{
@@ -1102,7 +1103,6 @@ pub fn thread_detail(conn: &Connection, id: ThreadId) -> Result<ThreadDetail> {
         .into_iter()
         .filter(|i| i.account_id == thread.account_id)
         .collect();
-    let mine = react::own_mailboxes(&identities);
     let mut messages = rows
         .into_iter()
         .zip(&headers)
@@ -1112,15 +1112,17 @@ pub fn thread_detail(conn: &Connection, id: ThreadId) -> Result<ThreadDetail> {
                 .and_then(|json| serde_json::from_str(json).ok());
             let can_react = !meta.draft
                 && !spam_or_trash
+                // A reaction, whether or not the email it answers is here.
+                && h.emoji.is_none()
                 && react::allowed(
-                    &mine,
+                    &identities,
                     &react::Facts {
                         from: &meta.from,
                         to: &meta.to,
                         cc: &meta.cc,
                         reply_to: h.reply_to.as_deref(),
                         list: list.as_ref(),
-                        named: h.message_id.is_some(),
+                        named: h.message_id.as_deref().is_some_and(is_message_id),
                         sent: h.sent,
                     },
                 );
@@ -1146,8 +1148,7 @@ pub fn thread_detail(conn: &Connection, id: ThreadId) -> Result<ThreadDetail> {
         .filter_map(|(m, _)| m.reaction.as_ref().map(|r| r.on))
         .collect();
     for m in &mut messages {
-        m.can_react &=
-            m.reaction.is_none() && react::has_room(yours.iter().filter(|on| **on == m.id).count());
+        m.can_react &= react::has_room(yours.iter().filter(|on| **on == m.id).count());
     }
 
     let mut stmt = conn.prepare(

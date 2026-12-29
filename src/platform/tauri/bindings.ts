@@ -516,8 +516,11 @@ export const commands = {
 	 *  conversation it's in (already cached, so it shows at once).
 	 */
 	messageSend: (message: OutgoingMessage) => typedError<number | null, AppError>(__TAURI_INVOKE("message_send", { message })),
-	/**  Sends one of Gmail's emoji reactions to an email, to everyone on it. */
-	messageReact: (messageId: MessageId, emoji: string) => typedError<null, AppError>(__TAURI_INVOKE("message_react", { messageId, emoji })),
+	/**
+	 *  Sends one of Gmail's emoji reactions to an email, to everyone on it.
+	 *  Returns whether the conversation has it now (`react::react`).
+	 */
+	messageReact: (messageId: MessageId, emoji: string) => typedError<boolean, AppError>(__TAURI_INVOKE("message_react", { messageId, emoji })),
 	/**  Every emoji you can react with, in groups, for the picker. */
 	reactionEmojis: () => typedError<PickerGroup[], AppError>(__TAURI_INVOKE("reaction_emojis")),
 	/**

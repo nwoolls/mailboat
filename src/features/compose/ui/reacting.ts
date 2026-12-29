@@ -47,10 +47,13 @@ export function useSendReaction() {
       const send = async () => {
         state = "started";
         try {
-          await unwrap(commands.messageReact(on, emoji));
-          // Shown from here until the conversation has it.
+          const shows = await unwrap(commands.messageReact(on, emoji));
+          // Shown from here until the conversation has it, which can take
+          // a sync: the reader then shows that one instead.
           await qc.invalidateQueries({ queryKey: keys.thread(threadId) });
+          if (shows) drop();
         } catch (e) {
+          drop();
           const maybe = e instanceof IpcError && e.kind === "maybe_sent";
           const why = e instanceof Error ? e.message : String(e);
           showToast({
@@ -58,7 +61,6 @@ export function useSendReaction() {
             message: maybe ? `Your ${emoji} may have been sent` : `Couldn’t send ${emoji}: ${why}`,
           });
         } finally {
-          drop();
           over();
         }
       };

@@ -11,20 +11,24 @@ use std::collections::HashSet;
 use serde::Serialize;
 use specta::Type;
 
-use super::bccd::mailbox;
+use super::bccd::{at_gmail, mailbox};
 use super::identities::{self, Identity};
-use super::{known_reply_to, original, send_out, Carried, OutgoingMessage};
+use super::{known_reply_to, original, send_out, Carried, Original, OutgoingMessage};
 use crate::auth::tokens::SecretStore;
 use crate::db::{query, Db};
 use crate::error::{CoreError, Result};
 use crate::gmail::GmailClient;
-use crate::model::{Address, MessageId, ThreadId};
+use crate::model::{AccountId, Address, MessageId};
 use crate::unsubscribe::{self, ListHeaders};
 
 /// The most people an email may be addressed to, and the most reactions you
 /// may send to one email.
 const MAX_ADDRESSED: usize = 20;
 const MAX_MINE: usize = 20;
+
+/// A reaction being sent, or sent but not in the conversation yet: the
+/// account, the email's Gmail ID and the emoji (`Db::reacting`).
+pub(crate) type Sending = (AccountId, String, String);
 
 /// What decides whether an email can be reacted to, from its row.
 pub(crate) struct Facts<'a> {
@@ -35,22 +39,38 @@ pub(crate) struct Facts<'a> {
     /// rule a reaction out here, and `react` asks Gmail before sending.
     pub reply_to: Option<&'a [Address]>,
     pub list: Option<&'a ListHeaders>,
-    /// It has a `Message-ID`, which a reaction must name.
+    /// It has one good `Message-ID`, which a reaction must name.
     pub named: bool,
     pub sent: bool,
 }
 
-/// Whether Google's rules allow a reaction. `mine`: the account's addresses
-/// (`own_mailboxes`).
-pub(crate) fn allowed(mine: &[String], f: &Facts<'_>) -> bool {
-    let is_me = |a: &Address| mine.contains(&mailbox(&a.email));
+/// The account's address that `email` is: exactly, or with a `+tag` where
+/// it's known to reach the same person (the Google account's own address,
+/// and Gmail's). Elsewhere the two can be different people, and a reaction
+/// would show everyone someone who got the email as a Bcc.
+fn identity<'a>(mine: &'a [Identity], email: &str) -> Option<&'a Identity> {
+    exactly(mine, email).or_else(|| {
+        mine.iter()
+            .filter(|i| i.is_primary || at_gmail(&i.email))
+            .find(|i| mailbox(&i.email) == mailbox(email))
+    })
+}
+
+fn exactly<'a>(mine: &'a [Identity], email: &str) -> Option<&'a Identity> {
+    mine.iter()
+        .find(|i| i.email.eq_ignore_ascii_case(email.trim()))
+}
+
+/// Whether Google's rules allow a reaction. `mine`: the account's addresses.
+pub(crate) fn allowed(mine: &[Identity], f: &Facts<'_>) -> bool {
+    let is_me = |a: &Address| identity(mine, &a.email).is_some();
     let addressed = || f.to.iter().chain(f.cc);
     let people: HashSet<String> = addressed().map(|a| a.email.to_lowercase()).collect();
     let answers_elsewhere = f
         .reply_to
         .unwrap_or_default()
         .iter()
-        .any(|a| mailbox(&a.email) != mailbox(&f.from.email));
+        .any(|a| !a.email.eq_ignore_ascii_case(&f.from.email));
     f.named
         && !f.sent
         && !is_me(f.from)
@@ -66,68 +86,97 @@ pub(crate) fn has_room(mine: usize) -> bool {
     mine < MAX_MINE
 }
 
-/// The account's addresses, as `allowed` compares them.
-pub(crate) fn own_mailboxes(identities: &[Identity]) -> Vec<String> {
-    identities.iter().map(|i| mailbox(&i.email)).collect()
-}
-
 /// Sends `emoji` as a reaction to an email, from the address it was sent
-/// to, to its sender and everyone else on it.
+/// to, to its sender and everyone else on it. The same one twice from you
+/// is sent once. Returns whether the conversation has it now: Gmail can take
+/// it and then not be reached for the conversation, and sync brings it.
 pub async fn react(
     db: &Db,
     gmail: &GmailClient,
     secrets: &dyn SecretStore,
     message: MessageId,
     emoji: &str,
-) -> Result<Option<ThreadId>> {
+) -> Result<bool> {
     let emoji = crate::mail::reaction::known(emoji)
         .ok_or_else(|| CoreError::Invalid("That isn't one emoji.".into()))?;
     // What isn't known yet of an email synced before the app kept it.
     unsubscribe::fill(db, gmail, message).await?;
     known_reply_to(db, gmail, message).await?;
+    // Only its body says that an email is itself a reaction.
+    crate::sync::fetch_body(db, gmail, message).await?;
     let o = original(db, message)?;
-    let (allowed, identities) = {
+    let sending: Sending = (o.account, o.gmail_message_id.clone(), emoji.clone());
+    let identities = {
         let conn = db.conn();
         let thread = query::thread_detail(&conn, o.thread)?;
         let identities: Vec<Identity> = identities::list(&conn)?
             .into_iter()
             .filter(|i| i.account_id == o.account)
             .collect();
-        (
-            thread
-                .messages
-                .iter()
-                .any(|m| m.id == message && m.can_react),
-            identities,
-        )
-    };
-    if !allowed {
-        return Err(CoreError::Invalid(
-            "This email doesn't take reactions.".into(),
-        ));
-    }
-    let from =
-        o.to.iter()
-            .chain(&o.cc)
-            .find_map(|a| {
-                identities
-                    .iter()
-                    .find(|i| mailbox(&i.email) == mailbox(&a.email))
-            })
-            .map(|i| Address {
-                name: i.name.clone(),
-                email: i.email.clone(),
-            })
-            .ok_or_else(|| CoreError::Invalid("This email doesn't take reactions.".into()))?;
-    let mine = own_mailboxes(&identities);
-    let mut told = HashSet::from([o.from.email.to_lowercase()]);
-    let cc =
-        o.to.iter()
-            .chain(&o.cc)
-            .filter(|a| !mine.contains(&mailbox(&a.email)) && super::mime::valid_email(&a.email))
-            .filter(|a| told.insert(a.email.to_lowercase()))
-            .cloned()
+        let mut yours: HashSet<String> = thread
+            .messages
+            .iter()
+            .filter(|m| identity(&identities, &m.from.email).is_some())
+            .filter_map(|m| m.reaction.as_ref())
+            .filter(|r| r.on == message)
+            .map(|r| r.emoji.clone())
             .collect();
+        if yours.contains(&emoji) {
+            return Ok(true);
+        }
+        // Checked and claimed in one step, so of two at once one is sent.
+        let mut all = db.reacting();
+        if all.contains(&sending) {
+            return Ok(false);
+        }
+        let to_this = |s: &&Sending| s.0 == sending.0 && s.1 == sending.1;
+        yours.extend(all.iter().filter(to_this).map(|s| s.2.clone()));
+        let offered = thread
+            .messages
+            .iter()
+            .any(|m| m.id == message && m.can_react);
+        if !offered || !has_room(yours.len()) {
+            return Err(refused());
+        }
+        all.insert(sending.clone());
+        identities
+    };
+    let sent = send(db, gmail, secrets, message, &o, &identities, &emoji).await;
+    // One that's gone but isn't in the conversation yet stays claimed.
+    if !matches!(sent, Ok(false)) {
+        db.reacting().remove(&sending);
+    }
+    sent
+}
+
+fn refused() -> CoreError {
+    CoreError::Invalid("This email doesn't take reactions.".into())
+}
+
+async fn send(
+    db: &Db,
+    gmail: &GmailClient,
+    secrets: &dyn SecretStore,
+    message: MessageId,
+    o: &Original,
+    identities: &[Identity],
+    emoji: &str,
+) -> Result<bool> {
+    let addressed = || o.to.iter().chain(&o.cc);
+    let from = addressed()
+        .find_map(|a| exactly(identities, &a.email))
+        .or_else(|| addressed().find_map(|a| identity(identities, &a.email)))
+        .map(|i| Address {
+            name: i.name.clone(),
+            email: i.email.clone(),
+        })
+        .ok_or_else(refused)?;
+    let mut told = HashSet::from([o.from.email.to_lowercase()]);
+    let cc = addressed()
+        .filter(|a| identity(identities, &a.email).is_none() && super::mime::valid_email(&a.email))
+        .filter(|a| told.insert(a.email.to_lowercase()))
+        .cloned()
+        .collect();
     let subject = o.subject.trim();
     let is_reply = subject
         .get(..3)
@@ -157,7 +206,8 @@ pub async fn react(
         inline_images: vec![],
         replying_to: Some(message),
     };
-    send_out(db, gmail, secrets, &msg, &Carried::default(), Some(&emoji)).await
+    let thread = send_out(db, gmail, secrets, &msg, &Carried::default(), Some(emoji)).await?;
+    Ok(thread.is_some())
 }
 
 /// An emoji the picker offers.
@@ -219,9 +269,21 @@ mod tests {
         }
     }
 
+    fn own(email: &str, is_primary: bool) -> Identity {
+        Identity {
+            account_id: AccountId(1),
+            email: email.into(),
+            name: None,
+            is_primary,
+            is_default: is_primary,
+            signature: None,
+            smtp: false,
+        }
+    }
+
     #[test]
     fn only_where_google_says_to_offer_one() {
-        let mine = vec!["alex@x.example".to_string(), "studio@x.example".into()];
+        let mine = vec![own("alex@x.example", true), own("studio@y.example", false)];
         let from = a("maya@z.example");
         let me = [a("Alex+work@X.example")];
         let own = ListHeaders::default();
@@ -252,12 +314,22 @@ mod tests {
                 ..ok()
             }
         ));
-        let alias = [a("studio@x.example")];
+        let alias = [a("Studio@y.example")];
         assert!(allowed(
             &mine,
             &Facts {
                 to: &[],
                 cc: &alias,
+                ..ok()
+            }
+        ));
+
+        // Another person, as far as is known, and you were on Bcc.
+        let tagged = [a("studio+events@y.example")];
+        assert!(!allowed(
+            &mine,
+            &Facts {
+                to: &tagged,
                 ..ok()
             }
         ));
@@ -320,6 +392,11 @@ mod tests {
         assert!(all
             .iter()
             .all(|e| crate::mail::reaction::known(&e.emoji).as_deref() == Some(e.emoji.as_str())));
+        let newest = emojis::EmojiVersion::new(15, 0);
+        assert!(all
+            .iter()
+            .all(|e| emojis::get(&e.emoji).unwrap().emoji_version() <= newest));
+        assert!(emojis::iter().any(|e| e.emoji_version() > newest));
         let party = all.iter().find(|e| e.emoji == "🎉").unwrap();
         assert!(party.words.contains(&"tada".to_string()));
     }

@@ -2203,6 +2203,7 @@ pub async fn message_send(
 }
 
 /// Sends one of Gmail's emoji reactions to an email, to everyone on it.
+/// Returns whether the conversation has it now (`react::react`).
 #[tauri::command]
 #[specta::specta]
 pub async fn message_react(
@@ -2210,12 +2211,13 @@ pub async fn message_react(
     state: State<'_, AppState>,
     message_id: MessageId,
     emoji: String,
-) -> CmdResult<()> {
+) -> CmdResult<bool> {
     let (account, _) = store::message_gmail_ref(&state.db.conn(), message_id)?;
     let gmail = state.gmail_for(account)?.interactive();
-    compose::react::react(&state.db, &gmail, &*state.secrets, message_id, &emoji).await?;
+    let shows =
+        compose::react::react(&state.db, &gmail, &*state.secrets, message_id, &emoji).await?;
     let _ = MailChangedEvent::mail(account).emit(&app);
-    Ok(())
+    Ok(shows)
 }
 
 /// Every emoji you can react with, in groups, for the picker.

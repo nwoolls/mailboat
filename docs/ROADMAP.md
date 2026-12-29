@@ -14697,7 +14697,7 @@ Releasing).*
         Archive does. Demo mode can show it on a reply.
       - Emoji reactions: a `docs/FEATURES.md` line, and a line on a reader
         card if one fits, covering sending one too. A reaction you send
-        goes out through Gmail like any email. The demo's Fernhill feedback
+        goes out like any email from that address. The demo's Fernhill feedback
         conversation (work account) has two, and takes one of yours.
       - Send-as aliases count as you: nothing on the website or in
         `docs/FEATURES.md`; a line among the smaller changes is enough.
@@ -14925,8 +14925,9 @@ shouldn't wait for one, it moves out again, with a note.*
       closed, with the names of who sent it. The reply stays an ordinary email
       if the email it answers isn't in the conversation or is in the Trash
       without it, if Google's checks on the emoji fail, or if it has files
-      or an invitation. Only the reader folds it away: print, AI apps and the
-      conversation's actions still have every email, and deleting an email
+      or an invitation. AI and AI apps read it on the email it answers too
+      (since "Send an emoji reaction" below). Print and the conversation's
+      actions still have every email, and deleting an email
       leaves the reactions to it, as emails. The app knows a reaction only
       once it has read the email's body, so one that wasn't downloaded yet
       turns into an emoji once it is. Reactions already in the cache are read again
@@ -14951,14 +14952,17 @@ shouldn't wait for one, it moves out again, with a note.*
       Permission: existing. Effort: medium
       Built on 2026-12-29. A reaction goes to everyone on the email, as
       Reply all does, from the address the email was sent to. It shows on the
-      email at once, but nothing goes to Google until Undo's time is over. It
+      email at once, but nothing is sent until Undo's time is over. It
       isn't offered on your own emails, in Spam or the Trash, or where the
       sender asked for replies at another address, where Gmail doesn't allow
-      one. The list of all emojis starts with the last eight you used, and
+      one. Gmail also refuses reactions on encrypted emails and where a
+      company's administrator turned them off. The app can't tell, so it
+      offers one there. The list of all emojis starts with the last eight you used, and
       has each in its default skin tone only. Apps that don't know reactions
-      get an email saying who reacted with which emoji. A reaction doesn't
-      have the conversation summarized again, whoever sent it. AI, and AI
-      apps, read each one on the email it answers ("👍 from Maya Chen").
+      get an email saying who reacted with which emoji. A new reaction,
+      yours or someone else's, doesn't make AI summarize the conversation
+      again. AI and AI apps read each one on the email it answers ("👍 from
+      Maya Chen").
       Not yet tried against real Gmail.
 
 ## 1.0.0

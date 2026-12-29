@@ -455,7 +455,15 @@ function ThreadBody({
   const reactAnchor = (id: MessageId) =>
     shownEmailAnchor({ threadId: data.thread.id, messageId: id }, EMAIL_REACT_ATTR);
   const picker =
-    reacting && !leaving && real.some((m) => m.id === reacting.id && m.canReact) ? reacting : null;
+    reacting &&
+    visible &&
+    !leaving &&
+    !folded.has(reacting.id) &&
+    real.some((m) => m.id === reacting.id && m.canReact)
+      ? reacting
+      : null;
+  // Closed for good, so it doesn't come back with the email or the reader.
+  if (reacting && !picker) setReacting(null);
   useEffect(() => {
     const open = (e: Event) => {
       const id = (e as CustomEvent<MessageId>).detail;
@@ -468,15 +476,20 @@ function ThreadBody({
   const isMe = (a: Address) => isSelf(a, selfEmails);
   const onItsWay = useLeavingReactions();
   /** An email's reactions, with yours still on their way. */
-  const reactionsOn = (id: MessageId): Reacted[] => [
-    ...(reactions.get(id) ?? []),
-    ...onItsWay
-      .filter((r) => r.on === id)
-      .map((r) => ({
-        from: { name: null, email: account?.email ?? "" },
-        reaction: { emoji: r.emoji },
-      })),
-  ];
+  const reactionsOn = (id: MessageId): Reacted[] => {
+    const here = reactions.get(id) ?? [];
+    return [
+      ...here,
+      ...onItsWay
+        .filter(
+          (r) => r.on === id && !here.some((h) => h.reaction?.emoji === r.emoji && isMe(h.from)),
+        )
+        .map((r) => ({
+          from: { name: null, email: account?.email ?? "" },
+          reaction: { emoji: r.emoji },
+        })),
+    ];
+  };
   const sendReaction = useSendReaction();
   /** The same one twice from you would show once and send another email. */
   const react = (id: MessageId, emoji: string) => {

@@ -127,6 +127,11 @@ pub fn build(msg: &MimeMessage) -> Result<Vec<u8>> {
         .map_err(|e| CoreError::Other(format!("could not build the message: {e}")))
 }
 
+/// Whether a Message-ID header is one good ID, which a reply can name.
+pub(crate) fn is_message_id(header: &str) -> bool {
+    matches!(&message_ids(header)[..], [id] if id == header.trim())
+}
+
 /// The Message-IDs in a References or In-Reply-To header, in order.
 pub fn message_ids(header: &str) -> Vec<String> {
     header
