@@ -122,7 +122,7 @@ test("toolbar buttons that don't fit are in the More menu, and nothing overlaps"
   expect(search!.x + search!.width).toBeLessThanOrEqual(end!.x);
   await page.getByTitle("More", { exact: true }).click();
   const menu = page.getByRole("menu", { name: "More" });
-  for (const name of [/^Labels/, /^Star/, /Mark as/, /^Report spam/]) {
+  for (const name of [/^Labels/, /^Star/, /^Mark as (un)?read/, /^Report spam/]) {
     await expect(menu.getByRole("menuitem", { name })).toBeVisible();
   }
   // Trash is the last to go: at this width it still fits.
