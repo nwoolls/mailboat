@@ -2,7 +2,7 @@ import { type QueryClient, useMutation, useQueryClient } from "@tanstack/react-q
 import type { AccountId, ThreadId } from "../../../platform/tauri/bindings";
 import { commands } from "../../../platform/tauri/bindings";
 import { unwrap } from "../../../platform/tauri/ipc";
-import { closeSavedDrafts, saveOpenDrafts } from "../../compose/ui/useCompose";
+import { closeSavedDrafts, savedDrafts, saveOpenDrafts } from "../../compose/ui/useCompose";
 import { mailChanges } from "../../mailbox/model/accountQueue";
 import { accountOf } from "../../mailbox/ui/useThreadAction";
 
@@ -16,16 +16,14 @@ export function useSetAccountActive() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async ({ account, on }: { account: AccountId; on: boolean }) => {
-      if (!on) {
-        if (!(await saveOpenDrafts(account)))
-          throw new Error("A draft couldn’t be saved to Gmail. Try again when you’re online.");
-        if (waitsForConnection(qc, account))
-          throw new Error(
-            "Changes to its mail haven’t reached Gmail. Try again when you’re online.",
-          );
-        closeSavedDrafts(account);
-      }
-      return mailChanges.run(account, () => unwrap(commands.accountSetActive(account, on)));
+      if (on) return unwrap(commands.accountSetActive(account, true));
+      await finished(qc, account);
+      const drafts = savedDrafts(account);
+      const saved = await mailChanges.run(account, () =>
+        unwrap(commands.accountSetActive(account, false)),
+      );
+      closeSavedDrafts(drafts);
+      return saved;
     },
     // Every list, count and picker is of the accounts in use. Lists start
     // over, as some keep rows read during a visit (`keepReadRows`).
@@ -34,6 +32,21 @@ export function useSetAccountActive() {
       void qc.invalidateQueries();
     },
   });
+}
+
+/**
+ * Waits until everything written, sent or changed from the account is in
+ * Gmail, what's added meanwhile too. Throws when some of it can't get there.
+ */
+async function finished(qc: QueryClient, account: AccountId): Promise<void> {
+  if (!(await saveOpenDrafts(account)))
+    throw new Error("A draft couldn’t be saved to Gmail. Try again when you’re online.");
+  if (waitsForConnection(qc, account))
+    throw new Error("Changes to its mail haven’t reached Gmail. Try again when you’re online.");
+  const changes = mailChanges.pending(account);
+  if (!changes) return;
+  await changes;
+  return finished(qc, account);
 }
 
 /**

@@ -1051,6 +1051,13 @@ fn some_account_is_always_in_use_and_in_all_accounts() {
     // One that's off doesn't count as shown there.
     accounts::set_in_all(&db.conn(), c.id, false).unwrap();
     assert!(accounts::set_in_all(&db.conn(), b.id, false).is_err());
+    // One that's off keeps its choice when the rest are shown again.
+    accounts::set_active(&db.conn(), a.id, true).unwrap();
+    accounts::set_in_all(&db.conn(), a.id, false).unwrap();
+    accounts::set_active(&db.conn(), a.id, false).unwrap();
+    accounts::set_active(&db.conn(), b.id, false).unwrap();
+    assert!(get(c.id).in_all && !get(a.id).in_all);
+    accounts::set_active(&db.conn(), b.id, true).unwrap();
     // The only one in use is removed: the next one is in use.
     accounts::set_active(&db.conn(), c.id, false).unwrap();
     accounts::remove(&db.conn(), b.id).unwrap();

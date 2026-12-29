@@ -319,6 +319,17 @@ describe("mail requests while the computer is offline", () => {
     answers.accountsList = two(true);
     await act(() => result.current.accounts.refetch());
     await waitFor(() => expect(result.current.older.available).toBe(true));
+
+    // Asked for offline, and left out again before it went.
+    act(() => onlineManager.setOnline(false));
+    act(() => result.current.older.load());
+    answers.accountsList = two(false);
+    await act(() => result.current.accounts.refetch());
+    act(() => onlineManager.setOnline(true));
+    await waitFor(() => expect(result.current.older.busy).toBe(false));
+    answers.accountsList = two(true);
+    await act(() => result.current.accounts.refetch());
+    await waitFor(() => expect(result.current.older.available).toBe(true));
     delete answers.accountsList;
   });
 });

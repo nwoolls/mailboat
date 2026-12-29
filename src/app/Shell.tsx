@@ -1848,7 +1848,7 @@ export function Shell() {
     openNotified.current = (id, account) => {
       notifiedLast.current = id;
       const listed = threads.some((t) => t.id === id);
-      if (!listed && account === undefined && !accountList.every((a) => a.inAll)) {
+      if (!listed && account === undefined) {
         void unwrap(commands.threadGet(id)).then(
           (detail) => {
             // Opened by what the window shows by then.

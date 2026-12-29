@@ -1,7 +1,7 @@
 //! App-wide state shared by commands: the database, the HTTP client, the
 //! keychain, per-account Gmail clients and the sync supervisor.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -408,22 +408,6 @@ impl AppState {
         Ok(account)
     }
 
-    /// Follows what another copy of the app did to the switches: `off` holds
-    /// the accounts seen off so far.
-    pub async fn follow_switches(&self, off: &mut HashSet<AccountId>) {
-        let _switching = self.switching.lock().await;
-        let all = accounts::list(&self.db.conn()).unwrap_or_default();
-        for account in all {
-            if !account.active {
-                if off.insert(account.id) {
-                    self.turn_off(account.id).await;
-                }
-            } else if off.remove(&account.id) && !self.supervisor.is_running(account.id) {
-                let _ = self.start_sync(account.id);
-            }
-        }
-    }
-
     /// Ends the sync and any import of an account that's off.
     async fn turn_off(&self, account: AccountId) {
         self.forget_client(account);
@@ -635,17 +619,6 @@ mod tests {
         runtime
             .block_on(state.set_account_active(ids[1], true))
             .unwrap();
-        assert!(state.supervisor.is_running(ids[1]));
-
-        // The same when another copy of the app turns it off and on, which
-        // only shows in the database.
-        let mut off = HashSet::new();
-        accounts::set_active(&state.db.conn(), ids[1], false).unwrap();
-        runtime.block_on(state.follow_switches(&mut off));
-        assert!(!state.supervisor.is_running(ids[1]));
-        state.keep_client(ids[1], client());
-        accounts::set_active(&state.db.conn(), ids[1], true).unwrap();
-        runtime.block_on(state.follow_switches(&mut off));
         assert!(state.supervisor.is_running(ids[1]));
     }
 

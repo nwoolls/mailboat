@@ -73,6 +73,21 @@ describe("AccountQueue", () => {
     await b;
     expect(seen).toEqual([true, false]);
   });
+
+  it("says what an account waits for, work of an unknown account included", async () => {
+    const queue = new AccountQueue();
+    const one = held();
+    const unknown = held();
+    void queue.run(1, () => one.promise);
+    expect(queue.pending(2)).toBeUndefined();
+    void queue.run(null, () => unknown.promise);
+    expect(queue.pending(2)).toBeDefined();
+    one.resolve(null);
+    unknown.resolve(null);
+    await queue.pending(1);
+    await queue.pending(1);
+    expect(queue.pending(1)).toBeUndefined();
+  });
 });
 
 describe("byAccount", () => {

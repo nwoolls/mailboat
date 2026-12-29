@@ -437,6 +437,7 @@ function AccountGroup({
 }) {
   const colors = useAppInfo().data?.accountColors ?? [];
   const setColor = useSetAccountColor();
+  const hints = useId();
   const setNotifications = useSetAccountNotifications();
   const setInAll = useSetAccountInAll();
   const setActive = useSetAccountActive();
@@ -488,6 +489,7 @@ function AccountGroup({
       {others.length > 0 && (
         <Row
           label="Use this account"
+          descriptionId={`${hints}-use`}
           description={
             setActive.isPending && account.active
               ? "Finishing what’s still being sent or changed…"
@@ -498,6 +500,7 @@ function AccountGroup({
         >
           <Toggle
             label={`Use ${account.email}`}
+            describedBy={`${hints}-use`}
             on={account.active}
             disabled={onlyOne || setActive.isPending}
             onChange={(on) =>
@@ -517,10 +520,12 @@ function AccountGroup({
       )}
       <Row
         label="Notifications"
+        descriptionId={`${hints}-notify`}
         description={notifies ? undefined : "Off for all accounts in Settings → Notifications."}
       >
         <Toggle
           label={`Notifications for ${account.email}`}
+          describedBy={`${hints}-notify`}
           on={account.notifications}
           disabled={!notifies || !account.active}
           onChange={(on) =>
@@ -537,6 +542,7 @@ function AccountGroup({
       {others.length > 0 && (
         <Row
           label="Show in All accounts"
+          descriptionId={`${hints}-all`}
           description={
             !account.active
               ? undefined
@@ -547,6 +553,7 @@ function AccountGroup({
         >
           <Toggle
             label={`Show ${account.email} in All accounts`}
+            describedBy={`${hints}-all`}
             on={account.inAll}
             disabled={lastInAll || !account.active}
             onChange={(on) =>

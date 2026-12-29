@@ -1596,6 +1596,9 @@ const answer = (cmd: string, args: unknown): unknown => {
     }
     case "account_set_active": {
       const { accountId, on } = args as { accountId: number; on: boolean };
+      // `window.__failSwitch = true`: refused, as Rust refuses the only one on.
+      if ((window as unknown as { __failSwitch?: boolean }).__failSwitch)
+        throw { kind: "invalid", message: "At least one account has to stay on" };
       record(`account_set_active:${accountId}:${on}`);
       if (on) offIds.delete(accountId);
       else offIds.add(accountId);

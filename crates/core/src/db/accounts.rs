@@ -364,11 +364,12 @@ pub fn set_active(conn: &Connection, id: AccountId, on: bool) -> Result<Account>
 }
 
 /// When none of the accounts in use shows in All accounts any more (the last
-/// one was removed or turned off), every account does again.
+/// one was removed or turned off), all of them do again. One that's off keeps
+/// its own choice for when it's back.
 fn fill_all_accounts(conn: &Connection) -> Result<()> {
     conn.execute(
         "UPDATE accounts SET in_all = 1
-         WHERE NOT EXISTS (SELECT 1 FROM accounts WHERE in_all AND active)",
+         WHERE active AND NOT EXISTS (SELECT 1 FROM accounts WHERE in_all AND active)",
         [],
     )?;
     Ok(())

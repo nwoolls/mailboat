@@ -14749,10 +14749,7 @@ shouldn't wait for one, it moves out again, with a note.*
       a setting per account in Settings → Accounts. The account keeps
       syncing and keeps its own section in the sidebar, but its mail
       stays out of the unified Inbox, Starred and the other unified
-      views, and out of their unread counts. Was still to
-      be decided with the owner: whether it also stays out of
-      notifications, the Dock badge and search across all accounts. The
-      unified views are one query
+      views, and out of their unread counts. The unified views are one query
       with an account filter (`mail_core::db::query`), so this would
       narrow the filter rather than add a second path.
       *(moved from "Later / unscheduled", owner, 2026-12-28)*
@@ -14769,13 +14766,11 @@ shouldn't wait for one, it moves out again, with a note.*
       stops syncing and drops out of the sidebar, the unified views,
       notifications, search and AI apps, and keeps its sign-in and cache,
       so turning it back on picks up from its history cursor (or a full
-      resync if Gmail has expired it) without signing in again. Was still to
-      be decided with the owner: whether the cache is kept or cleared while
-      it's off, and what Settings → Privacy says about it.
+      resync if Gmail has expired it) without signing in again.
       *(moved from "Later / unscheduled", owner, 2026-12-28)*
       *(Decided 2026-12-28, owner: a switch, "Use this account". The cache
       is kept, and Settings → Privacy says that an account that's off
-      contacts nothing and its mail stays on this computer. What is still
+      isn't synced and its mail stays on this computer. What is still
       being sent or changed in Gmail finishes first. The only account in
       use can't be turned off.)*
       Built on 2026-12-28 and 12-29. An import into the account pauses, and

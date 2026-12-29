@@ -96,6 +96,8 @@ test("an account turned off is only in Settings, after what was being sent", asy
   await expect(editor).toBeFocused();
   await page.keyboard.insertText("Sounds good.");
   await expect(editor).toContainText("Sounds good.");
+  // Stopped, so Undo send's wait can't run out before it's looked at.
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 100));
   await page.keyboard.press("ControlOrMeta+Enter");
   await expect(page.getByRole("status").filter({ hasText: "Sending…" })).toBeVisible();
 
@@ -104,9 +106,12 @@ test("an account turned off is only in Settings, after what was being sent", asy
   const own = page.getByRole("switch", { name: /^Use (?!alex@northwind)/ });
   const work = page.getByRole("switch", { name: "Use alex@northwind.example" });
   await own.click();
+  // Enough for the page to show it, well short of the wait.
+  await page.clock.runFor(200);
   await expect(page.getByText("Finishing what’s still being sent or changed…")).toBeVisible();
   expect(await calls()).toEqual([]);
   await page.clock.fastForward(5000);
+  await page.clock.resume();
   await expect(own).not.toBeChecked();
   expect(await calls()).toEqual(["message_send", "account_set_active:1:false"]);
 
@@ -257,4 +262,55 @@ test("the last notification clicked is the one that opens", async ({ page }) => 
   });
   // Opened, it would be asked for again by the reader.
   expect(again).toEqual([]);
+});
+
+test("what's written while an account is turning off is saved first", async ({ page }) => {
+  await page.goto(TWO);
+  await openOwn(page);
+  type W = { __holdChanges: () => void; __releaseChanges: () => void; __order?: string[] };
+  await page.evaluate(() => (window as unknown as W).__holdChanges());
+  await page.keyboard.press("s");
+  await openAccounts(page);
+  await ownSwitch(page).click();
+  await expect(page.getByText("Finishing what’s still being sent or changed…")).toBeVisible();
+  await page.keyboard.press("Escape");
+  const editor = await writeReply(page);
+  await page.evaluate(() => (window as unknown as W).__releaseChanges());
+  await expect(editor).toHaveCount(0);
+  const order = await page.evaluate(() =>
+    ((window as unknown as W).__order ?? []).filter((c) =>
+      /^(draft_save|account_set_active)/.test(c),
+    ),
+  );
+  expect(order).toEqual(["draft_save", "account_set_active:1:false"]);
+});
+
+test("a refused switch leaves the reply open", async ({ page }) => {
+  await page.goto(TWO);
+  await openOwn(page);
+  const editor = await writeReply(page);
+  await page.evaluate(() => {
+    (window as unknown as { __failSwitch: boolean }).__failSwitch = true;
+  });
+  await openAccounts(page);
+  await ownSwitch(page).click();
+  await expect(page.getByText(/^Still on: /)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(editor).toContainText("Sounds good.");
+});
+
+test("a notification from an account that's off changes nothing", async ({ page }) => {
+  await page.goto(`${TWO}&syncEvents=1`);
+  await openAccounts(page);
+  await ownSwitch(page).click();
+  await expect(ownSwitch(page)).not.toBeChecked();
+  type W = { __askedThreads?: number[]; __openNotified: (id: number) => Promise<void> };
+  await page.evaluate(() => (window as unknown as W).__openNotified(98_765));
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as W).__askedThreads ?? []))
+    .toContain(98_765);
+  await page.evaluate(async () => {
+    for (let i = 0; i < 5; i++) await new Promise(requestAnimationFrame);
+  });
+  await expect(ownSwitch(page)).toBeVisible();
 });

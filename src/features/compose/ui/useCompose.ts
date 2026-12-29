@@ -338,19 +338,28 @@ function openDrafts(account?: AccountId): S.ComposeEntry[] {
 }
 
 /**
- * Closes what's being written from an account about to be turned off, once
- * `saveOpenDrafts` has saved it: it's in Gmail's Drafts, and shows there
- * again with the account. One kept on this computer instead stays open.
+ * What's being written from an account and is in Gmail's Drafts, right after
+ * `saveOpenDrafts`. One kept on this computer instead isn't.
  */
-export function closeSavedDrafts(account: AccountId) {
-  for (const entry of openDrafts(account)) {
-    const { id } = entry.draft;
-    if (entry.save === "kept") continue;
-    window.clearTimeout(slot(id).timer);
+export function savedDrafts(account: AccountId): Draft[] {
+  return openDrafts(account)
+    .filter((e) => e.save !== "kept")
+    .map((e) => e.draft);
+}
+
+/**
+ * Closes those of an account just turned off: they show in Drafts again with
+ * the account. One written in since it was saved stays open.
+ */
+export function closeSavedDrafts(drafts: Draft[]) {
+  for (const draft of drafts) {
+    const entry = S.entryById(state, draft.id);
+    if (entry?.draft !== draft) continue;
+    window.clearTimeout(slot(draft.id).timer);
     finish(entry);
-    set(S.close(state, id));
-    forgetChat(id);
-    saves.delete(id);
+    set(S.close(state, draft.id));
+    forgetChat(draft.id);
+    saves.delete(draft.id);
   }
 }
 

@@ -471,6 +471,7 @@ pub async fn import_with_stand_in(app: AppHandle, item: ImportItemId) -> CmdResu
     if imports.running.values().any(|task| !task.control.ended()) {
         return Err(CoreError::Invalid("the import is still running".into()).into());
     }
+    mail_core::db::accounts::check_active(&state.db.conn(), account)?;
     let id = import::import_with_stand_in(&mut state.db.conn(), item)?;
     start(&app, &mut imports, id, account, gmail)
 }

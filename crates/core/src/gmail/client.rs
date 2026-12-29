@@ -196,10 +196,12 @@ impl GmailClient {
     }
 
     async fn access_token(&self) -> Result<String> {
-        if let Some(gate) = &self.gate {
-            gate()?;
-        }
-        self.tokens.access_token().await
+        let ask = || self.gate.as_ref().map_or(Ok(()), |gate| gate());
+        ask()?;
+        let token = self.tokens.access_token().await?;
+        // Getting it can take a refresh, long enough for the answer to change.
+        ask()?;
+        Ok(token)
     }
 
     pub(crate) fn log(&self, line: &str) {

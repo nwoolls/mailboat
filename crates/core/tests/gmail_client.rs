@@ -67,6 +67,35 @@ async fn a_closed_gate_lets_no_request_out() {
     assert_eq!(server.received_requests().await.unwrap().len(), 1);
 }
 
+/// Closed while a request waits for its access token, it isn't sent.
+#[tokio::test]
+async fn a_gate_closed_during_a_token_refresh_stops_the_request() {
+    use std::sync::{atomic::AtomicBool, Arc};
+    struct ClosesGate(Arc<AtomicBool>);
+    #[async_trait::async_trait]
+    impl mail_core::gmail::TokenSource for ClosesGate {
+        async fn access_token(&self) -> mail_core::error::Result<String> {
+            self.0.store(false, Ordering::SeqCst);
+            Ok("token".into())
+        }
+        async fn invalidate(&self) {}
+    }
+    let server = MockServer::start().await;
+    let open = Arc::new(AtomicBool::new(true));
+    let gate = open.clone();
+    let gmail = mail_core::gmail::GmailClient::with_base_url(
+        mail_core::reqwest::Client::new(),
+        Arc::new(ClosesGate(open)),
+        &server.uri(),
+    )
+    .with_gate(Arc::new(move || match gate.load(Ordering::SeqCst) {
+        true => Ok(()),
+        false => Err(CoreError::Auth("off".into())),
+    }));
+    assert!(matches!(gmail.profile().await, Err(CoreError::Auth(_))));
+    assert!(server.received_requests().await.unwrap().is_empty());
+}
+
 #[tokio::test]
 async fn sends_paging_parameters() {
     let server = MockServer::start().await;
