@@ -119,6 +119,24 @@ describe("mail requests while the computer is offline", () => {
     expect(called).toHaveBeenCalledWith("threadsSetArchived", [1], true);
   });
 
+  it("an action's check waits for the connection too, and can stop it", async () => {
+    onlineManager.setOnline(false);
+    const { result } = renderHook(() => useThreadAction(), { wrapper: wrapper() });
+    const check = vi.fn(() => Promise.reject(new Error("a new email came in")));
+    act(() =>
+      result.current.mutate({
+        ids: [1 as ThreadId],
+        action: { kind: "archive", archived: true },
+        check,
+      }),
+    );
+    await waitFor(() => expect(result.current.isPaused).toBe(true));
+    expect(check).not.toHaveBeenCalled();
+    act(() => onlineManager.setOnline(true));
+    await waitFor(() => expect(result.current.error?.message).toBe("a new email came in"));
+    expect(called).not.toHaveBeenCalledWith("threadsSetArchived", [1], true);
+  });
+
   // Independent review: Undo ran after the second move, and put the
   // conversation back in the Inbox.
   it("a move, its Undo and a second move go in that order", async () => {

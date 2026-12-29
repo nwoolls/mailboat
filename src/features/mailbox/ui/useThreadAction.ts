@@ -51,6 +51,11 @@ export type ActionVars = {
    * between the two.
    */
   undoPressed?: () => boolean;
+  /**
+   * Asked once the action's turn in the account's queue has come, just
+   * before Gmail is: if it fails, so does the action, with nothing sent.
+   */
+  check?: () => Promise<void>;
   /** An Undo of `action` (`undoneByEmail`): each email's labels put back as they were. */
   undoMove?: readonly MovedEmail[];
 };
@@ -280,7 +285,7 @@ const changeLabels = (u: ReturnType<typeof labelUndo>[number]) =>
  */
 async function run(
   qc: QueryClient,
-  { ids, action, exact, undoMove, undoPressed }: ActionVars,
+  { ids, action, exact, undoMove, undoPressed, check }: ActionVars,
 ): Promise<ActionDone> {
   if (undoMove) {
     // A move is within one account, its label's; a spam report can span
@@ -325,6 +330,7 @@ async function run(
   const undone: ThreadId[] = [];
   let undoFailed: UndoFailed | null = null;
   const sendPart = async (part: ThreadId[], partAction: ThreadAction) => {
+    await check?.();
     const result = await send(part, partAction);
     if (undoPressed?.()) {
       undone.push(...result.changed);

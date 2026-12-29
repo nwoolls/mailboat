@@ -144,14 +144,46 @@ test("an archive Gmail refuses says only that, and it's back in the Inbox", asyn
   await expect(row).toBeVisible();
 });
 
+test("one that comes in while the archive waits its turn keeps it too", async ({ page }) => {
+  const { row, editor } = await replying(page);
+  const waiting = () =>
+    page.evaluate(() => (window as unknown as Win).__changesWaiting!.map((c) => c.split(":")[0]));
+  await page.evaluate(() => (window as unknown as Win).__holdChanges!());
+  // An earlier change in the account, which Gmail hasn't answered.
+  await page.locator("[role=listbox][aria-label=Conversations]").focus();
+  await page.keyboard.press("s");
+  await expect.poll(waiting).toEqual(["threads_set_starred"]);
+  await editor.click();
+  await page.keyboard.press("ControlOrMeta+Shift+Enter");
+  await expect(row).toHaveCount(0);
+  await waitOver(page);
+  await expect.poll(() => calls(page)).toEqual(["message_send"]);
+  await page.clock.fastForward(3000);
+  await expect(page.getByRole("status").getByText("Message sent", { exact: true })).toBeVisible();
+  await page.evaluate(() => {
+    const w = window as unknown as Win;
+    w.__newReply = true;
+    w.__releaseChanges!();
+  });
+  await expect(
+    toast(page, "A new email came in, so the conversation stays in the Inbox."),
+  ).toBeVisible();
+  await expect(row).toBeVisible();
+  expect(await calls(page)).toEqual(["message_send"]);
+});
+
 test("an archive that takes long says the reply was sent", async ({ page }) => {
   const { row } = await replying(page);
   await page.evaluate(() => (window as unknown as Win).__holdChanges!());
+  // The clock stands still, so the wait below is over only when it's moved.
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
   await page.keyboard.press("ControlOrMeta+Shift+Enter");
   await waitOver(page);
   await expect
     .poll(() => page.evaluate(() => (window as unknown as Win).__changesWaiting!.length))
     .toBe(1);
+  const sent = page.getByRole("status").getByText("Message sent", { exact: true });
+  await expect(sent).toHaveCount(0);
   await page.clock.fastForward(3000);
   await expect(page.getByRole("status").getByText("Message sent", { exact: true })).toBeVisible();
   await expect(row).toHaveCount(0);

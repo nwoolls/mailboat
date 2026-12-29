@@ -14443,6 +14443,13 @@ Releasing).*
       moves up just enough and covers the pointer. In a shorter window it
       scrolls, and the arrow keys keep the highlighted item in view. An open
       menu also moves back inside when the window is made smaller.
+- [ ] Another toast takes Undo send away *(found in the Send and archive
+      review, 2026-12-28)*. The app shows one toast at a time, so a second
+      message sent, an archive, or an earlier message's "Message sent"
+      replaces "Sending…" while its Undo could still stop it. The message
+      then goes with no way left to undo it. Any send does this, not only
+      Send and archive. To decide: keep Undo send's toast apart from the
+      others, or hold the others back until its wait is over.
 
 ### If there's room
 
@@ -14808,11 +14815,13 @@ shouldn't wait for one, it moves out again, with a note.*
       forwards, with Send and archive in its menu (⇧⌘↩, or Ctrl+Shift+Enter).
       The conversation leaves the Inbox at once, but Gmail is asked to
       archive it only once the reply is sent. A send that fails says so in a
-      toast with an Open button. If a new unread email syncs into the
-      conversation while the reply is being sent, it stays in the Inbox. The
-      review found that a reply that failed to send, or was undone, replaced
-      another one started in the same conversation meanwhile (after a plain
-      Send too). It now opens in a card of its own.
+      toast with an Open button. If a new unread email has synced into the
+      conversation by the time the archive's turn comes, it stays in the
+      Inbox. The review found that a reply that failed to send, or was
+      undone, replaced another one started in the same conversation meanwhile
+      (after a plain Send too). It now opens in a card of its own. It also
+      found that a reply's saved draft could be opened again while the reply
+      was being sent, and then sent twice. It no longer opens.
 
 - [x] Mark as important, or not important *(app survey, owner,
       2026-12-28)*. An action on conversations, with Undo, in the menus and

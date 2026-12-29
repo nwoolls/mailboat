@@ -1908,24 +1908,29 @@ export function Shell() {
         message: `Message sent, but couldn’t archive the conversation: ${why}`,
       });
     };
-    const archiveSent = async () => {
+    let cameIn = false;
+    // One that arrived while it was being sent hasn't been seen. Checked
+    // when the archive's turn comes, which offline can be much later.
+    const nothingNew = async () => {
       const [had, has] = await Promise.all([before, emails()]);
-      if (!had || !has) return notArchived("it couldn’t be read");
-      // One that arrived while it was being sent hasn't been seen.
-      if (has.some((m) => m.unread && !had.some((h) => h.id === m.id))) {
-        back();
-        showToast({
-          message: "Message sent. A new email came in, so the conversation stays in the Inbox.",
-        });
-        return;
-      }
+      if (!had || !has) throw new Error("it couldn’t be read");
+      cameIn = has.some((m) => m.unread && !had.some((h) => h.id === m.id));
+      if (cameIn) throw new Error("a new email came in");
+    };
+    const archiveSent = async () => {
       let waiting = true;
-      const archived = mutateThreads({ ids: [id], action: archive }).then(
+      const archived = mutateThreads({ ids: [id], action: archive, check: nothingNew }).then(
         () => {
           back();
           if (waiting) showToast({ message: "Message sent and conversation archived" });
         },
-        (error: Error) => notArchived(error.message),
+        (error: Error) => {
+          if (!cameIn) return notArchived(error.message);
+          back();
+          showToast({
+            message: "Message sent. A new email came in, so the conversation stays in the Inbox.",
+          });
+        },
       );
       // Offline, the archive waits for the connection. The reply has gone,
       // so that's said, and an update waiting to restart the app goes on.
