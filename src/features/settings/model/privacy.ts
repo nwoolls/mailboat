@@ -317,7 +317,8 @@ export function staysOnThisComputer(
     // say of tasks and events made from them (`email_tasks`,
     // `email_events`) go with it, and so do the Gmail IDs of emails marked
     // "No reply needed" or "Stop waiting" (`nudges_dismissed`, those
-    // over 60 days old dropped at the next one).
+    // over 60 days old dropped at the next one) and of emails whose warning
+    // was dismissed (`suspicions_dismissed`).
     {
       title: "Templates, searches, tasks, events and choices",
       text: "Delete all data removes all of these.",

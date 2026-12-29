@@ -103,6 +103,14 @@
     "trellis": {
       "name": "Trellis",
       "email": "notifications@trellis.example"
+    },
+    "notfernhill": {
+      "name": "Fernhill Accounts",
+      "email": "accounts@fernhi11.example"
+    },
+    "notcasa": {
+      "name": "Casa Azul Reservations",
+      "email": "stays@guest-payments.example"
     }
   },
   "defaultReply": "Thanks, {name}! Got it, I'll take a look and get back to you.",
@@ -511,6 +519,19 @@
               "html": "<div style=\"font-family:Helvetica,Arial,sans-serif;color:#333;padding:24px\">\n<h2 style=\"font-weight:normal;margin:0 0 12px\">Autumn notebooks are here</h2>\n<p style=\"line-height:1.6\">Dot grid, lined and blank, in four new cover colors. Members get 15% off this week.</p>\n<p><a href=\"https://paperleaf.example/autumn?utm_source=newsletter&utm_medium=email&utm_campaign=autumn_notebooks\" style=\"color:#7a4b2a\">Browse the collection</a></p></div>"
             }
           ]
+        },
+        {
+          "labels": ["INBOX"],
+          "summary": "Asks you to confirm your card within 24 hours to keep a booking.",
+          "messages": [
+            {
+              "from": "notcasa",
+              "ago": "5d",
+              "subject": "Confirm your card to keep your booking",
+              "text": "Your card could not be verified. Confirm it within 24 hours or your booking will be canceled.\n\nhttps://casa-azul.example/confirm",
+              "html": "<p>Your card could not be verified. Confirm it within 24 hours or your booking will be canceled.</p><p><a href=\"https://casa-azul.guest-payments.example/confirm\">https://casa-azul.example/confirm</a></p>"
+            }
+          ]
         }
       ]
     },
@@ -734,6 +755,18 @@
                   "text": "%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>\nendobj\n4 0 obj\n<< /Length 241 >>\nstream\nBT\n/F1 20 Tf\n56 760 Td\n(Northwind Studio - Invoice 2041) Tj\n/F1 11 Tf\n0 -30 Td\n(Client: Fernhill Coffee) Tj\n0 -16 Td\n(Phase 1: research and three directions) Tj\n0 -16 Td\n(Amount due: $4,800.00) Tj\n0 -16 Td\n(Due within 30 days) Tj\n0 -16 Td\nET\nendstream\nendobj\n5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\nxref\n0 6\n0000000000 65535 f \n0000000009 00000 n \n0000000058 00000 n \n0000000115 00000 n \n0000000241 00000 n \n0000000533 00000 n \ntrailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n603\n%%EOF\n"
                 }
               ]
+            }
+          ]
+        },
+        {
+          "labels": ["INBOX"],
+          "summary": "Asks you to pay future invoices to a new bank account.",
+          "messages": [
+            {
+              "from": "notfernhill",
+              "ago": "5d",
+              "subject": "Our bank details have changed",
+              "text": "Hi Alex,\n\nWe have moved to a new bank. Please send this month's payment to the new account today, and reply to this email for the details.\n\nThank you,\nFernhill Accounts"
             }
           ]
         }

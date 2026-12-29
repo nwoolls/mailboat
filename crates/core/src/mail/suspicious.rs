@@ -1,25 +1,35 @@
 //! Whether an email's sender looks like someone else: a domain that
 //! imitates one the person knows, or a link whose text shows one site and
-//! goes to another. **Nothing in the app shows this yet**: a wrong warning
-//! teaches people to ignore the right ones, so the rules start strict and
-//! are tried on real mail first (docs/ROADMAP.md → 0.7.0).
+//! goes to another. The reader shows a line above the email (`Checker`),
+//! which can be dismissed for that email. The rules are strict: a wrong
+//! warning teaches people to ignore the right ones.
 //!
 //! It is all worked out from the cache; no address is looked up anywhere.
 //! What it misses on purpose is listed at each rule.
 
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use rusqlite::{Connection, OptionalExtension};
+use serde::Serialize;
+use specta::Type;
 use url::Url;
 
 use super::{entities::decode_entities, links};
-use crate::db::store;
+use crate::compose::contacts;
+use crate::db::{store, Db};
 use crate::error::Result;
 use crate::model::MessageId;
 
 /// Why an email looks suspicious.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
 pub enum Suspicion {
     /// The sender's domain is easily read as one the person knows.
     Imitates { domain: String, known: String },
@@ -191,56 +201,147 @@ impl Known {
     }
 }
 
-/// What looks suspicious in one email. Empty for one the person sent, one
-/// from someone they've written to and one from a domain where they've
-/// written to someone. On a shared mail service only the address counts, not
-/// the domain. One from a domain that has only written to them is empty too,
-/// unless that domain imitates one they've dealt with.
-pub fn check(conn: &Connection, known: &Known, message: MessageId) -> Result<Vec<Suspicion>> {
-    let row: Option<(Option<String>, Option<String>, bool)> = conn
-        .query_row(
-            "SELECT m.from_email, m.list_json,
-               EXISTS (SELECT 1 FROM message_labels ml JOIN labels l ON l.id = ml.label_id
-                       WHERE ml.message_id = m.id AND l.gmail_label_id IN ('SENT', 'DRAFT'))
-             FROM messages m WHERE m.id = ?1",
-            [message],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-        )
-        .optional()?;
-    let Some((Some(sender), list, mine)) = row else {
-        return Ok(Vec::new());
-    };
-    let Some(domain) = host_of(&sender).and_then(site) else {
-        return Ok(Vec::new());
-    };
-    let shared = is_shared(&domain);
-    if mine
-        || known.addresses.contains(&address(&sender))
-        || (known.dealt_with.contains(&domain) && !shared)
-    {
-        return Ok(Vec::new());
+/// The known domains, kept between emails: working them out reads all the
+/// sent mail and every sender.
+#[derive(Default)]
+pub struct Checker(Mutex<Option<(Instant, Arc<Known>)>>);
+
+/// How long the known domains are kept. A company heard from meanwhile is
+/// known a little late.
+const KEPT_FOR: Duration = Duration::from_secs(10 * 60);
+
+impl Checker {
+    /// What to warn about above an email, if anything: the sender first.
+    pub fn find(&self, db: &Db, message: MessageId) -> Result<Option<Suspicion>> {
+        // Bound first: the database is let go before the email is judged.
+        let email = Email::load(&db.conn(), message)?;
+        let Some(email) = email else {
+            return Ok(None);
+        };
+        let known = self.known(db)?;
+        let Some(found) = email.judge(&known).into_iter().next() else {
+            return Ok(None);
+        };
+        // Someone written to since the domains were read.
+        let wrote = contacts::wrote_to(&db.conn(), &email.sender)?;
+        Ok((!wrote).then_some(found))
     }
-    let mut found = Vec::new();
-    if let Some(imitated) = host_of(&sender).and_then(|h| known.imitated_by(h)) {
-        found.push(Suspicion::Imitates {
-            domain: domain.clone(),
-            known: imitated.to_string(),
-        });
+
+    /// Drops the known domains, after an account and its mail are deleted.
+    pub fn forget(&self) {
+        *self.0.lock().unwrap() = None;
     }
-    if found.is_empty() && !shared && known.heard_from.contains(&domain) {
-        return Ok(found);
-    }
-    // A newsletter's links go through the service that sends it, which
-    // counts the clicks. Whether it's one isn't known until its headers have
-    // been read (NULL), so that waits too. A sender can write these headers
-    // to get out of the check, and signing them proves nothing: the
-    // signature is the sender's own.
-    if is_not_a_list(list.as_deref()) {
-        if let Some(html) = store::get_body(conn, message)?.and_then(|b| b.html) {
-            found.extend(misleading_link(known, &domain, &html));
+
+    fn known(&self, db: &Db) -> Result<Arc<Known>> {
+        let mut kept = self.0.lock().unwrap();
+        if let Some((read, known)) = kept.as_ref() {
+            if read.elapsed() < KEPT_FOR {
+                return Ok(known.clone());
+            }
         }
+        let known = Arc::new(Known::load(&db.conn())?);
+        *kept = Some((Instant::now(), known.clone()));
+        Ok(known)
     }
-    Ok(found)
+}
+
+/// Dismiss on a warning: this email shows none, on this computer.
+/// `dismissed` false is its Undo. Nothing to do for one no longer in the
+/// cache.
+pub fn dismiss(conn: &Connection, message: MessageId, dismissed: bool) -> Result<()> {
+    // By Gmail's ID, so it still holds after the cache is synced again.
+    conn.execute(
+        if dismissed {
+            "INSERT OR IGNORE INTO suspicions_dismissed (account_id, gmail_message_id)
+             SELECT account_id, gmail_message_id FROM messages WHERE id = ?1"
+        } else {
+            "DELETE FROM suspicions_dismissed WHERE (account_id, gmail_message_id) IN
+             (SELECT account_id, gmail_message_id FROM messages WHERE id = ?1)"
+        },
+        [message],
+    )?;
+    Ok(())
+}
+
+/// An email, as judging it needs.
+struct Email {
+    sender: String,
+    list_json: Option<String>,
+    html: Option<String>,
+}
+
+impl Email {
+    /// None for one there is nothing to say about: the person sent it, it's
+    /// in Spam, its warning was dismissed, or it's gone.
+    fn load(conn: &Connection, message: MessageId) -> Result<Option<Email>> {
+        let row: Option<(Option<String>, Option<String>)> = conn
+            .query_row(
+                "SELECT m.from_email, m.list_json FROM messages m
+                 WHERE m.id = ?1
+                   AND NOT EXISTS (
+                     SELECT 1 FROM message_labels ml JOIN labels l ON l.id = ml.label_id
+                     WHERE ml.message_id = m.id
+                       AND l.gmail_label_id IN ('SENT', 'DRAFT', 'SPAM'))
+                   AND NOT EXISTS (
+                     SELECT 1 FROM suspicions_dismissed d
+                     WHERE d.account_id = m.account_id
+                       AND d.gmail_message_id = m.gmail_message_id)",
+                [message],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        let Some((Some(sender), list_json)) = row else {
+            return Ok(None);
+        };
+        // As the reader: offline, it shows a body marked to be fetched again.
+        let body = match store::get_body(conn, message)? {
+            Some(body) => Some(body),
+            None => store::get_stale_body(conn, message)?,
+        };
+        Ok(Some(Email {
+            sender,
+            list_json,
+            html: body.and_then(|b| b.html),
+        }))
+    }
+
+    /// What looks suspicious. Empty for an email from someone the person has
+    /// written to and one from a domain where they've written to someone. On
+    /// a shared mail service only the address counts, not the domain. One
+    /// from a domain that has only written to them is empty too, unless that
+    /// domain imitates one they've dealt with.
+    fn judge(&self, known: &Known) -> Vec<Suspicion> {
+        let Some(domain) = host_of(&self.sender).and_then(site) else {
+            return Vec::new();
+        };
+        let shared = is_shared(&domain);
+        if known.addresses.contains(&address(&self.sender))
+            || (known.dealt_with.contains(&domain) && !shared)
+        {
+            return Vec::new();
+        }
+        let mut found = Vec::new();
+        if let Some(imitated) = host_of(&self.sender).and_then(|h| known.imitated_by(h)) {
+            found.push(Suspicion::Imitates {
+                domain: domain.clone(),
+                known: imitated.to_string(),
+            });
+        }
+        if found.is_empty() && !shared && known.heard_from.contains(&domain) {
+            return found;
+        }
+        // A newsletter's links go through the service that sends it, which
+        // counts the clicks. Whether it's one isn't known until its headers
+        // have been read (NULL), so that waits too. A sender can write these
+        // headers to get out of the check, and signing them proves nothing:
+        // the signature is the sender's own.
+        if is_not_a_list(self.list_json.as_deref()) {
+            if let Some(html) = &self.html {
+                found.extend(misleading_link(known, &domain, html));
+            }
+        }
+        found
+    }
 }
 
 /// Whether an email's kept headers say it isn't from a mailing list.
@@ -788,13 +889,14 @@ mod tests {
             .unwrap();
             let conn = self.0.conn();
             conn.execute(
-                "UPDATE messages SET list_json = '{}' WHERE gmail_message_id = ?1",
-                [&id],
+                "UPDATE messages SET list_json = '{}'
+                 WHERE account_id = ?1 AND gmail_message_id = ?2",
+                rusqlite::params![self.1, id],
             )
             .unwrap();
             conn.query_row(
-                "SELECT id FROM messages WHERE gmail_message_id = ?1",
-                [&id],
+                "SELECT id FROM messages WHERE account_id = ?1 AND gmail_message_id = ?2",
+                rusqlite::params![self.1, id],
                 |r| r.get(0),
             )
             .unwrap()
@@ -802,7 +904,9 @@ mod tests {
 
         fn check(&self, message: MessageId) -> Vec<Suspicion> {
             let conn = self.0.conn();
-            check(&conn, &Known::load(&conn).unwrap(), message).unwrap()
+            let known = Known::load(&conn).unwrap();
+            let email = Email::load(&conn, message).unwrap();
+            email.map(|e| e.judge(&known)).unwrap_or_default()
         }
     }
 
@@ -900,6 +1004,118 @@ mod tests {
         let m = mail.add("news@paperleaff.example", ME, &["INBOX"], 50);
         mislead(&mail, m, "shop.example");
         assert_eq!(mail.check(m), []);
+    }
+
+    #[test]
+    fn a_warning_is_dismissed_for_its_email_only_and_can_be_undone() {
+        let mut mail = Mail::new();
+        mail.add(ME, "maya@harborbank.example", &["SENT"], 1);
+        let [one, other] =
+            [2, 3].map(|day| mail.add("help@harb0rbank.example", ME, &["INBOX"], day));
+        let checker = Checker::default();
+        let warned = |m| checker.find(&mail.0, m).unwrap().is_some();
+        assert!(warned(one) && warned(other));
+        // Twice, as from two windows.
+        dismiss(&mail.0.conn(), one, true).unwrap();
+        dismiss(&mail.0.conn(), one, true).unwrap();
+        assert!(!warned(one) && warned(other));
+        dismiss(&mail.0.conn(), one, false).unwrap();
+        assert!(warned(one));
+    }
+
+    #[test]
+    fn a_dismissal_is_only_for_its_own_account() {
+        let mut mail = Mail::new();
+        mail.add(ME, "maya@harborbank.example", &["SENT"], 1);
+        let one = mail.add("help@harb0rbank.example", ME, &["INBOX"], 2);
+        // The same Gmail ID in another account.
+        mail.1 = accounts::upsert(
+            &mail.0.conn(),
+            &accounts::NewAccount {
+                google_sub: "b",
+                email: "alex@northwind.example",
+                display_name: None,
+                avatar_url: None,
+                oauth_client: "default",
+            },
+        )
+        .unwrap()
+        .id;
+        mail.2 -= 1;
+        let other = mail.add("help@harb0rbank.example", ME, &["INBOX"], 2);
+        assert_ne!(one, other);
+        let ids: i64 = mail
+            .0
+            .conn()
+            .query_row(
+                "SELECT COUNT(DISTINCT gmail_message_id) FROM messages WHERE id IN (?1, ?2)",
+                [one, other],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(ids, 1);
+        dismiss(&mail.0.conn(), one, true).unwrap();
+        assert_eq!((mail.check(one).len(), mail.check(other).len()), (0, 1));
+        dismiss(&mail.0.conn(), other, true).unwrap();
+        dismiss(&mail.0.conn(), one, false).unwrap();
+        assert_eq!((mail.check(one).len(), mail.check(other).len()), (1, 0));
+    }
+
+    #[test]
+    fn a_deleted_accounts_domains_are_forgotten() {
+        let mut mail = Mail::new();
+        mail.add(ME, "maya@harborbank.example", &["SENT"], 1);
+        let m = mail.add("help@harb0rbank.example", ME, &["INBOX"], 2);
+        let checker = Checker::default();
+        assert!(checker.find(&mail.0, m).unwrap().is_some());
+
+        crate::db::erase::erase_all(&mut mail.0.conn()).unwrap();
+        checker.forget();
+        let mut again = Mail::new();
+        std::mem::swap(&mut mail.0, &mut again.0);
+        mail.1 = again.1;
+        let m = mail.add("help@harb0rbank.example", ME, &["INBOX"], 2);
+        assert_eq!(checker.find(&mail.0, m).unwrap(), None);
+    }
+
+    #[test]
+    fn a_link_is_checked_in_a_body_marked_to_be_fetched_again() {
+        let mut mail = Mail::new();
+        let m = mail.add("desk@accounts.example", ME, &["INBOX"], 1);
+        let html = r#"<a href="https://signin-check.example/x">https://harborbank.example</a>"#;
+        mail.0
+            .conn()
+            .execute(
+                "INSERT OR REPLACE INTO message_bodies 
+                   (message_id, account_id, html, parts_version, fetched_at)
+                 VALUES (?1, ?2, ?3, 0, 0)",
+                rusqlite::params![m, mail.1, html],
+            )
+            .unwrap();
+        assert!(store::get_body(&mail.0.conn(), m).unwrap().is_none());
+        assert_eq!(mail.check(m).len(), 1);
+    }
+
+    #[test]
+    fn writing_to_the_sender_ends_the_warning_at_once() {
+        let mut mail = Mail::new();
+        mail.add(ME, "maya@harborbank.example", &["SENT"], 1);
+        let m = mail.add("help@harb0rbank.example", ME, &["INBOX"], 2);
+        // The known domains are read before the reply and kept.
+        let checker = Checker::default();
+        assert!(checker.find(&mail.0, m).unwrap().is_some());
+        mail.add(ME, "help@harb0rbank.example", &["SENT"], 3);
+        assert_eq!(checker.find(&mail.0, m).unwrap(), None);
+    }
+
+    #[test]
+    fn mail_in_spam_has_no_warning_and_mail_in_the_trash_does() {
+        let mut mail = Mail::new();
+        mail.add(ME, "maya@harborbank.example", &["SENT"], 1);
+        for (label, warned) in [("SPAM", 0), ("TRASH", 1)] {
+            let m = mail.add("help@harb0rbank.example", ME, &[label], 2);
+            assert_eq!(mail.check(m).len(), warned, "{label}");
+        }
     }
 
     #[test]

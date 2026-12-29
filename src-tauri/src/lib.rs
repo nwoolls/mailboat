@@ -70,6 +70,8 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::threads_kept,
             commands::nudge_counts,
             commands::nudge_dismiss,
+            commands::message_suspicion,
+            commands::message_suspicion_dismiss,
             commands::threads_load_older,
             commands::thread_get,
             commands::labels_list,
