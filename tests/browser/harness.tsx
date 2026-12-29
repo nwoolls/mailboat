@@ -120,6 +120,12 @@
  *   &nudges=1                     (shell, with `&rows=1`) one conversation
  *                                 needs a reply and one waits for an answer;
  *                                 `=snippet`: the first until its email opens
+ *   &suspicion=imitates|link      (shell) the reader's last email has a
+ *                                 warning above it, until dismissed;
+ *                                 `=long`: one with long addresses,
+ *                                 `=none`: asked, and nothing found.
+ *                                 `window.__refuseSuspicion = true`: the
+ *                                 next Dismiss or Undo isn't saved
  *   &from=alias                   (shell, with `&rows=1&alias=1`) you wrote
  *                                 the first row's email, and every one in
  *                                 the reader, from your second address
@@ -906,6 +912,8 @@ let nudgeTextRead = false;
 // One moment, as an email's date is the same each time it's read.
 const nudgesFrom = Date.now();
 const nudgesDismissed = new Set<number>();
+/** `&suspicion=…`: the warnings dismissed. */
+const suspicionsDismissed = new Set<number>();
 const nudgeOf = (id: number) => {
   const at = inbox().findIndex((t) => t.id === id);
   // The reader's own email, so opening it is reading the nudge's text.
@@ -1550,6 +1558,37 @@ const answer = (cmd: string, args: unknown): unknown => {
       }
       if (a.dismissed) nudgesDismissed.add(a.messageId);
       else nudgesDismissed.delete(a.messageId);
+      return null;
+    }
+    case "message_suspicion": {
+      const id = (args as { messageId: number }).messageId;
+      const kind = new URLSearchParams(location.search).get("suspicion");
+      if (!kind) return null;
+      record(`message_suspicion:${id}`);
+      if (kind === "none" || id !== detail.messages.at(-1)!.id || suspicionsDismissed.has(id))
+        return null;
+      if (kind === "imitates")
+        return { kind, domain: "harb0rbank.example", known: "harborbank.example" };
+      // Links aren't judged until the list headers are known.
+      if (unsubscribeParam === "unknown" && !emailChanges.get(id)?.unsubscribe) return null;
+      return kind === "link"
+        ? { kind, shown: "harborbank.example", goesTo: "signin-check.example" }
+        : {
+            kind: "link",
+            shown: `${"customer-account-services-".repeat(2)}north.example`,
+            goesTo: `${"secure-sign-in-verification-".repeat(2)}desk.example`,
+          };
+    }
+    case "message_suspicion_dismiss": {
+      const a = args as { messageId: number; dismissed: boolean };
+      record(`message_suspicion_dismiss:${a.messageId}:${a.dismissed}`);
+      const w = window as unknown as { __refuseSuspicion?: boolean };
+      if (w.__refuseSuspicion) {
+        w.__refuseSuspicion = false;
+        throw { kind: "db", message: "database is locked" };
+      }
+      if (a.dismissed) suspicionsDismissed.add(a.messageId);
+      else suspicionsDismissed.delete(a.messageId);
       return null;
     }
     case "search_is_local":
@@ -2576,11 +2615,17 @@ const answer = (cmd: string, args: unknown): unknown => {
       const id = (args as { messageId: number }).messageId;
       record(`message_unsubscribe_fill:${id}`);
       const offer = { state: "offered", kind: "oneClick" };
-      emailChanges.set(id, { ...emailChanges.get(id), unsubscribe: offer });
+      // Nothing is known until Gmail answers, unless a test has said (it
+      // moved to Spam meanwhile).
+      const known = () => emailChanges.set(id, { unsubscribe: offer, ...emailChanges.get(id) });
       if (new URLSearchParams(location.search).get("unsubscribeFill") === "held")
         return new Promise((done) => {
-          (window as unknown as { __releaseFill?: () => void }).__releaseFill = () => done(offer);
+          (window as unknown as { __releaseFill?: () => void }).__releaseFill = () => {
+            known();
+            done(offer);
+          };
         });
+      known();
       return offer;
     }
     case "subscriptions_list": {

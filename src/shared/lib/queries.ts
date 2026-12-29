@@ -37,6 +37,7 @@ import type {
   ThreadDetail,
   ThreadId,
   VacationSettings,
+  Suspicion,
 } from "../../platform/tauri/bindings";
 import { IpcError, IS_TAURI, isNotFound, unwrap } from "../../platform/tauri/ipc";
 import { showToast } from "./toast";
@@ -101,6 +102,7 @@ export const keys = {
   message: (id: MessageId) => ["message", id] as const,
   original: (id: MessageId) => ["original", id] as const,
   bcc: (id: MessageId) => ["bcc", id] as const,
+  suspicion: (id: MessageId) => ["suspicion", id] as const,
   unsubscribe: (id: MessageId) => ["unsubscribe", id] as const,
   subscriptions: (filter: AccountFilter) => ["subscriptions", filter] as const,
   identities: ["identities"] as const,
@@ -410,6 +412,35 @@ export function useOpenedMessage(id: MessageId) {
     staleTime: (query) => (query.state.data?.shipment ? 0 : Infinity),
     placeholderData: keepPreviousData,
   });
+}
+
+/**
+ * What to warn about above an open email, if anything. Asked once its text
+ * is here, and again each time it's shown, as the person may have written
+ * to the sender since. `headersKnown`: whether its mailing-list headers
+ * have been read (`useUnsubscribeFill`); it's asked again once they are.
+ */
+export function useSuspicion(id: MessageId, headersKnown: boolean) {
+  return useQuery({
+    queryKey: [...keys.suspicion(id), headersKnown],
+    queryFn: () => unwrap(commands.messageSuspicion(id)),
+    enabled: IS_TAURI,
+    staleTime: 0,
+    // The line shown stays up while it's asked again.
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** Dismisses an email's warning, or brings it back. */
+export function useDismissSuspicion(id: MessageId) {
+  const qc = useQueryClient();
+  return async (suspicion: Suspicion, dismissed: boolean) => {
+    await unwrap(commands.messageSuspicionDismiss(id, dismissed));
+    const queryKey = keys.suspicion(id);
+    // One asked before the change would bring the old answer back.
+    await qc.cancelQueries({ queryKey });
+    qc.setQueriesData({ queryKey }, dismissed ? null : suspicion);
+  };
 }
 
 /**

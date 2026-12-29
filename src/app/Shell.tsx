@@ -3142,6 +3142,7 @@ export function Shell() {
                       people={people}
                       onEmailAction={onEmailAction}
                       onUnmute={(id) => act({ kind: "mute", muted: false }, [id])}
+                      onReportSpam={(id) => act({ kind: "spam", spam: true }, [id])}
                       renderFooter={(detail) => (
                         <ReplyArea
                           detail={detail}

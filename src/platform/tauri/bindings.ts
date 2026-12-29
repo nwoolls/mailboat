@@ -78,6 +78,21 @@ export const commands = {
 	/**  "No reply needed" and "Stop waiting", or their Undo (`dismissed` false). */
 	nudgeDismiss: (messageId: MessageId, dismissed: boolean) => typedError<null, AppError>(__TAURI_INVOKE("nudge_dismiss", { messageId, dismissed })),
 	/**
+	 *  What to warn about above an open email, if anything: a sender that looks
+	 *  like one the person knows, or a link that goes elsewhere than it says.
+	 *  Worked out from the cache.
+	 */
+	messageSuspicion: (messageId: MessageId) => typedError<
+/**  The sender's domain is easily read as one the person knows. */
+{ kind: "imitates"; domain: string; known: string } | 
+/**  A link's text is one site's address and it goes to another's. */
+{ kind: "link"; shown: string; goesTo: string } | null, AppError>(__TAURI_INVOKE("message_suspicion", { messageId })),
+	/**
+	 *  Dismiss on that warning, for this email only, or its Undo (`dismissed`
+	 *  false).
+	 */
+	messageSuspicionDismiss: (messageId: MessageId, dismissed: boolean) => typedError<null, AppError>(__TAURI_INVOKE("message_suspicion_dismiss", { messageId, dismissed })),
+	/**
 	 *  Fetches conversations older than the cache for a view, from each
 	 *  account in the filter at once (each has its own quota). Rows appear as
 	 *  they arrive (`MailChangedEvent`). One account failing doesn't stop the
@@ -3286,6 +3301,13 @@ export type Summary = {
 	provider: AiProvider,
 	createdAt: number,
 };
+
+/**  Why an email looks suspicious. */
+export type Suspicion = 
+/**  The sender's domain is easily read as one the person knows. */
+{ kind: "imitates"; domain: string; known: string } | 
+/**  A link's text is one site's address and it goes to another's. */
+{ kind: "link"; shown: string; goesTo: string };
 
 export type SyncPhase = "listing" | "fetching" | "bodies";
 

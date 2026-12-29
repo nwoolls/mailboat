@@ -9,6 +9,7 @@ import { imageNotice } from "../model/imageNotice";
 import { ImageNoticeBar, useSenderImages } from "./ImageNoticeBar";
 import { InviteCard } from "./InviteCard";
 import { ShipmentCard } from "./ShipmentCard";
+import { SuspicionBanner } from "./SuspicionBanner";
 import { EventCards } from "../../events/ui/EventCards";
 import { TaskCards } from "../../tasks/ui/TaskCards";
 import { AttachmentList } from "./AttachmentList";
@@ -79,7 +80,17 @@ export function contentHeight(frame: HTMLIFrameElement): number {
   return Math.max(60, height);
 }
 
-export function MessageFrame({ messageId }: { messageId: MessageId }) {
+export function MessageFrame({
+  messageId,
+  headersKnown,
+  onReportSpam,
+}: {
+  messageId: MessageId;
+  /** Whether its mailing-list headers have been read (`SuspicionBanner`). */
+  headersKnown: boolean;
+  /** Report spam in the warning above it. */
+  onReportSpam: () => void;
+}) {
   const qc = useQueryClient();
   const message = useOpenedMessage(messageId);
   const frameRef = useRef<HTMLIFrameElement>(null);
@@ -218,6 +229,11 @@ export function MessageFrame({ messageId }: { messageId: MessageId }) {
   return (
     // Takes the focus back from the frame (see above); never shows a ring.
     <div ref={holderRef} tabIndex={-1} className="outline-none">
+      <SuspicionBanner
+        messageId={m.messageId}
+        headersKnown={headersKnown}
+        onReportSpam={onReportSpam}
+      />
       <InviteCard messageId={m.messageId} accountId={m.accountId} />
       {m.shipment && <ShipmentCard shipment={m.shipment} />}
       <TaskCards messageId={m.messageId} />

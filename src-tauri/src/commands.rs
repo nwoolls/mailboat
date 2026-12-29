@@ -552,6 +552,34 @@ pub fn nudge_dismiss(
     )?)
 }
 
+/// What to warn about above an open email, if anything: a sender that looks
+/// like one the person knows, or a link that goes elsewhere than it says.
+/// Worked out from the cache.
+#[tauri::command]
+#[specta::specta]
+pub async fn message_suspicion(
+    state: State<'_, AppState>,
+    message_id: MessageId,
+) -> CmdResult<Option<mail::suspicious::Suspicion>> {
+    Ok(state.suspicious.find(&state.db, message_id)?)
+}
+
+/// Dismiss on that warning, for this email only, or its Undo (`dismissed`
+/// false).
+#[tauri::command]
+#[specta::specta]
+pub fn message_suspicion_dismiss(
+    state: State<'_, AppState>,
+    message_id: MessageId,
+    dismissed: bool,
+) -> CmdResult<()> {
+    Ok(mail::suspicious::dismiss(
+        &state.db.conn(),
+        message_id,
+        dismissed,
+    )?)
+}
+
 /// Conversations a list keeps after they were read (the Unread view, a
 /// saved search for unread mail), as they are now: listing the view again
 /// leaves them out, so it asks for them here. Those gone aren't returned,

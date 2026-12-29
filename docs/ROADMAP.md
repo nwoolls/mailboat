@@ -14935,7 +14935,7 @@ shouldn't wait for one, it moves out again, with a note.*
       Linux. Tests cover the Linux buttons against a stand-in service, and
       no test shows a real notification.
 
-- [ ] Warn about a suspicious sender *(app survey, owner, 2026-12-28;
+- [x] Warn about a suspicious sender *(app survey, owner, 2026-12-28;
       "Phishing warnings" in the notes under "Later / unscheduled" → From
       the AI Spike)*. A line above the email when the sender's domain
       imitates one the person knows, or when a link's text shows one
@@ -14945,7 +14945,7 @@ shouldn't wait for one, it moves out again, with a note.*
       It's worked out on the computer, with no lookup service.
       Permission: existing. Effort: medium
       The rules were written on 2026-12-29 (`mail::suspicious`), with made-up
-      mail only, and nothing in the app uses them yet.
+      mail only.
       - [x] The rules. A sender's domain is compared with those the person
             knows: their own, those they've written to, and those that have
             sent three emails or more over at least 30 days. A look-alike
@@ -14968,9 +14968,12 @@ shouldn't wait for one, it moves out again, with a note.*
             one. It caught no real scam, so only made-up ones show that it
             works. The link check has to wait for an email's list headers,
             which most older mail doesn't have yet.
-      - [ ] The line above the email, for both rules: the owner would rather
-            have a rare false alarm than miss a scam (2026-12-29). Mockup
-            first.
+      - [x] The line above the email, for both rules: the owner would rather
+            have a rare false alarm than miss a scam (2026-12-29). Built on
+            2026-12-29 from the owner's mockup choice (C): a red line at the
+            top of the email, with Report spam and Dismiss. Dismiss covers
+            that email only and can be undone. Mail in Spam has no warning.
+            Demo mode has an email for each rule.
 
 - [ ] Notify only for chosen people *(app survey, owner, 2026-12-28;
       "VIP" in the settings plan of 2026-10-17, never built)*. A third

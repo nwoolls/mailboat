@@ -208,6 +208,7 @@ export function ThreadReader({
   people,
   onEmailAction,
   onUnmute,
+  onReportSpam,
   inTrashView = false,
   visit = 0,
   visible = true,
@@ -241,6 +242,8 @@ export function ThreadReader({
   onEmailAction?: (action: EmailAction, email: EmailRef) => void;
   /** Unmute from the banner, through the app's actions (toast, Undo, errors). */
   onUnmute?: (thread: ThreadId) => void;
+  /** Report spam in the warning above an email, likewise. */
+  onReportSpam?: (thread: ThreadId) => void;
   /** Under the last message: the reply buttons, or a reply being written. */
   renderFooter?: (detail: ThreadDetail) => React.ReactNode;
   /** Shown above the subject while the list and reader take turns. */
@@ -273,6 +276,7 @@ export function ThreadReader({
       people={people}
       onEmailAction={onEmailAction}
       onUnmute={onUnmute}
+      onReportSpam={onReportSpam}
       inTrashView={inTrashView}
       visit={visit}
       visible={visible}
@@ -289,6 +293,7 @@ function ThreadBody({
   people,
   onEmailAction,
   onUnmute,
+  onReportSpam,
   inTrashView,
   visit,
   visible,
@@ -305,6 +310,8 @@ function ThreadBody({
   onEmailAction?: (action: EmailAction, email: EmailRef) => void;
   /** Unmute from the banner, through the app's actions (toast, Undo, errors). */
   onUnmute?: (thread: ThreadId) => void;
+  /** Report spam in the warning above an email, likewise. */
+  onReportSpam?: (thread: ThreadId) => void;
 }) {
   const dismissedNudges = useDismissedNudges();
   const contentRef = useWholePixelHeight();
@@ -868,7 +875,15 @@ function ThreadBody({
                 <Fold open={isOpen}>
                   {opened.has(m.id) && (
                     <div className="px-4 pb-4">
-                      <MessageFrame messageId={m.id} />
+                      <MessageFrame
+                        messageId={m.id}
+                        headersKnown={m.unsubscribe.state !== "unknown"}
+                        onReportSpam={() =>
+                          onReportSpam
+                            ? onReportSpam(threadId)
+                            : act({ ids: [threadId], action: { kind: "spam", spam: true } })
+                        }
+                      />
                     </div>
                   )}
                 </Fold>
