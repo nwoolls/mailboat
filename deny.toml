@@ -30,13 +30,6 @@ ignore = [
   { id = "RUSTSEC-2026-0370", reason = "zvariant: unmaintained only; Linux D-Bus (notifications, single instance)" },
   { id = "RUSTSEC-2026-0371", reason = "zbus_names: unmaintained only; Linux D-Bus (notifications, single instance)" },
   { id = "RUSTSEC-2026-0372", reason = "zvariant_derive: unmaintained only; Linux D-Bus (notifications, single instance)" },
-  # TEMPORARY, a real flaw: in zbus before 6.9.0, a message with an unknown
-  # header field stops the D-Bus connection it arrives on (Linux only:
-  # notifications, single instance, reading the title bar's buttons). Tauri's
-  # plugins still need zbus 5, which has no fix. Remove this once zbus is on a fixed version; a test in
-  # scripts/tauriAligned.test.ts fails when zbus moves and this is still here
-  # (docs/ROADMAP.md, "Issues filed upstream").
-  { id = "RUSTSEC-2026-0724", reason = "zbus 5: Linux D-Bus denial of service; no fixed version Tauri's plugins accept yet" },
 ]
 
 [licenses]
