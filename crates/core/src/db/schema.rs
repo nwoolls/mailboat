@@ -983,3 +983,9 @@ ALTER TABLE accounts ADD COLUMN notifications INTEGER NOT NULL DEFAULT 1;
 pub const MIGRATION_V49: &str = r#"
 ALTER TABLE accounts ADD COLUMN in_all INTEGER NOT NULL DEFAULT 1;
 "#;
+
+/// Whether an account is in use (Settings → Accounts → Use this account).
+/// One that's off keeps its sign-in and its mail here, and does nothing.
+pub const MIGRATION_V50: &str = r#"
+ALTER TABLE accounts ADD COLUMN active INTEGER NOT NULL DEFAULT 1;
+"#;

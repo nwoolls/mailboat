@@ -461,7 +461,7 @@ impl MailServer {
         let (mcp, all) = {
             let conn = self.db.conn();
             let mcp = settings::load(&conn).map_err(fail)?.mcp;
-            let all = accounts::list(&conn).map_err(fail)?;
+            let all = accounts::active(&conn).map_err(fail)?;
             (mcp, all)
         };
         let accounts: Vec<Account> = all.into_iter().filter(|a| mcp.can_read(a.id)).collect();

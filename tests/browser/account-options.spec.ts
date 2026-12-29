@@ -65,3 +65,71 @@ test("an account left out of All accounts keeps its own folders", async ({ page 
   await expect(inboxes.first()).not.toHaveAttribute("aria-current");
   await expect(nav.locator("[aria-current]")).toHaveText(/^Inbox/);
 });
+
+/**
+ * What an account that's off is left out of is tested in Rust
+ * (`an_account_turned_off`), and that nothing is asked of Google for it
+ * (`an_account_that_is_off_reaches_google_with_nothing`).
+ */
+test("an account turned off is only in Settings, after what was being sent", async ({ page }) => {
+  await page.clock.install();
+  // `&nudges=1` answers with every setting, which the Privacy page reads.
+  await page.goto("/tests/browser/harness.html?mode=shell&rows=1&accounts=2&nudges=1");
+  const calls = () =>
+    page.evaluate(() =>
+      ((window as unknown as { __order?: string[] }).__order ?? []).filter((c) =>
+        /^(message_send|account_set_active)/.test(c),
+      ),
+    );
+  const nav = page.getByRole("navigation").first();
+  const rows = page.getByRole("option");
+  await expect(rows.first()).toBeVisible();
+  await expect(nav.getByText("All accounts")).toBeVisible();
+
+  // One of its own folders is open, with a reply still in Undo send's wait.
+  await nav.getByRole("button", { name: /^Sent/ }).nth(1).click();
+  await expect(rows.first()).toBeVisible();
+  await rows.first().click();
+  await expect(page.locator("section[data-message-id]").first()).toBeVisible();
+  await page.keyboard.press("r");
+  const editor = page.getByRole("textbox", { name: "Message" });
+  await expect(editor).toBeFocused();
+  await page.keyboard.insertText("Sounds good.");
+  await expect(editor).toContainText("Sounds good.");
+  await page.keyboard.press("ControlOrMeta+Enter");
+  await expect(page.getByRole("status").filter({ hasText: "Sending…" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("button", { name: "Accounts", exact: true }).click();
+  const own = page.getByRole("switch", { name: /^Use (?!alex@northwind)/ });
+  const work = page.getByRole("switch", { name: "Use alex@northwind.example" });
+  await own.click();
+  await expect(page.getByText("Finishing what’s still being sent or changed…")).toBeVisible();
+  expect(await calls()).toEqual([]);
+  await page.clock.fastForward(5000);
+  await expect(own).not.toBeChecked();
+  expect(await calls()).toEqual(["message_send", "account_set_active:1:false"]);
+
+  // Still here, with its other switches dimmed; the other one has to stay on.
+  await expect(
+    page.getByRole("switch", { name: /^Notifications for (?!alex@northwind)/ }),
+  ).toBeDisabled();
+  await expect(
+    page.getByRole("switch", { name: /^Show (?!alex@northwind).* in All/ }),
+  ).toBeDisabled();
+  await expect(work).toBeDisabled();
+  await page.getByRole("button", { name: "Privacy", exact: true }).click();
+  await expect(page.getByText("Nothing for an account that’s off.")).toBeVisible();
+
+  // And nowhere else: one account is left, with no All accounts.
+  await page.keyboard.press("Escape");
+  await expect(nav.getByRole("button", { name: /^Inbox/ })).toHaveCount(1);
+  await expect(nav.getByText("All accounts")).toHaveCount(0);
+  await expect(nav.locator("[aria-current]")).toHaveText(/^Inbox/);
+
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("button", { name: "Accounts", exact: true }).click();
+  await own.click();
+  await expect(own).toBeChecked();
+  await expect(work).toBeEnabled();
+});

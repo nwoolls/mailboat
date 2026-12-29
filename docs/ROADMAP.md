@@ -14703,6 +14703,9 @@ Releasing).*
       - Show in All accounts: a `docs/FEATURES.md` line next to it, saying
         that search still covers the account. Nothing new leaves the
         computer.
+      - Use this account: a `docs/FEATURES.md` line, and a policy sentence
+        if it helps: an account that's off isn't contacted, and its mail and
+        sign-in stay on the computer.
 
 ### Added while the paid option waits
 
@@ -14760,7 +14763,7 @@ shouldn't wait for one, it moves out again, with a note.*
       A clicked notification of a left-out account's mail opens that
       account's own Inbox.
 
-- [ ] Turn an account off without removing it *(owner, 2026-12-23)*: a
+- [x] Turn an account off without removing it *(owner, 2026-12-23)*: a
       setting per account in Settings → Accounts. An account that's off
       stops syncing and drops out of the sidebar, the unified views,
       notifications, search and AI apps, and keeps its sign-in and cache,
@@ -14774,6 +14777,10 @@ shouldn't wait for one, it moves out again, with a note.*
       contacts nothing and its mail stays on this computer. What is still
       being sent or changed in Gmail finishes first. The only account in
       use can't be turned off.)*
+      Built on 2026-12-28 and 12-29. An import into the account pauses, and
+      can be resumed once it's back on. Its saved searches leave the sidebar
+      with it. Signing in with the account again turns it on. If the only
+      account in use is removed, the next one is turned on.
 
 - [x] Notifications on or off for each account *(owner, 2026-12-28)*: a
       switch in Settings → Accounts, on by default. The switch for all

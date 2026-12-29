@@ -19,13 +19,15 @@ pub struct Notice {
 }
 
 /// Whether the account may show notifications right now: they're on for new
-/// mail (Settings → Notifications), it isn't quiet hours, and they're on for
-/// the account (Settings → Accounts).
+/// mail (Settings → Notifications), it isn't quiet hours, and the account is
+/// in use with its own on (Settings → Accounts).
 pub fn allowed(conn: &Connection, account: AccountId) -> Result<bool> {
     let settings = crate::settings::load(conn)?;
+    let account = accounts::get(conn, account)?;
     Ok(settings.new_mail_notifications
         && !settings.quiet_hours.covers_now()
-        && accounts::get(conn, account)?.notifications)
+        && account.active
+        && account.notifications)
 }
 
 /// Beyond this many at once, one summary instead of one each.

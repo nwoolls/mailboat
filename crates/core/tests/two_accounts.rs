@@ -2,9 +2,11 @@
 //! thread, message and label IDs collide must never bleed into each other,
 //! and unified views must show both.
 
+use mail_core::compose::identities;
 use mail_core::db::store::{self, IncomingLabel, IncomingMessage, IncomingThread};
 use mail_core::db::{accounts, query, Db};
 use mail_core::model::*;
+use mail_core::saved_searches::{self, SavedSearchInput};
 
 fn add_account(db: &Db, sub: &str, email: &str) -> Account {
     accounts::upsert(
@@ -945,6 +947,112 @@ fn an_account_left_out_of_all_accounts() {
     // Removing it shows the others there again.
     accounts::remove(&db.conn(), a.id).unwrap();
     assert_eq!(of(AccountFilter::All, INBOX), [b.id]);
+}
+
+/// Settings → Accounts → Use this account: one that's off is in no list,
+/// count, search, From menu or saved search, and its open conversation is
+/// gone. Its mail stays here, and comes back with it.
+#[test]
+fn an_account_turned_off() {
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "sub-a", "me@home.example");
+    let b = add_account(&db, "sub-b", "me@work.example.com");
+    for account in [a.id, b.id] {
+        store::sync_labels(&mut db.conn(), account, &work_label()).unwrap();
+        store::upsert_thread(
+            &mut db.conn(),
+            account,
+            &thread("t1", "m1", "x@y.example", "Hi", 1_000, &["INBOX", "UNREAD"]),
+        )
+        .unwrap();
+    }
+    let saved = |name: &str, account: Option<AccountId>| {
+        let input = SavedSearchInput {
+            name: name.into(),
+            query: "is:unread".into(),
+            account,
+        };
+        saved_searches::create(&db.conn(), &input).unwrap().id
+    };
+    let (first, _of_b, last) = (saved("1", None), saved("2", Some(b.id)), saved("3", None));
+    let theirs = list(&db, AccountFilter::Only(vec![b.id]), INBOX)[0].id;
+    let split = query::CategorySplit::default();
+    let search = || MailView::Search {
+        text: "Hi".into(),
+        with_spam_trash: false,
+    };
+    // How many accounts each part of the app has something of.
+    let seen = || {
+        let conn = db.conn();
+        let all = AccountFilter::All;
+        [
+            query::user_labels(&conn, &all).unwrap().len(),
+            query::category_counts(&conn, &all, &split).unwrap().len(),
+            query::unread_threads(&conn, true, &split).unwrap() as usize,
+            query::saved_search_count(&conn, &all, "is:unread", true)
+                .unwrap()
+                .unwrap() as usize,
+            identities::list(&conn).unwrap().len(),
+        ]
+    };
+    let unread_in = |account: AccountId| {
+        let counts = query::unread_counts(&db.conn(), &AccountFilter::All).unwrap();
+        counts.iter().any(|c| c.account_id == account)
+    };
+    assert_eq!(seen(), [2; 5]);
+    assert!(unread_in(b.id));
+
+    assert!(
+        !accounts::set_active(&db.conn(), b.id, false)
+            .unwrap()
+            .active
+    );
+    assert_eq!(seen(), [1; 5]);
+    assert!(!unread_in(b.id) && unread_in(a.id));
+    for view in [INBOX, search()] {
+        assert_eq!(list(&db, AccountFilter::All, view.clone()).len(), 1);
+        assert_eq!(list(&db, AccountFilter::Only(vec![b.id]), view).len(), 0);
+    }
+    assert!(query::thread_detail(&db.conn(), theirs).is_err());
+    assert!(!mail_core::mail::notify::allowed(&db.conn(), b.id).unwrap());
+    // Its saved search is out of the sidebar, and moving skips over it.
+    let order = || -> Vec<_> {
+        let shown = saved_searches::shown(&db.conn()).unwrap();
+        shown.iter().map(|f| f.id).collect()
+    };
+    assert_eq!(order(), [first, last]);
+    saved_searches::move_by_one(&db.conn(), last, true).unwrap();
+    assert_eq!(order(), [last, first]);
+
+    // The only one in use stays on.
+    assert!(accounts::set_active(&db.conn(), a.id, false).is_err());
+    accounts::set_active(&db.conn(), b.id, true).unwrap();
+    assert_eq!(seen(), [2; 5], "its mail was kept");
+    assert_eq!(order().len(), 3);
+}
+
+/// The switches never leave the app with nothing to show.
+#[test]
+fn some_account_is_always_in_use_and_in_all_accounts() {
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "sub-a", "me@home.example");
+    let b = add_account(&db, "sub-b", "me@work.example.com");
+    let c = add_account(&db, "sub-c", "me@club.example");
+    let get = |id| accounts::get(&db.conn(), id).unwrap();
+    // The only one shown in All accounts is turned off: the rest show.
+    accounts::set_in_all(&db.conn(), b.id, false).unwrap();
+    accounts::set_in_all(&db.conn(), c.id, false).unwrap();
+    accounts::set_active(&db.conn(), a.id, false).unwrap();
+    assert!(get(b.id).in_all && get(c.id).in_all);
+    // One that's off doesn't count as shown there.
+    accounts::set_in_all(&db.conn(), c.id, false).unwrap();
+    assert!(accounts::set_in_all(&db.conn(), b.id, false).is_err());
+    // The only one in use is removed: the next one is in use.
+    accounts::set_active(&db.conn(), c.id, false).unwrap();
+    accounts::remove(&db.conn(), b.id).unwrap();
+    assert!(get(a.id).active && !get(c.id).active);
+    // Signing in again with one that's off turns it on.
+    assert!(add_account(&db, "sub-c", "me@club.example").active);
 }
 
 /// Every conversation the Inbox lists is in exactly one category, and no

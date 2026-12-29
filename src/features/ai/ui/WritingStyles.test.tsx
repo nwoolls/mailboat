@@ -32,6 +32,7 @@ const account = (id: number, email: string, writingStyle = ""): Account => ({
   moving: false,
   notifications: true,
   inAll: true,
+  active: true,
 });
 
 afterEach(async () => {

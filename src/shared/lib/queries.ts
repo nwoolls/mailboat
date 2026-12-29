@@ -12,6 +12,7 @@ import { useEffect, useState } from "react";
 import { refreshOpenedMessages } from "./refreshMessages";
 import { commands, events } from "../../platform/tauri/bindings";
 import type {
+  Account,
   AiProvider,
   AccountFilter,
   AccountId,
@@ -138,7 +139,20 @@ export const keys = {
   importSkipped: (id: number) => ["importSkipped", id] as const,
 };
 
+const inUse = (all: Account[]) => all.filter((a) => a.active);
+
+/** The accounts in use: one turned off (Settings → Accounts) shows nowhere else. */
 export function useAccounts() {
+  return useQuery({
+    queryKey: keys.accounts,
+    queryFn: () => unwrap(commands.accountsList()),
+    enabled: IS_TAURI,
+    select: inUse,
+  });
+}
+
+/** Every account, those turned off too: for Settings → Accounts and Privacy. */
+export function useAllAccounts() {
   return useQuery({
     queryKey: keys.accounts,
     queryFn: () => unwrap(commands.accountsList()),
@@ -1227,7 +1241,8 @@ export function useSetAccountInAll() {
       unwrap(commands.accountSetInAll(account, on)),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: keys.accounts });
-      void qc.invalidateQueries({ queryKey: ["threads"] });
+      // From the start: Unread keeps rows read during a visit (`keepReadRows`).
+      void qc.resetQueries({ queryKey: ["threads"] });
       void qc.invalidateQueries({ queryKey: ["subscriptions"] });
     },
   });

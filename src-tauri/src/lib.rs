@@ -193,6 +193,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::account_set_color,
             commands::account_set_notifications,
             commands::account_set_in_all,
+            commands::account_set_active,
             commands::account_set_writing_style,
             commands::notification_settings_open,
             commands::invite_card,

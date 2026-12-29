@@ -101,7 +101,6 @@ export function SettingsPage({
         <div className="mx-auto w-full max-w-2xl px-8 pt-8 pb-16">
           {section === "accounts" ? (
             <AccountsSection
-              accounts={accounts}
               syncStates={syncStates}
               onAccountRemoved={onAccountRemoved}
               header={header}
@@ -116,7 +115,6 @@ export function SettingsPage({
           {section === "general" && <GeneralSection />}
           {section === "privacy" && (
             <PrivacySection
-              accounts={accounts}
               onSelect={(next) => {
                 onSelect(next);
                 // The button that was pressed goes away with the section: put

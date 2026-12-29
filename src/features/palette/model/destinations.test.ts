@@ -14,6 +14,7 @@ const account = (id: number, email: string): Account => ({
   moving: false,
   notifications: true,
   inAll: true,
+  active: true,
 });
 const label = (id: number, accountId: number, name: string): Label => ({
   id,

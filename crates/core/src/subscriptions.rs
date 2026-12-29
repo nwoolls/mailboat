@@ -172,7 +172,7 @@ pub fn unknown(conn: &Connection, account: AccountId, now: i64) -> Result<Vec<St
 /// after each. An email with no list headers is kept as such, so it isn't
 /// asked again; one Gmail no longer has is too (sync removes it). One
 /// whose answer has no payload at all stays unknown. It stops (with
-/// `Ok`) once the account is removed, before asking about another chunk.
+/// `Ok`) once the account is removed or off, before asking about another chunk.
 pub async fn fill(
     db: &Db,
     gmail: &GmailClient,
@@ -182,8 +182,9 @@ pub async fn fill(
 ) -> Result<()> {
     let mut done = 0;
     for chunk in ids.chunks(FILL_CHUNK) {
-        // Removing an account doesn't wait for this: it stops here.
-        let present = account_exists(&db.conn(), account)?;
+        // Removing an account, or turning it off, doesn't wait for this: it
+        // stops here.
+        let present = in_use(&db.conn(), account)?;
         if !present {
             return Ok(());
         }
@@ -218,9 +219,9 @@ pub async fn fill(
     Ok(())
 }
 
-fn account_exists(conn: &Connection, account: AccountId) -> Result<bool> {
+fn in_use(conn: &Connection, account: AccountId) -> Result<bool> {
     Ok(conn.query_row(
-        "SELECT EXISTS (SELECT 1 FROM accounts WHERE id = ?1)",
+        "SELECT EXISTS (SELECT 1 FROM accounts WHERE id = ?1 AND active)",
         [account],
         |r| r.get(0),
     )?)

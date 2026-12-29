@@ -69,6 +69,10 @@ pub struct Account {
     /// Whether its mail is in the folders of All accounts (Settings →
     /// Accounts). Search finds it either way.
     pub in_all: bool,
+    /// Whether it's in use (Settings → Accounts). One that's off keeps its
+    /// sign-in and its mail on this computer, but doesn't sync, and shows
+    /// nowhere but there.
+    pub active: bool,
 }
 
 /// Optional Google permissions, by the feature that needs them.

@@ -14,6 +14,7 @@ const account: Account = {
   moving: false,
   notifications: true,
   inAll: true,
+  active: true,
 };
 
 /** `n` made-up rules, each for its own sender, so a page's rows tell which page it is. */

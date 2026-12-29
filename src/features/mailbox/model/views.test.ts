@@ -32,6 +32,7 @@ const accounts: Account[] = [
     moving: false,
     notifications: true,
     inAll: true,
+    active: true,
   },
   {
     id: 2,
@@ -45,6 +46,7 @@ const accounts: Account[] = [
     moving: false,
     notifications: true,
     inAll: true,
+    active: true,
   },
 ];
 const work = (id: number, accountId: number): Label => ({

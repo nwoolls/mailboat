@@ -21,7 +21,7 @@ pub struct NewAccount<'a> {
 }
 
 const COLUMNS: &str =
-    "id, email, display_name, avatar_url, color, oauth_client, granted_scopes, writing_style, moving_from IS NOT NULL, notifications, in_all";
+    "id, email, display_name, avatar_url, color, oauth_client, granted_scopes, writing_style, moving_from IS NOT NULL, notifications, in_all, active";
 
 fn from_row(row: &Row<'_>) -> rusqlite::Result<Account> {
     Ok(Account {
@@ -36,6 +36,7 @@ fn from_row(row: &Row<'_>) -> rusqlite::Result<Account> {
         moving: row.get(8)?,
         notifications: row.get(9)?,
         in_all: row.get(10)?,
+        active: row.get(11)?,
     })
 }
 
@@ -100,7 +101,8 @@ pub fn set_profile(
 }
 
 /// Adds an account, or refreshes its profile if this Google identity is
-/// already connected (signing in again must not create a duplicate).
+/// already connected (signing in again must not create a duplicate). One
+/// that was off is in use again.
 pub fn upsert(conn: &Connection, new: &NewAccount<'_>) -> Result<Account> {
     let existing: Option<AccountId> = conn
         .query_row(
@@ -112,7 +114,7 @@ pub fn upsert(conn: &Connection, new: &NewAccount<'_>) -> Result<Account> {
     let id = match existing {
         Some(id) => {
             conn.execute(
-                "UPDATE accounts SET email = ?2, display_name = ?3, avatar_url = ?4, oauth_client = ?5 WHERE id = ?1",
+                "UPDATE accounts SET email = ?2, display_name = ?3, avatar_url = ?4, oauth_client = ?5, active = 1 WHERE id = ?1",
                 params![id, new.email, new.display_name, new.avatar_url, new.oauth_client],
             )?;
             id
@@ -311,7 +313,7 @@ pub fn set_in_all(conn: &Connection, id: AccountId, on: bool) -> Result<Account>
         return Err(CoreError::NotFound(format!("account {}", id.0)));
     }
     if !tx.query_row(
-        "SELECT EXISTS (SELECT 1 FROM accounts WHERE in_all)",
+        "SELECT EXISTS (SELECT 1 FROM accounts WHERE in_all AND active)",
         [],
         |r| r.get::<_, bool>(0),
     )? {
@@ -321,6 +323,44 @@ pub fn set_in_all(conn: &Connection, id: AccountId, on: bool) -> Result<Account>
     }
     tx.commit()?;
     get(conn, id)
+}
+
+/// The accounts in use, in order: those not off in Settings → Accounts.
+pub fn active(conn: &Connection) -> Result<Vec<Account>> {
+    Ok(list(conn)?.into_iter().filter(|a| a.active).collect())
+}
+
+/// Turns an account on or off (Settings → Accounts → Use this account). Its
+/// sign-in and its mail here stay. The only one in use can't be turned off.
+/// The caller stops or starts its sync.
+pub fn set_active(conn: &Connection, id: AccountId, on: bool) -> Result<Account> {
+    let tx = conn.unchecked_transaction()?;
+    let changed = tx.execute(
+        "UPDATE accounts SET active = ?2 WHERE id = ?1",
+        params![id, on],
+    )?;
+    if changed == 0 {
+        return Err(CoreError::NotFound(format!("account {}", id.0)));
+    }
+    if active(&tx)?.is_empty() {
+        return Err(CoreError::Invalid(
+            "At least one account has to stay on".into(),
+        ));
+    }
+    fill_all_accounts(&tx)?;
+    tx.commit()?;
+    get(conn, id)
+}
+
+/// When none of the accounts in use shows in All accounts any more (the last
+/// one was removed or turned off), every account does again.
+fn fill_all_accounts(conn: &Connection) -> Result<()> {
+    conn.execute(
+        "UPDATE accounts SET in_all = 1
+         WHERE NOT EXISTS (SELECT 1 FROM accounts WHERE in_all AND active)",
+        [],
+    )?;
+    Ok(())
 }
 
 /// The longest writing style, in characters. It goes into every writing
@@ -355,12 +395,15 @@ pub fn set_writing_style(conn: &Connection, id: AccountId, style: &str) -> Resul
 pub fn remove(conn: &Connection, id: AccountId) -> Result<()> {
     let tx = conn.unchecked_transaction()?;
     tx.execute("DELETE FROM accounts WHERE id = ?1", [id])?;
-    // It was the last one shown in All accounts: the others are, again.
+    // It was the only one in use: the next one is, so the app isn't left
+    // with accounts and nothing to show.
     tx.execute(
-        "UPDATE accounts SET in_all = 1
-         WHERE NOT EXISTS (SELECT 1 FROM accounts WHERE in_all)",
+        "UPDATE accounts SET active = 1
+         WHERE id = (SELECT id FROM accounts ORDER BY sort_order, id LIMIT 1)
+           AND NOT EXISTS (SELECT 1 FROM accounts WHERE active)",
         [],
     )?;
+    fill_all_accounts(&tx)?;
     let mut settings = crate::settings::load(&tx)?;
     let before = settings.mcp.clone();
     settings.mcp.read.retain(|a| *a != id);

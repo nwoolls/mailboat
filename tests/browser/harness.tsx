@@ -982,6 +982,8 @@ const OWN_PICTURE = squarePicture("#e76f51");
 const silencedIds = new Set<number>();
 /** Accounts left out of All accounts (`account_set_in_all`). */
 const leftOutIds = new Set<number>();
+/** Accounts turned off (`account_set_active`). */
+const offIds = new Set<number>();
 
 const shellAccounts = () => {
   const list =
@@ -995,7 +997,12 @@ const shellAccounts = () => {
     onboardingParams.get("photos") === "demo"
       ? list.map((a) => (a.id === account.id ? { ...a, avatarUrl: OWN_PICTURE } : a))
       : list
-  ).map((a) => ({ ...a, notifications: !silencedIds.has(a.id), inAll: !leftOutIds.has(a.id) }));
+  ).map((a) => ({
+    ...a,
+    notifications: !silencedIds.has(a.id),
+    inAll: !leftOutIds.has(a.id),
+    active: !offIds.has(a.id),
+  }));
   // `&calendar=0`, until an account signs in again.
   const allowed = calendarGranted
     ? pictured
@@ -1572,7 +1579,7 @@ const answer = (cmd: string, args: unknown): unknown => {
     }
     case "accounts_list":
       if (harnessMode === "shell") return shellAccounts();
-      return onboardingAccounts ? [account] : [];
+      return onboardingAccounts || onboardingParams.get("settings") === "accounts" ? [account] : [];
     case "account_set_notifications": {
       const { accountId, on } = args as { accountId: number; on: boolean };
       record(`account_set_notifications:${accountId}:${on}`);
@@ -1585,6 +1592,13 @@ const answer = (cmd: string, args: unknown): unknown => {
       record(`account_set_in_all:${accountId}:${on}`);
       if (on) leftOutIds.delete(accountId);
       else leftOutIds.add(accountId);
+      return shellAccounts().find((a) => a.id === accountId);
+    }
+    case "account_set_active": {
+      const { accountId, on } = args as { accountId: number; on: boolean };
+      record(`account_set_active:${accountId}:${on}`);
+      if (on) offIds.delete(accountId);
+      else offIds.add(accountId);
       return shellAccounts().find((a) => a.id === accountId);
     }
     case "account_remove":

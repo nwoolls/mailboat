@@ -375,6 +375,11 @@ pub async fn account_remove(
         &state.images.dir,
     )
     .await?;
+    // If it was the only one in use, another one is now (`accounts::remove`).
+    let on = accounts::active(&state.db.conn())?;
+    for account in on.iter().filter(|a| !state.supervisor.is_running(a.id)) {
+        let _ = state.start_sync(account.id);
+    }
     Ok(AccountRemoved { revoked })
 }
 
@@ -1841,7 +1846,7 @@ pub fn template_used(state: State<'_, AppState>, id: TemplateId) -> CmdResult<()
 #[tauri::command]
 #[specta::specta]
 pub fn saved_searches_list(state: State<'_, AppState>) -> CmdResult<Vec<SavedSearch>> {
-    Ok(saved_searches::list(&state.db.conn())?)
+    Ok(saved_searches::shown(&state.db.conn())?)
 }
 
 /// The number each saved search shows, for those with one.
@@ -2552,6 +2557,32 @@ pub fn account_set_in_all(
     Ok(accounts::set_in_all(&state.db.conn(), account_id, on)?)
 }
 
+/// Turns an account on or off (Settings → Accounts → Use this account). Off:
+/// no new request to Google is made for it. What's already on its way
+/// finishes, except sync and an import, which stop (the import paused).
+#[tauri::command]
+#[specta::specta]
+pub async fn account_set_active(
+    state: State<'_, AppState>,
+    account_id: AccountId,
+    on: bool,
+) -> CmdResult<Account> {
+    let account = accounts::set_active(&state.db.conn(), account_id, on)?;
+    if on {
+        // The account is on either way; as at startup, one that can't sync
+        // says so itself.
+        if let Err(e) = state.start_sync(account_id) {
+            state.sync_log.write(
+                account_id,
+                &format!("could not start sync: {}", e.for_log()),
+            );
+        }
+    } else {
+        state.turn_off(account_id).await;
+    }
+    Ok(account)
+}
+
 /// Saves how the AI writing assistant writes for an account (Settings → AI
 /// → Writing style); at most `AppInfo::writing_style_max` characters.
 #[tauri::command]
@@ -2621,13 +2652,13 @@ pub async fn invite_remove(
     Ok(calendar::remove(&state.db, &gmail, message_id).await?)
 }
 
-/// Every account's rules (Gmail filters), or why an account's can't be
+/// The rules (Gmail filters) of every account in use, or why an account's can't be
 /// shown. Accounts are asked one after another; one failing doesn't stop
 /// the others.
 #[tauri::command]
 #[specta::specta]
 pub async fn rules_list(state: State<'_, AppState>) -> CmdResult<Vec<AccountRules>> {
-    let accounts = accounts::list(&state.db.conn())?;
+    let accounts = accounts::active(&state.db.conn())?;
     let mut out = Vec::new();
     for account in accounts {
         let listed = match state.gmail_for(account.id) {
@@ -2742,11 +2773,11 @@ pub async fn signature_set(
     Ok(kept)
 }
 
-/// Every account's vacation responder, or why an account's can't be shown.
+/// The vacation responder of every account in use, or why an account's can't be shown.
 #[tauri::command]
 #[specta::specta]
 pub async fn vacation_list(state: State<'_, AppState>) -> CmdResult<Vec<AccountVacation>> {
-    let accounts = accounts::list(&state.db.conn())?;
+    let accounts = accounts::active(&state.db.conn())?;
     let mut out = Vec::new();
     for account in accounts {
         let got = match state.gmail_for(account.id) {
@@ -3009,6 +3040,7 @@ mod tests {
             moving: false,
             notifications: true,
             in_all: true,
+            active: true,
         }
     }
 

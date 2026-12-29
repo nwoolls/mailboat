@@ -498,6 +498,15 @@ export function Shell() {
   // gone elsewhere meanwhile.
   const shownSavedGone = chosen?.view.kind === "savedSearch" && savedGone(chosen.view.id);
   if (shownSavedGone) setChosen(null);
+  // So does a folder of an account that's no longer in use (turned off in
+  // Settings → Accounts).
+  const shownAccounts = chosen?.accounts;
+  if (
+    shownAccounts?.kind === "only" &&
+    accountsQuery.data &&
+    !shownAccounts.ids.some((id) => accountList.some((a) => a.id === id))
+  )
+    setChosen(null);
   const onlyAccount = accountList.length === 1 ? accountList[0] : undefined;
   const baseSelection =
     chosen ?? (onlyAccount ? systemSelection("inbox", onlyAccount.id) : ALL_INBOXES);

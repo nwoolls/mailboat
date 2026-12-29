@@ -158,7 +158,7 @@ impl SyncEvents for TauriSyncEvents {
             None
         } else {
             let conn = self.db.conn();
-            let all = mail_core::db::accounts::list(&conn).unwrap_or_default();
+            let all = mail_core::db::accounts::active(&conn).unwrap_or_default();
             (all.len() > 1)
                 .then(|| all.into_iter().find(|a| a.id == account).map(|a| a.email))
                 .flatten()

@@ -318,12 +318,7 @@ export function Harness({
             {/* `&settings=accounts`: Settings → Accounts beside it. */}
             {params.get("settings") === "accounts" && (
               <div style={{ width: 560, padding: 16 }}>
-                <AccountsSection
-                  accounts={[account]}
-                  syncStates={[]}
-                  onAccountRemoved={() => {}}
-                  header={() => null}
-                />
+                <AccountsSection syncStates={[]} onAccountRemoved={() => {}} header={() => null} />
               </div>
             )}
           </>
