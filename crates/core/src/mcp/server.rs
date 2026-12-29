@@ -242,6 +242,8 @@ pub struct Email {
     pub text: String,
     /// Attached files' names.
     pub attachments: Vec<String>,
+    /// Emoji reactions to it: "👍 from" and who reacted.
+    pub reactions: Vec<String>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -461,7 +463,7 @@ impl MailServer {
         let (mcp, all) = {
             let conn = self.db.conn();
             let mcp = settings::load(&conn).map_err(fail)?.mcp;
-            let all = accounts::list(&conn).map_err(fail)?;
+            let all = accounts::active(&conn).map_err(fail)?;
             (mcp, all)
         };
         let accounts: Vec<Account> = all.into_iter().filter(|a| mcp.can_read(a.id)).collect();
@@ -594,6 +596,14 @@ impl MailServer {
             } else {
                 Vec::new()
             };
+            // Each came as an email of its own, which can be in Spam or Trash.
+            let mut reactions = Vec::new();
+            for r in &m.reactions {
+                let (spam, trash) = store::message_spam_trash(&conn, r.id).map_err(fail)?;
+                if !spam && !trash {
+                    reactions.push(format!("{} from {}", r.emoji, person(&r.from)));
+                }
+            }
             emails.push(Email {
                 from: person(&m.from),
                 to: m.to.iter().map(person).collect(),
@@ -604,6 +614,7 @@ impl MailServer {
                 from_user: m.mine,
                 text: shorten(&m.text, MAX_MESSAGE_CHARS),
                 attachments,
+                reactions,
             });
         }
         Ok(Conversation {

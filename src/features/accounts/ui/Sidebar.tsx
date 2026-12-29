@@ -30,6 +30,7 @@ import {
 } from "../../savedSearches/ui/SavedSearchMenu";
 import { SavedSearchSection } from "../../savedSearches/ui/SavedSearchSection";
 import { nudgeViewHidden } from "../../mailbox/model/nudges";
+import { inAllAccounts } from "../../mailbox/model/views";
 import { anyCategoriesOn } from "../../mailbox/model/categories";
 import { AddIcon, ClearIcon, SettingsIcon } from "../../../shared/ui/icons";
 import { type Selection, systemSelection } from "../../mailbox/model/views";
@@ -92,7 +93,12 @@ export function Sidebar({
   const countFor = (view: MailView, filter: AccountFilter) =>
     inboxPending && view.kind === "system" && view.label === "inbox"
       ? 0
-      : viewUnread(counts, view, filter, categoriesOn ? categoryCounts : undefined);
+      : viewUnread(
+          counts,
+          view,
+          view.kind === "userLabel" ? filter : inAllAccounts(accounts, filter),
+          categoriesOn ? categoryCounts : undefined,
+        );
   const nudgeCounts = useNudgeCounts().data ?? [];
   // Which folds are open (or, for ones that start open, closed),
   // remembered between launches.
@@ -131,7 +137,9 @@ export function Sidebar({
           accounts={accounts}
           labels={labels}
           countFor={countFor}
-          isHidden={(view, filter) => nudgeViewHidden(nudgeCounts, view, filter)}
+          isHidden={(view, filter) =>
+            nudgeViewHidden(nudgeCounts, view, inAllAccounts(accounts, filter))
+          }
           syncStates={syncStates}
           selection={shown}
           onSelect={onSelect}

@@ -25,7 +25,7 @@ export function formatFullDate(ms: number, locale?: string): string {
   });
 }
 
-const isSelf = (a: Address, selfEmails: string[]) =>
+export const isSelf = (a: Address, selfEmails: string[]) =>
   selfEmails.some((e) => e.toLowerCase() === a.email.toLowerCase());
 
 export function displayName(a: Address, selfEmails: string[] = []): string {

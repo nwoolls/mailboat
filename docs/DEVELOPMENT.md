@@ -84,6 +84,9 @@ Newer features to try in the demo:
   `googlemail.com` as Google Workspace), so it never warns.
 - **Details.** "Benefits enrollment closes Friday" went to eight people;
   Details shows them all.
+- **Emoji reactions.** In the work account, open "Fernhill rebrand: round 2
+  feedback": Lena and Jordan each reacted to your email. Point at Lena's last
+  email and click the smiley to send one of your own.
 - **Links without tracking codes.** The link in "Autumn notebooks are here"
   carries `utm_` codes; it opens in the browser without them.
 - **Tasks.** The Connect button in Settings → Integrations connects a made-up
@@ -111,6 +114,13 @@ The made-up mail lives in `demo/mail.json` (reserved `.example` addresses
 only). Like the clean start below, the demo keeps to its own folder
 (`com.nwoolls.mailboat.demo`) and starts over at every launch, dated
 relative to now. It takes the flag `--demo` in the same ways.
+
+A new feature that the demo can show goes into the demo in the feature's own
+pull request, with a line in the list above when it isn't in plain sight.
+That usually means made-up mail in `demo/mail.json`. Where the real feature
+would show the computer's own files or need a real service, it means a
+demo-only path in the code. If the demo can't show it, say why in the
+feature's roadmap item.
 
 To see what happens when Google signs an account out, start the demo with
 `MAILBOAT_DEMO_SIGN_OUT_AFTER=30 bun run demo`: 30 seconds after the demo
@@ -310,8 +320,13 @@ it's installed and the system allows it (`docs/AI.md`).
 
 ```sh
 bun run check:quick   # while working: only what changed, fast tests only
-bun run check         # everything (format, lint, types, Vitest, clippy, cargo test, Playwright); before committing
+bun run check         # everything (format, lint, types, Vitest, clippy, cargo test, Playwright)
 ```
+
+Before a push, run the checks for what the branch changed: a change to docs
+needs only `bun run check:privacy` and `bun run fmt:check`, and one to the
+interface needs all of `bun run check`. The table at the top of `AGENTS.md`
+has the rest.
 
 `bun run check` (`scripts/check.sh`) runs the web checks and the Rust checks
 side by side and prints each one's output when both are done, then runs the
@@ -1274,7 +1289,8 @@ release docs.
   - curate the release notes;
   - go through everything the page mentions, the smaller changes
     included, and check that each can be shown in demo mode
-    (`bun run demo`). Where one can't, make it showable in the same pull
+    (`bun run demo`). The feature's own pull request should have seen to it
+    (Demo mode, above). Where one still can't, make it showable in the same pull
     request: made-up data in `demo/mail.json`, or a demo-only path in the
     code where the real one would show the computer's own files or need a
     real service (0.7.0's Import Mail… picks a made-up export, and the

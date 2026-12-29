@@ -85,6 +85,7 @@ async fn write_with(provider: AiProvider) {
             date: 1_792_000_000_000,
             mine: false,
             text: "Hi Jordan, the quarterly review moved to Thursday 3pm in room 4B. Can you bring the budget numbers? Thanks, Sam".into(),
+            reactions: vec![],
         }],
         missing_bodies: vec![],
     };
@@ -155,6 +156,7 @@ async fn ideas_for(provider: AiProvider, email: &str) {
             date: 1_792_000_000_000,
             mine: false,
             text: email.into(),
+            reactions: vec![],
         }],
         missing_bodies: vec![],
     };
@@ -916,6 +918,7 @@ async fn apple_fills_in_a_task() {
                 date: 1_798_300_800_000,
                 mine: false,
                 text: text.into(),
+                reactions: vec![],
             }],
             missing_bodies: vec![],
         };
@@ -1030,6 +1033,7 @@ async fn apple_fills_in_an_event() {
                 date: 1_798_300_800_000,
                 mine: false,
                 text: text.into(),
+                reactions: vec![],
             }],
             missing_bodies: vec![],
         };

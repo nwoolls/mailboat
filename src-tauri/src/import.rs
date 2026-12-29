@@ -96,6 +96,9 @@ fn start(
     if closing(imports, account) {
         return Err(CoreError::Invalid("the account is being removed".into()).into());
     }
+    // Turned off since the client was made: with the lock held, turning it off
+    // either shows here or finds the task registered below.
+    mail_core::db::accounts::check_active(&state.db.conn(), account)?;
     if imports
         .running
         .get(&id)
@@ -468,6 +471,7 @@ pub async fn import_with_stand_in(app: AppHandle, item: ImportItemId) -> CmdResu
     if imports.running.values().any(|task| !task.control.ended()) {
         return Err(CoreError::Invalid("the import is still running".into()).into());
     }
+    mail_core::db::accounts::check_active(&state.db.conn(), account)?;
     let id = import::import_with_stand_in(&mut state.db.conn(), item)?;
     start(&app, &mut imports, id, account, gmail)
 }

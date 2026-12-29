@@ -9,19 +9,25 @@ pub mod query;
 mod schema;
 pub mod store;
 
+use std::collections::HashSet;
 use std::path::Path;
 use std::sync::atomic::{AtomicI64, Ordering};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use rusqlite::{params, Connection};
 
+use crate::compose::react::Sending;
 use crate::error::{CoreError, Result};
+use crate::model::AccountId;
 
 pub struct Db {
     conn: Mutex<Connection>,
     /// SQLite's `data_version` when last checked (see `changed_elsewhere`).
     seen_version: AtomicI64,
+    /// Told when reading an email shows it's a reaction (`on_reaction`).
+    on_reaction: OnceLock<Box<dyn Fn(AccountId) + Send + Sync>>,
+    reacting: Mutex<HashSet<Sending>>,
 }
 
 /// The database's file name in the app's data folder.
@@ -91,6 +97,8 @@ impl Db {
         Ok(Self {
             conn: Mutex::new(conn),
             seen_version: AtomicI64::new(version),
+            on_reaction: OnceLock::new(),
+            reacting: Mutex::default(),
         })
     }
 
@@ -104,6 +112,28 @@ impl Db {
 }
 
 impl Db {
+    /// What to do when a fetched body shows that its email is one of Gmail's
+    /// reactions: open conversations are read again, to show it on the email
+    /// it answers. Here because bodies are fetched for many reasons (reading,
+    /// sync, print, AI), and none of them should have to remember it. Set
+    /// once, at startup.
+    pub fn on_reaction(&self, told: impl Fn(AccountId) + Send + Sync + 'static) {
+        let _ = self.on_reaction.set(Box::new(told));
+    }
+
+    /// Your reactions on their way (`compose::react`). When both are needed,
+    /// taken after the database lock.
+    pub(crate) fn reacting(&self) -> MutexGuard<'_, HashSet<Sending>> {
+        self.reacting.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Never called with the database locked.
+    pub(crate) fn reaction_found(&self, account: AccountId) {
+        if let Some(told) = self.on_reaction.get() {
+            told(account);
+        }
+    }
+
     /// Whether another process (a second copy of the app, e.g. a dev build
     /// next to the installed app) wrote to the database since the last
     /// call. SQLite's `data_version` only moves for other connections'
@@ -254,6 +284,10 @@ fn migrate(conn: &mut Connection) -> Result<()> {
         (45, schema::MIGRATION_V45),
         (46, schema::MIGRATION_V46),
         (47, schema::MIGRATION_V47),
+        (48, schema::MIGRATION_V48),
+        (49, schema::MIGRATION_V49),
+        (50, schema::MIGRATION_V50),
+        (51, schema::MIGRATION_V51),
     ];
     for (version, sql) in steps {
         if current < *version {
@@ -284,6 +318,22 @@ pub(crate) fn undo_added_columns(conn: &Connection) {
         .unwrap()
             > 0
     };
+    if !applied(51) {
+        conn.execute_batch("ALTER TABLE messages DROP COLUMN reaction")
+            .unwrap();
+    }
+    if !applied(50) {
+        conn.execute_batch("ALTER TABLE accounts DROP COLUMN active")
+            .unwrap();
+    }
+    if !applied(49) {
+        conn.execute_batch("ALTER TABLE accounts DROP COLUMN in_all")
+            .unwrap();
+    }
+    if !applied(48) {
+        conn.execute_batch("ALTER TABLE accounts DROP COLUMN notifications")
+            .unwrap();
+    }
     if !applied(33) {
         conn.execute_batch("ALTER TABLE accounts DROP COLUMN writing_style")
             .unwrap();
@@ -396,6 +446,50 @@ mod tests {
         assert!(options.iter().any(|o| o == "TEMP_STORE=2"), "{options:?}");
     }
 
+    /// Migration 51 has the bodies of reactions already cached read again,
+    /// and no others.
+    #[test]
+    fn cached_reactions_are_fetched_again_after_the_upgrade() {
+        let db = Db::open_in_memory().unwrap();
+        let mut conn = db.conn();
+        conn.execute_batch("DELETE FROM schema_migrations WHERE version >= 51")
+            .unwrap();
+        undo_added_columns(&conn);
+        conn.execute_batch(
+            "INSERT INTO accounts (id, google_sub, email, color, oauth_client, created_at)
+               VALUES (1, 's1', 'a@example.com', '#5b8def', 'default', 0);
+             INSERT INTO threads (id, account_id, gmail_thread_id) VALUES (1, 1, 't');",
+        )
+        .unwrap();
+        for (id, snippet) in [
+            (1, "Dinner on Friday?"),
+            (2, "👍 Maya Chen reacted via Gmail"),
+        ] {
+            conn.execute(
+                "INSERT INTO messages (id, account_id, thread_id, gmail_message_id, from_email,
+                                       internal_date, snippet)
+                 VALUES (?1, 1, 1, 'm' || ?1, 'maya@x.example', 0, ?2)",
+                params![id, snippet],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO message_bodies (message_id, account_id, text, fetched_at, parts_version)
+                 VALUES (?1, 1, ?2, 0, ?3)",
+                params![id, snippet, store::PARTS_VERSION],
+            )
+            .unwrap();
+        }
+        migrate(&mut conn).unwrap();
+        let account = AccountId(1);
+        assert_eq!(
+            store::messages_missing_body(&conn, account, 10).unwrap(),
+            [crate::model::MessageId(2)]
+        );
+        // Offline, it still opens as it was.
+        let stale = store::get_stale_body(&conn, crate::model::MessageId(2)).unwrap();
+        assert!(stale.is_some());
+    }
+
     #[test]
     fn migrations_apply_once_and_fts5_is_available() {
         let db = Db::open_in_memory().unwrap();
@@ -404,7 +498,7 @@ mod tests {
         let versions: i64 = conn
             .query_row("SELECT COUNT(*) FROM schema_migrations", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(versions, 47);
+        assert_eq!(versions, 51);
         // Migration 22's columns, with Gmail's defaults.
         conn.execute("INSERT INTO accounts (id, google_sub, email, color, oauth_client, created_at) VALUES (1, 's', 'a@example.com', '#5b8def', 'default', 0)", []).unwrap();
         conn.execute("INSERT INTO labels (account_id, gmail_label_id, name, kind) VALUES (1, 'L', 'L', 'user')", []).unwrap();

@@ -86,7 +86,7 @@ const { useThreadAction } = await import("../features/mailbox/ui/useThreadAction
 const { useEmailChange } = await import("../features/reader/ui/useEmailChange");
 const { useOlderMail } = await import("../features/mailbox/ui/useOlderMail");
 const { ALL_INBOXES } = await import("../features/mailbox/model/views");
-const { keys, useClearCache, useLicense, useMessageBcc, useThread } =
+const { keys, useAccounts, useClearCache, useLicense, useMessageBcc, useThread } =
   await import("../shared/lib/queries");
 
 function wrapper() {
@@ -292,12 +292,45 @@ describe("mail requests while the computer is offline", () => {
     const { result } = renderHook(() => useOlderMail(ALL_INBOXES), { wrapper: wrapper() });
     act(() => result.current.load());
     await waitFor(() => expect(result.current.status).toBe("loading"));
-    expect(called).not.toHaveBeenCalled();
+    // The account list is read from this computer.
+    expect(called.mock.calls.filter(([name]) => name !== "accountsList")).toEqual([]);
     act(() => onlineManager.setOnline(true));
     // Gmail said there's nothing older: the list stops asking.
     await waitFor(() => expect(result.current.busy).toBe(false));
     expect(result.current.status).toBe("idle");
     expect(called).toHaveBeenCalledWith("threadsLoadOlder", ALL_INBOXES.accounts, ALL_INBOXES.view);
+  });
+
+  it("nothing older is asked again once the list covers another account", async () => {
+    const two = (inAll: boolean) => [
+      { id: 1, active: true, inAll: true },
+      { id: 2, active: true, inAll },
+    ];
+    answers.accountsList = two(false);
+    const { result } = renderHook(
+      () => ({ older: useOlderMail(ALL_INBOXES), accounts: useAccounts() }),
+      { wrapper: wrapper() },
+    );
+    await waitFor(() => expect(result.current.accounts.data).toHaveLength(2));
+    act(() => result.current.older.load());
+    await waitFor(() => expect(result.current.older.busy).toBe(false));
+    expect(result.current.older.available).toBe(false);
+    // Back in All accounts (Settings → Accounts).
+    answers.accountsList = two(true);
+    await act(() => result.current.accounts.refetch());
+    await waitFor(() => expect(result.current.older.available).toBe(true));
+
+    // Asked for offline, and left out again before it went.
+    act(() => onlineManager.setOnline(false));
+    act(() => result.current.older.load());
+    answers.accountsList = two(false);
+    await act(() => result.current.accounts.refetch());
+    act(() => onlineManager.setOnline(true));
+    await waitFor(() => expect(result.current.older.busy).toBe(false));
+    answers.accountsList = two(true);
+    await act(() => result.current.accounts.refetch());
+    await waitFor(() => expect(result.current.older.available).toBe(true));
+    delete answers.accountsList;
   });
 });
 

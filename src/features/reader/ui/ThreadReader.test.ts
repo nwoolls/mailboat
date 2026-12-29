@@ -12,6 +12,11 @@ describe("landingMessage", () => {
     expect(landingMessage([m(1, false), m(2, false)])).toBeNull();
     expect(landingMessage([])).toBeNull();
   });
+  it("lands on a read email with an unread reaction on it", () => {
+    const shown = [m(1, false), m(2, false), m(3, false)];
+    expect(landingMessage(shown, new Map([[2, [m(4, false), m(5, true)]]]))).toBe(2);
+    expect(landingMessage(shown, new Map([[2, [m(4, false)]]]))).toBeNull();
+  });
   it("skips drafts", () => {
     expect(landingMessage([m(1, false), m(2, true, true), m(3, true)])).toBe(3);
   });

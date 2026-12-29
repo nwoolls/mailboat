@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import { advance, holdTime } from "./time";
 
 /**
@@ -172,3 +172,58 @@ const readerOffset = (card: import("@playwright/test").Locator) =>
     (el) =>
       el.getBoundingClientRect().top - el.closest(".reader-scroll")!.getBoundingClientRect().top,
   );
+
+/** Which emails are reactions, told as the app is when their text is read. */
+const react = (page: Page, reactions: Record<number, { emoji: string; on: number }>) =>
+  page.evaluate(async (known) => {
+    const w = window as unknown as {
+      __reactions: typeof known;
+      __mailMoved: () => Promise<void>;
+    };
+    w.__reactions = known;
+    await w.__mailMoved();
+  }, reactions);
+
+test("a conversation whose first unread email is a reaction lands on the email it's on", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1200, height: 500 });
+  await page.goto("/tests/browser/harness.html?mode=shell&rows=1&conversation=all&syncEvents");
+  await expect(page.getByRole("option").first()).toBeVisible();
+  await react(page, { 13: { emoji: "👍", on: 12 } });
+  await page.getByRole("option").first().click();
+  const card = page.locator('.reader-scroll section[data-message-id="12"]');
+  await expect(card.getByRole("list", { name: "Reactions" })).toBeVisible();
+  await expect.poll(() => readerOffset(card).then(Math.abs)).toBeLessThanOrEqual(1);
+});
+
+test("landed on an email that proves to be a reaction, the reader moves to the one it's on", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1200, height: 500 });
+  await page.goto("/tests/browser/harness.html?mode=shell&rows=1&conversation=all&syncEvents");
+  await page.getByRole("option").first().click();
+  const landed = page.locator('.reader-scroll section[data-message-id="13"]');
+  await expect(landed).toBeVisible();
+  await expect.poll(() => readerOffset(landed).then(Math.abs)).toBeLessThanOrEqual(1);
+  await react(page, { 13: { emoji: "👍", on: 12 } });
+  await expect(landed).toHaveCount(0);
+  const card = page.locator('.reader-scroll section[data-message-id="12"]');
+  await expect.poll(() => readerOffset(card).then(Math.abs)).toBeLessThanOrEqual(1);
+});
+
+test("a reaction found after a scroll by hand leaves the reader where it is", async ({ page }) => {
+  await page.setViewportSize({ width: 1200, height: 500 });
+  await page.goto("/tests/browser/harness.html?mode=shell&rows=1&conversation=all&syncEvents");
+  await page.getByRole("option").first().click();
+  const landed = page.locator('.reader-scroll section[data-message-id="13"]');
+  await expect(landed).toBeVisible();
+  await expect.poll(() => readerOffset(landed).then(Math.abs)).toBeLessThanOrEqual(1);
+  await page.evaluate(() => {
+    window.dispatchEvent(new WheelEvent("wheel", { deltaY: -1 }));
+    document.querySelector(".reader-scroll")!.scrollTo({ top: 0, behavior: "instant" });
+  });
+  await react(page, { 13: { emoji: "👍", on: 12 } });
+  await expect(landed).toHaveCount(0);
+  expect(await page.locator(".reader-scroll").evaluate((e) => e.scrollTop)).toBe(0);
+});

@@ -9,6 +9,7 @@ use jiff::tz::{AmbiguousOffset, TimeZone};
 use jiff::{Span, Timestamp};
 use mail_builder::headers::address::Address as MimeAddress;
 use mail_builder::headers::raw::Raw;
+use mail_builder::mime::MimePart;
 use mail_builder::MessageBuilder;
 use serde::Deserialize;
 
@@ -276,6 +277,10 @@ pub struct MessageData {
     /// Unsubscribe.
     #[serde(default)]
     pub list: Option<ListData>,
+    /// One of Gmail's emoji reactions, in place of `text`: this emoji, on
+    /// the last email before it that isn't one.
+    #[serde(default)]
+    pub reaction: Option<String>,
 }
 
 /// A mailing list's headers (RFC 2369, 2919 and 8058).
@@ -355,6 +360,7 @@ pub struct Draft<'a> {
     pub html: Option<&'a str>,
     pub attachments: &'a [AttachmentData],
     pub list: Option<&'a ListData>,
+    pub reaction: Option<&'a str>,
 }
 
 pub fn build(d: &Draft<'_>, now_ms: u64) -> Result<Vec<u8>> {
@@ -415,6 +421,19 @@ pub fn build(d: &Draft<'_>, now_ms: u64) -> Result<Vec<u8>> {
                 Raw::new("List-Unsubscribe=One-Click"),
             );
         }
+    }
+    if let Some(emoji) = d.reaction {
+        // As Gmail writes one, with its line for apps that don't show them.
+        let line = format!("{} reacted via Gmail", d.from.name);
+        let json = serde_json::json!({ "emoji": emoji, "version": 1 }).to_string();
+        builder = builder.body(MimePart::new(
+            "multipart/alternative",
+            vec![
+                MimePart::new("text/plain", format!("{emoji} {line}")),
+                MimePart::new(crate::mail::reaction::MIME_TYPE, json),
+                MimePart::new("text/html", format!("<p>{emoji}</p><p>{line}</p>")),
+            ],
+        ));
     }
     for a in d.attachments {
         let content = expand(&a.text, now_ms);

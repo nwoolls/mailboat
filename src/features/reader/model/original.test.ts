@@ -21,6 +21,8 @@ const meta = (id: number, internalDate: number, draft = false): MessageMeta => (
   inInbox: true,
   labelIds: [],
   unsubscribe: { state: "none" },
+  reaction: null,
+  canReact: false,
 });
 
 const original: Original = {

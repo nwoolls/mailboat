@@ -30,6 +30,12 @@ export class AccountQueue {
     return done;
   }
 
+  /** Settles once the account's work queued so far has; `undefined` with none. */
+  pending(account: number): Promise<unknown> | undefined {
+    // Work whose account isn't known may be its own.
+    return this.tails.get(account) ?? this.tails.get(null);
+  }
+
   /** Whether any account still has work queued or under way. */
   busy(): boolean {
     return this.waiting > 0;

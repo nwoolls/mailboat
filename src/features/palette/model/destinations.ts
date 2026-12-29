@@ -2,6 +2,7 @@ import type { Account, Label, NudgeCount } from "../../../platform/tauri/binding
 import { nudgeViewHidden } from "../../mailbox/model/nudges";
 import {
   ACCOUNT_VIEWS,
+  inAllAccounts,
   labelSelection,
   type Selection,
   selectionKey,
@@ -34,7 +35,7 @@ export function destinations(
     out.push({ key: selectionKey(selection), title, detail, selection });
   if (accounts.length > 1)
     for (const view of UNIFIED_VIEWS) {
-      if (!nudgeViewHidden(nudges, view, { kind: "all" }))
+      if (!nudgeViewHidden(nudges, view, inAllAccounts(accounts, { kind: "all" })))
         add(viewTitle(view), "All accounts", viewSelection(view));
     }
   const detail = (a: Account) => (accounts.length > 1 ? a.email : null);

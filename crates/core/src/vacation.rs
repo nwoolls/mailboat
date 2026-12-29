@@ -72,7 +72,7 @@ fn can_limit_to_domain(email: &str) -> bool {
     !matches!(domain.as_str(), "gmail.com" | "googlemail.com")
 }
 
-fn escape(text: &str) -> String {
+pub(crate) fn escape(text: &str) -> String {
     text.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")

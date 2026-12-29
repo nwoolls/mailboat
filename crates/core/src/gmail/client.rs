@@ -108,6 +108,9 @@ pub const IMPORT_CHUNK: usize = 8 * 1024 * 1024;
 /// Receives diagnostic lines (rate limits, retries) for the sync log.
 pub type Logger = Arc<dyn Fn(&str) + Send + Sync>;
 
+/// Says whether the account may be asked anything now; see `with_gate`.
+pub type Gate = Arc<dyn Fn() -> Result<()> + Send + Sync>;
+
 #[derive(Clone)]
 pub struct GmailClient {
     pub(crate) http: reqwest::Client,
@@ -124,6 +127,7 @@ pub struct GmailClient {
     /// draw from one quota budget.
     pacer: QuotaPacer,
     log: Option<Logger>,
+    gate: Option<Gate>,
     /// Requests the user is waiting on skip ahead of background sync.
     interactive: bool,
 }
@@ -160,6 +164,7 @@ impl GmailClient {
             retry: RetryPolicy::default(),
             pacer: QuotaPacer::default(),
             log: None,
+            gate: None,
             interactive: false,
         }
     }
@@ -181,6 +186,22 @@ impl GmailClient {
     pub fn with_logger(mut self, log: Logger) -> Self {
         self.log = Some(log);
         self
+    }
+
+    /// Asked before every request, retries included, so clones handed out
+    /// earlier stop too.
+    pub fn with_gate(mut self, gate: Gate) -> Self {
+        self.gate = Some(gate);
+        self
+    }
+
+    async fn access_token(&self) -> Result<String> {
+        let ask = || self.gate.as_ref().map_or(Ok(()), |gate| gate());
+        ask()?;
+        let token = self.tokens.access_token().await?;
+        // Getting it can take a refresh, long enough for the answer to change.
+        ask()?;
+        Ok(token)
     }
 
     pub(crate) fn log(&self, line: &str) {
@@ -718,7 +739,7 @@ impl GmailClient {
     async fn put_piece(&self, session: &str, raw: &[u8], sent: usize) -> Result<Piece> {
         let total = raw.len();
         let end = (sent + IMPORT_CHUNK).min(total);
-        let token = self.tokens.access_token().await?;
+        let token = self.access_token().await?;
         let result = self
             .http
             .put(session)
@@ -795,7 +816,7 @@ impl GmailClient {
     async fn upload_status(&self, session: &str, total: usize) -> Result<UploadStatus> {
         let mut refreshed = false;
         loop {
-            let token = self.tokens.access_token().await?;
+            let token = self.access_token().await?;
             let response = self
                 .http
                 .put(session)
@@ -1248,7 +1269,7 @@ impl GmailClient {
             if units > 0 {
                 self.spend(units).await;
             }
-            let token = self.tokens.access_token().await?;
+            let token = self.access_token().await?;
             let result = build().bearer_auth(token).send().await;
             let response = match result {
                 Ok(r) => r,

@@ -11,6 +11,7 @@ pub mod mailto;
 pub mod notify;
 pub mod original;
 pub mod prefetch;
+pub mod reaction;
 pub mod sanitize;
 /// Checks the cleaner's output is safe: for the property tests, and the fuzz
 /// target in `fuzz/` (built with the `fuzzing` feature). Not in the app.

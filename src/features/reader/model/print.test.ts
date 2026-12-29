@@ -22,6 +22,8 @@ function message(over: Partial<MessageMeta>): MessageMeta {
     inInbox: true,
     labelIds: [],
     unsubscribe: { state: "none" },
+    reaction: null,
+    canReact: false,
     ...over,
   };
 }
@@ -35,6 +37,9 @@ describe("printed conversation", () => {
       message({ id: 2, internalDate: 200 }),
     ];
     expect(printedMessages(list).map((m) => m.id)).toEqual([1, 2, 3]);
+    // Emoji reactions too, though the reader folds them.
+    const reaction = message({ id: 5, internalDate: 500, reaction: { emoji: "👍", on: 1 } });
+    expect(printedMessages([...list, reaction]).map((m) => m.id)).toEqual([1, 2, 3, 5]);
     // The conversation as given is left as it was.
     expect(list.map((m) => m.id)).toEqual([3, 1, 4, 2]);
   });

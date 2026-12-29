@@ -3,6 +3,7 @@
 //! subjects, quoted-printable bodies, line folding.
 
 use mail_builder::headers::address::Address as MimeAddress;
+use mail_builder::mime::MimePart;
 use mail_builder::MessageBuilder;
 
 use crate::error::{CoreError, Result};
@@ -32,6 +33,9 @@ pub struct MimeMessage {
     pub in_reply_to: Option<String>,
     /// The whole chain, oldest first, ending with `in_reply_to`.
     pub references: Vec<String>,
+    /// This emoji as one of Gmail's reactions, with `text` as what apps
+    /// that don't know them show. No `html` or files go with one.
+    pub reaction: Option<String>,
 }
 
 /// A calendar reply email (RFC 6047): a line of text for people, and the
@@ -45,7 +49,6 @@ pub fn build_calendar_reply(
     ics: &str,
 ) -> Result<Vec<u8>> {
     use mail_builder::headers::content_type::ContentType;
-    use mail_builder::mime::MimePart;
     let calendar = ContentType::new("text/calendar")
         .attribute("method", "REPLY")
         .attribute("charset", "utf-8");
@@ -82,6 +85,20 @@ pub fn build(msg: &MimeMessage) -> Result<Vec<u8>> {
     for (name, mime_type, bytes) in &msg.attachments {
         builder = builder.attachment(mime_type.clone(), one_line(name), bytes.clone());
     }
+    if let Some(emoji) = &msg.reaction {
+        // The plain text first and the HTML last, as Google asks: some apps
+        // show the last part whether or not they know its type.
+        let json = serde_json::json!({ "emoji": emoji, "version": 1 }).to_string();
+        let html = format!("<p>{}</p>", crate::vacation::escape(&msg.text));
+        builder = builder.body(MimePart::new(
+            "multipart/alternative",
+            vec![
+                MimePart::new("text/plain", normalize_newlines(&msg.text)),
+                MimePart::new(crate::mail::reaction::MIME_TYPE, json),
+                MimePart::new("text/html", html),
+            ],
+        ));
+    }
     if let Some(reply_to) = &msg.reply_to {
         builder = builder.reply_to(mime_address(reply_to));
     }
@@ -108,6 +125,16 @@ pub fn build(msg: &MimeMessage) -> Result<Vec<u8>> {
     builder
         .write_to_vec()
         .map_err(|e| CoreError::Other(format!("could not build the message: {e}")))
+}
+
+/// Whether a Message-ID header is one good ID (`<left@right>`), which a
+/// reply can name.
+pub(crate) fn is_message_id(header: &str) -> bool {
+    let id = bare_id(header);
+    let sides = id.split_once('@');
+    matches!(&message_ids(header)[..], [one] if one == header.trim())
+        && !id.contains(['<', '>'])
+        && sides.is_some_and(|(left, right)| !left.is_empty() && !right.is_empty())
 }
 
 /// The Message-IDs in a References or In-Reply-To header, in order.
@@ -215,6 +242,16 @@ mod tests {
         assert!(raw.contains("@x.example>"), "{raw}");
         assert!(raw.contains("Line one\r\nLine two"), "{raw}");
         assert!(!raw.contains("In-Reply-To"), "{raw}");
+    }
+
+    #[test]
+    fn a_reactions_html_is_the_text_escaped() {
+        let raw = built(&MimeMessage {
+            text: "Alex <Al> reacted".into(),
+            reaction: Some("🎉".into()),
+            ..Default::default()
+        });
+        assert!(raw.contains("<p>Alex &lt;Al&gt; reacted</p>"), "{raw}");
     }
 
     #[test]

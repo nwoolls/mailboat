@@ -48,6 +48,8 @@ function meta(id: number): MessageMeta {
     inInbox: true,
     labelIds: [],
     unsubscribe: { state: "none" },
+    reaction: null,
+    canReact: false,
   };
 }
 

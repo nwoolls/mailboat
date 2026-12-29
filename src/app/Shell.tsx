@@ -141,6 +141,7 @@ import { dismissToast, showToast, toastUndo, useToast } from "../shared/lib/toas
 import { Toast } from "../shared/ui/Toast";
 import {
   ALL_INBOXES,
+  inAllAccounts,
   type Selection,
   selectionKey,
   selectionNeedsAccount,
@@ -164,6 +165,7 @@ import {
   keepUnread,
   openEmail,
   refoldEmail,
+  openReactions,
   outlinedEmail,
   ThreadReader,
 } from "../features/reader/ui/ThreadReader";
@@ -497,6 +499,15 @@ export function Shell() {
   // gone elsewhere meanwhile.
   const shownSavedGone = chosen?.view.kind === "savedSearch" && savedGone(chosen.view.id);
   if (shownSavedGone) setChosen(null);
+  // So does a folder of an account that's no longer in use (turned off in
+  // Settings → Accounts).
+  const shownAccounts = chosen?.accounts;
+  if (
+    shownAccounts?.kind === "only" &&
+    accountsQuery.data &&
+    !shownAccounts.ids.some((id) => accountList.some((a) => a.id === id))
+  )
+    setChosen(null);
   const onlyAccount = accountList.length === 1 ? accountList[0] : undefined;
   const baseSelection =
     chosen ?? (onlyAccount ? systemSelection("inbox", onlyAccount.id) : ALL_INBOXES);
@@ -541,17 +552,16 @@ export function Shell() {
     anyCategoriesOn(inboxCategorySettings ?? [], accountIds),
   );
   const categoryCounts = categoryCountsQuery.data;
+  // The accounts its folder covers, for its category tabs and their counts.
+  const allCounted = useMemo(() => inAllAccounts(accountList, { kind: "all" }), [accountList]);
+  const countedAccounts =
+    baseSelection.accounts.kind === "all" ? allCounted : baseSelection.accounts;
   const allTabs = search.trim()
     ? null
-    : inboxTabs(
-        baseSelection.view,
-        baseSelection.accounts,
-        inboxCategorySettings ?? [],
-        accountIds,
-      );
+    : inboxTabs(baseSelection.view, countedAccounts, inboxCategorySettings ?? [], accountIds);
   // Kept as the same array while its tabs are the same, for the listeners.
   const tabsKey =
-    allTabs && categoryCounts && !inboxEmpty(categoryCounts, baseSelection.accounts)
+    allTabs && categoryCounts && !inboxEmpty(categoryCounts, countedAccounts)
       ? allTabs.join(",")
       : "";
   const tabs = useMemo(() => (tabsKey ? (tabsKey.split(",") as Category[]) : null), [tabsKey]);
@@ -696,7 +706,7 @@ export function Shell() {
   // isn't empty).
   const categoryNote =
     emptyView.kind === "inboxCategory" && tabs
-      ? emptyCategoryNote(categoryCounts ?? [], baseSelection.accounts, tabs, emptyView.category)
+      ? emptyCategoryNote(categoryCounts ?? [], countedAccounts, tabs, emptyView.category)
       : null;
   // Without tabs (Inbox zero, or the counts not in yet), an empty category
   // is the empty Inbox: "All caught up".
@@ -1701,6 +1711,11 @@ export function Shell() {
       return;
     }
     switch (action) {
+      case "react":
+        // From ⌘K. The email's own button and menu open it in the reader.
+        setReaderOpen(true);
+        openReactions(messageId);
+        return;
       case "task":
         void createTask(threadId, messageId);
         return;
@@ -1830,14 +1845,33 @@ export function Shell() {
   }, []);
   // A clicked new-mail notification opens its conversation, as in Mail:
   // in the list if it's there, otherwise from the Inbox (Settings, if
-  // open, makes way). Read through a ref so the listener stays put.
-  const openNotified = useRef<(id: ThreadId) => void>(() => {});
+  // open, makes way): All Inboxes, or its account's own if All accounts
+  // leaves that out. Read through a ref so the listener stays put.
+  const openNotified = useRef<(id: ThreadId, account?: AccountId) => void>(() => {});
+  // Only the latest one asked for opens.
+  const notifiedLast = useRef<ThreadId | null>(null);
   useEffect(() => {
-    openNotified.current = (id) => {
+    openNotified.current = (id, account) => {
+      notifiedLast.current = id;
+      const listed = threads.some((t) => t.id === id);
+      if (!listed && account === undefined) {
+        void unwrap(commands.threadGet(id)).then(
+          (detail) => {
+            // Opened by what the window shows by then.
+            if (notifiedLast.current === id) openNotified.current(id, detail.thread.accountId);
+          },
+          // Gone, or its account is off: the window stays as it is.
+          () => {},
+        );
+        return;
+      }
       setSettings(null);
       setSubscriptions(null);
-      if (!threads.some((t) => t.id === id))
-        goTo(onlyAccount ? systemSelection("inbox", onlyAccount.id) : ALL_INBOXES);
+      if (!listed) {
+        const out = accountList.some((a) => a.id === account && !a.inAll);
+        const own = out ? account : onlyAccount?.id;
+        goTo(own === undefined ? ALL_INBOXES : systemSelection("inbox", own));
+      }
       setChecked(NONE);
       setSelectedId(id);
       setCursorId(id);
@@ -2939,7 +2973,7 @@ export function Shell() {
                   <CategoryTabs
                     tabs={tabs}
                     open={openCategory}
-                    unread={(c) => categoryUnread(categoryCounts ?? [], baseSelection.accounts, c)}
+                    unread={(c) => categoryUnread(categoryCounts ?? [], countedAccounts, c)}
                     onOpen={showCategory}
                   />
                 )}
@@ -3484,10 +3518,10 @@ export function Shell() {
                   const m = queryClient
                     .getQueryData<ThreadDetail>(keys.thread(paletteEmail.threadId))
                     ?.messages.find((e) => e.id === paletteEmail.messageId);
-                  // Unsubscribe only for an email known to offer it. Create a
+                  // Unsubscribe and React only for an email known to offer it. Create a
                   // task is always here: it can open Settings first.
                   return m === undefined
-                    ? a.id !== "unsubscribe"
+                    ? a.id !== "unsubscribe" && a.id !== "react"
                     : emailActionApplies(a.id, m, true);
                 }).map((a) => ({
                   id: `email:${a.id}`,

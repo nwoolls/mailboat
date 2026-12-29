@@ -16,6 +16,16 @@ export const ALL_INBOXES: Selection = {
   view: { kind: "system", label: "inbox" },
 };
 
+/**
+ * The accounts a folder covers, for summing counts that come per account:
+ * All accounts leaves out those that don't show there (Settings →
+ * Accounts), as Rust's lists do (`db::query::covered`).
+ */
+export function inAllAccounts(accounts: Account[], filter: AccountFilter): AccountFilter {
+  if (filter.kind !== "all" || accounts.every((a) => a.inAll)) return filter;
+  return { kind: "only", ids: accounts.filter((a) => a.inAll).map((a) => a.id) };
+}
+
 export const SYSTEM_VIEW_TITLES: Record<SystemLabel, string> = {
   inbox: "Inbox",
   unread: "Unread",

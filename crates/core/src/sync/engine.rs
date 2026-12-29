@@ -584,11 +584,24 @@ pub async fn fetch_body(db: &Db, gmail: &GmailClient, message: MessageId) -> Res
         .as_ref()
         .map(|p| parse::extract_attachments(p, body.html.as_deref()))
         .unwrap_or_default();
+    let reaction = full
+        .payload
+        .as_ref()
+        .and_then(|p| parse::reaction(p, &attachments));
     // One lock for both writes, so the row can't change between them.
     let mut conn = db.conn();
+    let known = store::is_reaction(&conn, message)?;
     // The row may no longer be this message (deleted during the fetch, its
     // ID given to another account's message): then nothing is written.
-    if !store::set_fetched_body(&mut conn, message, account, &gmail_id, &body, &attachments)? {
+    if !store::set_fetched_body(
+        &mut conn,
+        message,
+        account,
+        &gmail_id,
+        &body,
+        &attachments,
+        reaction.as_deref(),
+    )? {
         return Err(CoreError::NotFound(format!("message {}", message.0)));
     }
     // Meeting invitations: keep an inline calendar part with the body. An
@@ -600,6 +613,10 @@ pub async fn fetch_body(db: &Db, gmail: &GmailClient, message: MessageId) -> Res
         }
         Some(parse::CalendarPart::Attachment { .. }) => {}
         None => store::set_calendar(&conn, message, account, &gmail_id, None)?,
+    }
+    drop(conn);
+    if reaction.is_some() && !known {
+        db.reaction_found(account);
     }
     Ok(body)
 }

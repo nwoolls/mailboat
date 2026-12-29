@@ -14,7 +14,7 @@ import { AccountDot } from "../../../shared/ui/AccountDot";
 import { BackIcon } from "../../../shared/ui/icons";
 import { useStuck } from "../../../shared/ui/useStuck";
 import type { AccountIndex } from "../../accounts/model/accounts";
-import { displayName, formatFullDate, formatListDate } from "../../mailbox/model/format";
+import { displayName, formatFullDate, formatListDate, isSelf } from "../../mailbox/model/format";
 import { useThreadAction } from "../../mailbox/ui/useThreadAction";
 import { MARK_READ_DELAY_MS, inOrder } from "../../mailbox/model/viewingPrefs";
 import { viewingPrefs } from "../../mailbox/ui/viewingPrefs";
@@ -22,7 +22,14 @@ import { EMAIL_HEADER_ATTR, emailCardLabel } from "../model/readerKeys";
 import { wholePixelSlack } from "../model/pixelSnap";
 import { useTextZoom } from "../../settings/ui/textSize";
 import { EmailContextMenu } from "./EmailContextMenu";
-import { EMAIL_MORE_ATTR, EmailButtons, EmailMenu } from "./EmailActions";
+import { EMAIL_MORE_ATTR, EMAIL_REACT_ATTR, EmailButtons, EmailMenu } from "./EmailActions";
+import { ReactionPicker } from "./ReactionPicker";
+import {
+  forgetLeaving,
+  type LeavingReaction,
+  useLeavingReactions,
+  useSendReaction,
+} from "../../compose/ui/reacting";
 import type { EmailAction } from "../model/emailActions";
 import { foldedEmails, foldedLine, readerItems } from "../model/emailChanges";
 import { anchorBelow, type MenuAnchor } from "../../../shared/ui/Menu";
@@ -31,6 +38,8 @@ import { isMuteLabel } from "../../mailbox/model/mute";
 import { MuteBanner } from "./MuteBanner";
 import { NudgeBanner } from "./NudgeBanner";
 import { nudgeKey, useDismissedNudges } from "../../../shared/lib/dismissedNudges";
+import { Reactions } from "./Reactions";
+import { foldReactions, type Reacted } from "../model/reactions";
 import { UnsubscribeLink } from "./Unsubscribe";
 import { EMAIL_LOADING_ATTR, MessageFrame } from "./MessageFrame";
 import { REPLY_STOP, useReaderKeyboard } from "./useReaderKeyboard";
@@ -76,12 +85,16 @@ export function unreadArrivals(
 /**
  * The email a conversation opens scrolled to: the first unread one, when
  * read ones come before it (it's at the top already otherwise). In the
- * order shown, so "newest first" lands on the newest unread.
+ * order shown, so "newest first" lands on the newest unread. An email with
+ * an unread emoji reaction on it counts as unread.
  */
 export function landingMessage(
   shown: Pick<MessageMeta, "id" | "unread" | "draft">[],
+  reactions: ReadonlyMap<MessageId, Pick<MessageMeta, "unread">[]> = new Map(),
 ): MessageId | null {
-  const index = shown.findIndex((m) => m.unread && !m.draft);
+  const index = shown.findIndex(
+    (m) => !m.draft && (m.unread || reactions.get(m.id)?.some((r) => r.unread)),
+  );
   return index > 0 ? shown[index]!.id : null;
 }
 
@@ -100,6 +113,14 @@ const OPEN_EMAIL_EVENT = "reader:open-email";
  */
 export function openEmail(id: MessageId) {
   window.dispatchEvent(new CustomEvent<MessageId>(OPEN_EMAIL_EVENT, { detail: id }));
+}
+
+/** Asks the reader to show the emojis to react to an email with. */
+const REACT_EVENT = "reader:react";
+
+/** Shows them (React to this email, from ⌘K). */
+export function openReactions(id: MessageId) {
+  window.dispatchEvent(new CustomEvent<MessageId>(REACT_EVENT, { detail: id }));
 }
 
 /** Asks the reader to fold an email again (`refoldEmail`). */
@@ -160,14 +181,17 @@ export function emailAnchor(email: EmailRef): MenuAnchor {
 }
 
 /**
- * Below the email's ⋯ (or its header), or null when the email isn't shown
+ * Below the email's ⋯, or the button marked `buttonAttr` (or its header), or null when the email isn't shown
  * in full (folded into a line, or gone).
  */
-export function shownEmailAnchor({ threadId, messageId }: EmailRef): MenuAnchor | null {
+export function shownEmailAnchor(
+  { threadId, messageId }: EmailRef,
+  buttonAttr = EMAIL_MORE_ATTR,
+): MenuAnchor | null {
   const card = document.querySelector(
     `section[data-message-id="${messageId}"][data-conversation-id="${threadId}"]`,
   );
-  const more = card?.querySelector<HTMLElement>(`[${EMAIL_MORE_ATTR}]`);
+  const more = card?.querySelector<HTMLElement>(`[${buttonAttr}]`);
   const header = card?.querySelector(`[${EMAIL_HEADER_ATTR}]`);
   const at = more?.checkVisibility() ? more : header;
   return at ? anchorBelow(at) : null;
@@ -292,13 +316,12 @@ function ThreadBody({
   // Gmail, until it's clicked (owner, 2026-12-05). Each line shows only
   // its own emails, and one deleted later folds again (code review).
   const [revealed, setRevealed] = useState<ReadonlySet<MessageId>>(new Set());
-  const folded = new Set(
-    [...foldedEmails(data.messages, inTrashView)].filter((id) => !revealed.has(id)),
-  );
+  // `emails` is what's shown; `data.messages` is every email, reactions too.
+  const { emails, reactions } = foldReactions(data.messages);
+  const folded = new Set([...foldedEmails(emails, inTrashView)].filter((id) => !revealed.has(id)));
   const reveal = (ids: MessageId[]) => setRevealed((prev) => new Set([...prev, ...ids]));
-  const [expanded, setExpanded] = useState<Set<MessageId>>(() =>
-    initiallyExpanded(data.messages.filter((m) => !folded.has(m.id))),
-  );
+  const openAtFirst = () => initiallyExpanded(emails.filter((m) => !folded.has(m.id)));
+  const [expanded, setExpanded] = useState<Set<MessageId>>(openAtFirst);
   // The emails whose Details (everyone, in full) are showing.
   const [detailed, setDetailed] = useState<Set<MessageId>>(() => new Set());
   // Every message opened so far; its body stays mounted when closed.
@@ -324,13 +347,26 @@ function ThreadBody({
     setVisitSeen(visit);
     if (data.thread.unread) setReadRequests((r) => r + 1);
   }
+  // Reactions count here, though they aren't emails of their own.
+  let arrived: MessageId[] = [];
   if (data.messages.some((m) => !seen.has(m.id))) {
-    const arrived = unreadArrivals(seen, data.messages);
+    arrived = unreadArrivals(seen, data.messages);
     setSeen(new Set(data.messages.map((m) => m.id)));
-    if (arrived.length > 0) {
-      setReadRequests(readRequests + 1);
-      setExpanded(new Set([...expanded, ...arrived]));
-    }
+    if (arrived.length > 0) setReadRequests(readRequests + 1);
+  }
+  // Open emails that are no longer shown are forgotten. When the only one
+  // turned out to be a reaction (its text had to be read to tell), what
+  // would be open without it opens instead.
+  const isShown = (id: MessageId) => emails.some((m) => m.id === id);
+  const left = [...expanded].filter(isShown);
+  const opening = arrived.filter(isShown);
+  if (left.length < expanded.size || opening.length > 0) {
+    const reacted = data.messages.some((m) => expanded.has(m.id) && !isShown(m.id));
+    setExpanded(
+      left.length + opening.length === 0 && reacted
+        ? openAtFirst()
+        : new Set([...left, ...opening]),
+    );
   }
   const { markRead, order } = viewingPrefs.use();
   const threadId = data.thread.id;
@@ -369,8 +405,8 @@ function ThreadBody({
   // A draft reply opens as the reply being written at the foot (as in
   // Gmail), so it isn't listed as a message too. A conversation that's
   // only a draft still shows it.
-  const real = data.messages.filter((m) => !m.draft);
-  const shown = inOrder(real.length > 0 ? real : data.messages, order);
+  const real = emails.filter((m) => !m.draft);
+  const shown = inOrder(real.length > 0 ? real : emails, order);
   const items = readerItems(shown, folded);
   const account = accounts.get(data.thread.accountId);
   // The mute label is the banner below the subject, not a chip.
@@ -378,7 +414,15 @@ function ThreadBody({
   const selfEmails = ownAddresses(account, useIdentities().data);
   // Which account it's in matters only when there's more than one.
   const showAccount = accounts.size > 1;
-  const [landed] = useState(() => landingMessage(shown.filter((m) => !folded.has(m.id))));
+  const [landed, setLanded] = useState(() =>
+    landingMessage(
+      shown.filter((m) => !folded.has(m.id)),
+      reactions,
+    ),
+  );
+  // Landed on what turned out to be a reaction: on to the email it's on.
+  if (landed !== null && !isShown(landed))
+    setLanded(data.messages.find((m) => m.id === landed)?.reaction?.on ?? null);
   const personCard = usePersonCard();
   // The email whose menu is open, and where (its ⋯, or the pointer).
   const [emailMenu, setEmailMenu] = useState<{
@@ -407,8 +451,66 @@ function ThreadBody({
     window.addEventListener(REFOLD_EMAIL_EVENT, refold);
     return () => window.removeEventListener(REFOLD_EMAIL_EVENT, refold);
   }, []);
-  const onEmail = (action: EmailAction, id: MessageId) =>
-    onEmailAction?.(action, { threadId: data.thread.id, messageId: id });
+  // The email whose emojis are open to react with.
+  const [reacting, setReacting] = useState<{
+    id: MessageId;
+    anchor: MenuAnchor;
+    trigger?: Element;
+  } | null>(null);
+  const reactAnchor = (id: MessageId) =>
+    shownEmailAnchor({ threadId: data.thread.id, messageId: id }, EMAIL_REACT_ATTR);
+  const picker =
+    reacting &&
+    visible &&
+    !leaving &&
+    !folded.has(reacting.id) &&
+    real.some((m) => m.id === reacting.id && m.canReact)
+      ? reacting
+      : null;
+  // Closed for good, so it doesn't come back with the email or the reader.
+  if (reacting && !picker) setReacting(null);
+  useEffect(() => {
+    const open = (e: Event) => {
+      const id = (e as CustomEvent<MessageId>).detail;
+      const anchor = shownEmailAnchor({ threadId, messageId: id }, EMAIL_REACT_ATTR);
+      if (anchor) setReacting({ id, anchor });
+    };
+    window.addEventListener(REACT_EVENT, open);
+    return () => window.removeEventListener(REACT_EVENT, open);
+  }, [threadId]);
+  const isMe = (a: Address) => isSelf(a, selfEmails);
+  const onItsWay = useLeavingReactions();
+  const hasArrived = (r: LeavingReaction) =>
+    (reactions.get(r.on) ?? []).some((h) => h.reaction?.emoji === r.emoji && isMe(h.from));
+  const nowHere = onItsWay.filter(hasArrived);
+  // Dropped, not only hidden: deleting the real one mustn't bring it back.
+  useEffect(() => forgetLeaving(nowHere));
+  /** An email's reactions, with yours still on their way. */
+  const reactionsOn = (id: MessageId): Reacted[] => {
+    const here = reactions.get(id) ?? [];
+    return [
+      ...here,
+      ...onItsWay
+        .filter((r) => r.on === id && !nowHere.includes(r))
+        .map((r) => ({
+          from: { name: null, email: account?.email ?? "" },
+          reaction: { emoji: r.emoji },
+        })),
+    ];
+  };
+  const sendReaction = useSendReaction();
+  /** The same one twice from you would show once and send another email. */
+  const react = (id: MessageId, emoji: string) => {
+    setReacting(null);
+    if (!reactionsOn(id).some((r) => r.reaction?.emoji === emoji && isMe(r.from)))
+      sendReaction(data.thread.id, id, emoji);
+  };
+  const onEmail = (action: EmailAction, id: MessageId) => {
+    if (action === "react") {
+      const anchor = reactAnchor(id);
+      if (anchor) setReacting({ id, anchor });
+    } else onEmailAction?.(action, { threadId: data.thread.id, messageId: id });
+  };
   const articleRef = useLandOn(landed);
   const keyboard = useReaderKeyboard({
     landed,
@@ -533,6 +635,8 @@ function ThreadBody({
             // a conversation on its way out has no actions (see `menu`).
             const actions = onEmailAction !== undefined && !m.draft && !leaving;
             const menuHere = menu?.id === m.id;
+            const reactHere = picker?.id === m.id;
+            const reacted = reactionsOn(m.id);
             const toggle = () =>
               setExpanded((prev) => {
                 const next = new Set(prev);
@@ -570,7 +674,7 @@ function ThreadBody({
                   way to the email's own buttons (EmailButtons). */}
                 <div
                   className="email-head relative flex items-start"
-                  data-menu-open={menuHere || undefined}
+                  data-menu-open={menuHere || reactHere || undefined}
                   style={{ zoom }}
                   onContextMenu={
                     actions
@@ -661,7 +765,16 @@ function ThreadBody({
                     <EmailButtons
                       sender={name}
                       menuOpen={menuHere}
+                      canReact={m.canReact}
+                      reactOpen={reactHere}
                       onAction={(action) => onEmail(action, m.id)}
+                      onReact={(button) =>
+                        setReacting((open) =>
+                          open?.id === m.id
+                            ? null
+                            : { id: m.id, anchor: anchorBelow(button), trigger: button },
+                        )
+                      }
                       onMore={(button) =>
                         setEmailMenu((open) =>
                           open?.id === m.id
@@ -759,6 +872,17 @@ function ThreadBody({
                     </div>
                   )}
                 </Fold>
+                {/* On a closed email too, as the reaction can be what's new. */}
+                {reacted.length > 0 && (
+                  <div style={{ zoom }}>
+                    <Reactions
+                      reactions={reacted}
+                      nameOf={(a) => displayName(a, selfEmails)}
+                      isMe={isMe}
+                      onReact={actions && m.canReact ? (emoji) => react(m.id, emoji) : undefined}
+                    />
+                  </div>
+                )}
               </section>
             );
           })}
@@ -775,6 +899,16 @@ function ThreadBody({
           onClose={() => setEmailMenu(null)}
         />
       )}
+      {picker && (
+        <ReactionPicker
+          key={picker.id}
+          anchor={picker.anchor}
+          follow={() => reactAnchor(picker.id)}
+          trigger={picker.trigger}
+          onPick={(emoji) => react(picker.id, emoji)}
+          onClose={() => setReacting(null)}
+        />
+      )}
       <PersonCard card={personCard} accountId={data.thread.accountId} actions={people} />
     </article>
   );
@@ -784,12 +918,15 @@ function ThreadBody({
  * Scrolls the reader so the given email's card is at the top, and keeps it
  * there while what's above it finishes laying out (the summary arriving,
  * an expanded email measured), or it would land short. Stops as soon as
- * the reader is scrolled by hand.
+ * the reader is scrolled by hand. Given another email before that, it goes
+ * to that one instead; after, it leaves the reader where it is.
  */
 function useLandOn(messageId: MessageId | null) {
   const ref = useRef<HTMLElement>(null);
+  const over = useRef(false);
   useEffect(() => {
     const scroller = ref.current;
+    if (over.current) return;
     const card = scroller?.querySelector(`[data-message-id="${messageId}"]`);
     if (messageId === null || !scroller || !card) return;
     // A reply already holding it (back to a conversation being answered)
@@ -822,7 +959,7 @@ function useLandOn(messageId: MessageId | null) {
       const wasLoading = loading;
       loading = scroller.querySelector(`[${EMAIL_LOADING_ATTR}]`) !== null;
       if (loading || wasLoading) later();
-      else stop();
+      else end();
     };
     const growing = new ResizeObserver(() => {
       land();
@@ -839,7 +976,7 @@ function useLandOn(messageId: MessageId | null) {
       if (Math.abs(scroller.scrollTop - at.top) <= 1) return;
       const resized = scroller.scrollHeight !== at.height || scroller.clientHeight !== at.view;
       const overEmail = scroller.querySelector("iframe:hover") !== null;
-      if (overEmail && !resized) stop();
+      if (overEmail && !resized) end();
       else land();
     };
     const byHand = ["wheel", "pointerdown", "keydown", "touchstart"] as const;
@@ -848,16 +985,20 @@ function useLandOn(messageId: MessageId | null) {
       growing.disconnect();
       window.clearTimeout(settled);
       scroller.removeEventListener("scroll", onScroll);
-      for (const type of byHand) window.removeEventListener(type, stop, { capture: true });
-      scroller.removeEventListener(REPLY_FOLLOW_EVENT, stop);
+      for (const type of byHand) window.removeEventListener(type, end, { capture: true });
+      scroller.removeEventListener(REPLY_FOLLOW_EVENT, end);
+    };
+    const end = () => {
+      over.current = true;
+      stop();
     };
     later();
     if (scroller.firstElementChild) growing.observe(scroller.firstElementChild);
     scroller.addEventListener("scroll", onScroll, { passive: true });
-    for (const type of byHand) window.addEventListener(type, stop, { capture: true });
+    for (const type of byHand) window.addEventListener(type, end, { capture: true });
     // A reply opening (a resumed draft, with no hand input) keeps itself in
     // view from then on.
-    scroller.addEventListener(REPLY_FOLLOW_EVENT, stop);
+    scroller.addEventListener(REPLY_FOLLOW_EVENT, end);
     return stop;
   }, [messageId]);
   return ref;

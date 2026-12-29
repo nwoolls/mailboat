@@ -14451,6 +14451,13 @@ Releasing).*
       Send and archive. To decide: keep Undo send's toast apart from the
       others, or hold the others back until its wait is over.
 
+- [ ] A message that went out can say it couldn't be sent *(code review of
+      reactions, 2026-12-29)*. If Gmail takes a message and its answer is cut
+      off, or the connection times out, the app reports an ordinary network
+      error, so the person may send it again. A send through an address's
+      own server already says "may have been sent" then. Do the same for
+      `messages.send`, for emails and reactions alike.
+
 ### If there's room
 
 - [x] Contact photos next to people. The People API returns contacts'
@@ -14695,8 +14702,21 @@ Releasing).*
       - Send and archive: a `docs/FEATURES.md` line with its shortcut.
         Nothing new leaves the computer but the archive, sent to Gmail as
         Archive does. Demo mode can show it on a reply.
+      - Emoji reactions: a `docs/FEATURES.md` line, and a line on a reader
+        card if one fits, covering sending one too. A reaction you send
+        goes out like any email from that address. The demo's Fernhill feedback
+        conversation (work account) has two, and takes one of yours.
       - Send-as aliases count as you: nothing on the website or in
         `docs/FEATURES.md`; a line among the smaller changes is enough.
+      - Notifications for each account: a `docs/FEATURES.md` line. Nothing
+        new leaves the computer. Demo mode can show it in Settings →
+        Accounts.
+      - Show in All accounts: a `docs/FEATURES.md` line next to it, saying
+        that search still covers the account. Nothing new leaves the
+        computer.
+      - Use this account: a `docs/FEATURES.md` line, and a policy sentence
+        if it helps: an account that's off isn't contacted, and its mail and
+        sign-in stay on the computer.
 
 ### Added while the paid option waits
 
@@ -14736,26 +14756,48 @@ shouldn't wait for one, it moves out again, with a note.*
       reading the last day of a range. Mockup first.
       *(moved from "Later / unscheduled", owner, 2026-12-28)*
 
-- [ ] Leave an account out of the unified folders *(owner, 2026-12-23)*:
+- [x] Leave an account out of the unified folders *(owner, 2026-12-23)*:
       a setting per account in Settings → Accounts. The account keeps
       syncing and keeps its own section in the sidebar, but its mail
       stays out of the unified Inbox, Starred and the other unified
-      views, and out of their unread counts. Still to decide with the
-      owner: whether it also stays out of notifications, the Dock badge
-      and search across all accounts. The unified views are one query
+      views, and out of their unread counts. The unified views are one query
       with an account filter (`mail_core::db::query`), so this would
       narrow the filter rather than add a second path.
       *(moved from "Later / unscheduled", owner, 2026-12-28)*
+      *(Decided 2026-12-28, owner: a switch, "Show in All accounts". The
+      Dock badge leaves the account out too, as it matches the unified
+      Inbox. Its notifications have a switch of their own (below), and
+      search and saved searches over all accounts still find its mail.)*
+      Built on 2026-12-28. The last account shown there can't be left out.
+      A clicked notification of a left-out account's mail opens that
+      account's own Inbox.
 
-- [ ] Turn an account off without removing it *(owner, 2026-12-23)*: a
+- [x] Turn an account off without removing it *(owner, 2026-12-23)*: a
       setting per account in Settings → Accounts. An account that's off
       stops syncing and drops out of the sidebar, the unified views,
       notifications, search and AI apps, and keeps its sign-in and cache,
       so turning it back on picks up from its history cursor (or a full
-      resync if Gmail has expired it) without signing in again. Still to
-      decide with the owner: whether the cache is kept or cleared while
-      it's off, and what Settings → Privacy says about it.
+      resync if Gmail has expired it) without signing in again.
       *(moved from "Later / unscheduled", owner, 2026-12-28)*
+      *(Decided 2026-12-28, owner: a switch, "Use this account". The cache
+      is kept, and Settings → Privacy says that an account that's off
+      isn't synced and its mail stays on this computer. What is still
+      being sent or changed in Gmail finishes first. The only account in
+      use can't be turned off.)*
+      Built on 2026-12-28 and 12-29. An import into the account pauses, and
+      can be resumed once it's back on. Its saved searches leave the sidebar
+      with it. Signing in with the account again turns it on. If the only
+      account in use is removed, the next one is turned on. An
+      account stays on, saying why, when a draft or a change made offline
+      can't reach Gmail yet. Drafts being written from an account that's
+      turned off close, saved in Gmail's Drafts.
+
+- [x] Notifications on or off for each account *(owner, 2026-12-28)*: a
+      switch in Settings → Accounts, on by default. The switch for all
+      accounts, in Settings → Notifications, still turns off every one.
+      Built on 2026-12-28. The notification that Google signed the account
+      out follows it too, as it follows the switch for all accounts. The
+      notice in the window still shows, and so do sign-in codes there.
 
 - [ ] Keep running in the notification area on Windows *(moved from
       0.6.0's "Keep running when the window closes", owner, 2026-12-11)*:
@@ -14887,16 +14929,62 @@ shouldn't wait for one, it moves out again, with a note.*
       "VIP" in the settings plan of 2026-10-17, never built)*. A third
       choice under Settings → Notifications → Notify about, beside Inbox
       and All new mail, with a list of people. To decide: whether sign-in
-      codes still notify, and whether the choice is for each account.
+      codes still notify, and whether the choice is for each account
+      (each account's own switch comes first: none for one that's off).
       Settings → Privacy may need a row for the list.
       Permission: none. Effort: medium
 
-- [ ] Gmail's emoji reactions *(app survey, owner, 2026-12-28)*. First find
+- [x] Gmail's emoji reactions *(app survey, owner, 2026-12-28)*. First find
       out how a reaction someone sends looks in the app today, and what
       Gmail's API gives for it. Then show it as an emoji on the email it
       answers, with who sent it. Sending one is a separate step, to decide
       after that.
-      Permission: to check. Effort: medium
+      Permission: existing. Effort: medium
+      Built on 2026-12-29. A reaction is a reply with one more part that
+      holds the emoji, and until now it showed as an ordinary email saying
+      that someone reacted. It now shows under the email it answers, open or
+      closed, with the names of who sent it. The reply stays an ordinary email
+      if the email it answers isn't in the conversation or is in the Trash
+      without it, if Google's checks on the emoji fail, or if it has files
+      or an invitation. AI and AI apps read it on the email it answers too
+      (since "Send an emoji reaction" below). Print and the conversation's
+      actions still have every email, and deleting an email
+      leaves the reactions to it, as emails. The app knows a reaction only
+      once it has read the email's body, so one that wasn't downloaded yet
+      turns into an emoji once it is. Reactions already in the cache are read again
+      only if their saved preview says "reacted via Gmail", so not in another
+      language. Not handled: the conversation's count
+      and preview in the list still include the reaction. It was tested
+      with made-up emails in Google's documented format, not yet with a real
+      reaction.
+
+- [x] Send an emoji reaction *(moved from Later, owner, 2026-12-29; follows
+      "Gmail's emoji reactions" above)*. Design picked by the owner from
+      mockups on 2026-12-29: a smiley beside an email's Reply button, shown
+      when the pointer is on the email, and "React…" in the email's ⋯ menu
+      and in ⌘K. It offers six common emojis, and a "+" opens all of them
+      with a search. Clicking someone's reaction adds the same one from you,
+      and your own is blue. Undo is offered for as long as Undo send is; after
+      that it has gone out as an email and can't be taken back. No keyboard
+      shortcut. It isn't offered where Google says not to react: on a mailing
+      list's email, on one with more than 20 people in To and Cc, on one that
+      doesn't have you in To or Cc, or after 20 reactions of yours to the same
+      email. Demo mode gets it too.
+      Permission: existing. Effort: medium
+      Built on 2026-12-29. A reaction goes to everyone on the email, as
+      Reply all does, from the address the email was sent to. It shows on the
+      email at once, but nothing is sent until Undo's time is over. It
+      isn't offered on your own emails, in Spam or the Trash, or where the
+      sender asked for replies at another address, where Gmail doesn't allow
+      one. Gmail also refuses reactions on encrypted emails and where a
+      company's administrator turned them off. The app can't tell, so it
+      offers one there. The list of all emojis starts with the last eight you used, and
+      has each in its default skin tone only. Apps that don't know reactions
+      get an email saying who reacted with which emoji. A new reaction,
+      yours or someone else's, doesn't make AI summarize the conversation
+      again. AI and AI apps read each one on the email it answers ("👍 from
+      Maya Chen").
+      Not yet tried against real Gmail.
 
 ## 1.0.0
 
@@ -14916,6 +15004,8 @@ owner has published 1.0.0 (`docs/DEVELOPMENT.md` → Releasing).*
       pin
 
 ## Later / unscheduled
+
+- Send an emoji reaction: *moved to 0.7.0 (owner, 2026-12-29)*
 
 - [ ] rusqlite 0.44 *(held back on Dependabot's #525, 2026-12-21)*. It
       needs `libsqlite3-sys` 0.41, built on SQLite 3.55.0. The copy in

@@ -366,6 +366,29 @@ const shellChanges = new Map<
 /** `?mode=shell`: conversations moved to a label (`threads_move_to_label`),
  * gone from the lists until Undo. */
 const movedThreads = new Set<number>();
+/** Your reactions sent so far (`message_react`), in the conversation from then on. */
+const sentReactions: { on: number; emoji: string }[] = [];
+
+/** A few of the emojis the picker lists, twenty in the first group. */
+const EMOJIS = [
+  {
+    name: "Smileys and emotion",
+    emojis: [..."😀😃😄😁😆😅🤣😂🙂🙃😉😊😇🥰😍🤩😘😗😚😙"].map((emoji, i) => ({
+      emoji,
+      name: `smiley ${i + 1}`,
+      words: [],
+    })),
+  },
+  {
+    name: "Animals and nature",
+    emojis: [
+      { emoji: "🦖", name: "T-Rex", words: ["t rex"] },
+      { emoji: "🦊", name: "fox", words: ["fox face"] },
+    ],
+  },
+  { name: "Activities", emojis: [{ emoji: "🎉", name: "party popper", words: ["tada"] }] },
+];
+
 /** The conversation the app last asked for (`thread_get`). */
 let openedThread: number | null = null;
 /**
@@ -806,6 +829,11 @@ if (summaryLive)
     lastSyncAt: Date.now(),
   });
 
+/** A clicked notification's conversation opens (`&syncEvents`). */
+(window as unknown as { __openNotified: (id: number) => Promise<void> }).__openNotified = (
+  threadId,
+) => emit("notification-opened-event", { threadId });
+
 /** What Rust says once Google no longer accepts this copy's client. */
 const RETIRED = {
   kind: "client_retired",
@@ -973,6 +1001,13 @@ function squarePicture(fill: string): string {
 /** The personal account's profile picture with `&photos=demo`. */
 const OWN_PICTURE = squarePicture("#e76f51");
 
+/** Accounts whose notifications are off (`account_set_notifications`). */
+const silencedIds = new Set<number>();
+/** Accounts left out of All accounts (`account_set_in_all`). */
+const leftOutIds = new Set<number>();
+/** Accounts turned off (`account_set_active`). */
+const offIds = new Set<number>();
+
 const shellAccounts = () => {
   const list =
     shellAccountRemoved || onboardingParams.get("accounts") === "0"
@@ -981,10 +1016,16 @@ const shellAccounts = () => {
         ? [account, workAccount]
         : [account];
   // `&photos=demo`: the personal account has a Google profile picture.
-  const pictured =
+  const pictured = (
     onboardingParams.get("photos") === "demo"
       ? list.map((a) => (a.id === account.id ? { ...a, avatarUrl: OWN_PICTURE } : a))
-      : list;
+      : list
+  ).map((a) => ({
+    ...a,
+    notifications: !silencedIds.has(a.id),
+    inAll: !leftOutIds.has(a.id),
+    active: !offIds.has(a.id),
+  }));
   // `&calendar=0`, until an account signs in again.
   const allowed = calendarGranted
     ? pictured
@@ -1561,7 +1602,31 @@ const answer = (cmd: string, args: unknown): unknown => {
     }
     case "accounts_list":
       if (harnessMode === "shell") return shellAccounts();
-      return onboardingAccounts ? [account] : [];
+      return onboardingAccounts || onboardingParams.get("settings") === "accounts" ? [account] : [];
+    case "account_set_notifications": {
+      const { accountId, on } = args as { accountId: number; on: boolean };
+      record(`account_set_notifications:${accountId}:${on}`);
+      if (on) silencedIds.delete(accountId);
+      else silencedIds.add(accountId);
+      return shellAccounts().find((a) => a.id === accountId);
+    }
+    case "account_set_in_all": {
+      const { accountId, on } = args as { accountId: number; on: boolean };
+      record(`account_set_in_all:${accountId}:${on}`);
+      if (on) leftOutIds.delete(accountId);
+      else leftOutIds.add(accountId);
+      return shellAccounts().find((a) => a.id === accountId);
+    }
+    case "account_set_active": {
+      const { accountId, on } = args as { accountId: number; on: boolean };
+      // `window.__failSwitch = true`: refused, as Rust refuses the only one on.
+      if ((window as unknown as { __failSwitch?: boolean }).__failSwitch)
+        throw { kind: "invalid", message: "At least one account has to stay on" };
+      record(`account_set_active:${accountId}:${on}`);
+      if (on) offIds.delete(accountId);
+      else offIds.add(accountId);
+      return shellAccounts().find((a) => a.id === accountId);
+    }
     case "account_remove":
       record("account_remove");
       shellAccountRemoved = true;
@@ -2384,6 +2449,9 @@ const answer = (cmd: string, args: unknown): unknown => {
     }
     case "thread_get": {
       openedThread = (args as { threadId: number }).threadId;
+      ((window as unknown as { __askedThreads?: number[] }).__askedThreads ??= []).push(
+        openedThread,
+      );
       // `window.__holdThreads = true`: the next conversation asked for
       // answers only when the test calls `window.__releaseThreads()`, so the
       // last one stays up, dimmed, as while a slow one loads.
@@ -2416,7 +2484,10 @@ const answer = (cmd: string, args: unknown): unknown => {
       const came = (window as unknown as { __newReply?: boolean }).__newReply
         ? [{ ...last, id: 99_001, unread: true, draft: false }]
         : [];
-      const messages = withUnsubscribe([...kept.messages, ...came]).map((m) => ({
+      const reacted = sentReactions
+        .filter((r) => kept.messages.some((m) => m.id === r.on))
+        .map((_, i) => ({ ...last, id: 99_100 + i, from: me, to: [last.from], unread: false }));
+      const messages = withUnsubscribe([...kept.messages, ...came, ...reacted]).map((m) => ({
         ...m,
         ...(aliasSender
           ? {
@@ -2425,6 +2496,12 @@ const answer = (cmd: string, args: unknown): unknown => {
             }
           : {}),
         ...emailChanges.get(m.id),
+        // `window.__reactions = { [email]: { emoji, on } }`: that email is one
+        // of Gmail's reactions, on the email `on`.
+        reaction:
+          (window as unknown as { __reactions?: Record<number, unknown> }).__reactions?.[m.id] ??
+          sentReactions.filter((r) => kept.messages.some((e) => e.id === r.on))[m.id - 99_100] ??
+          null,
       }));
       const shown = {
         ...kept,
@@ -2439,6 +2516,9 @@ const answer = (cmd: string, args: unknown): unknown => {
       const id = (args as { threadId: number }).threadId;
       const at = inbox().findIndex((t) => t.id === id);
       const row = inbox()[at];
+      const accountId = at < 0 ? 1 : accountOfRow(at);
+      // Its account is off: gone, as in Rust (`query::thread_detail`).
+      if (offIds.has(accountId)) throw { kind: "not_found", message: "not found: thread" };
       const unread = shellChanges.get(id)?.unread ?? row?.unread ?? detail.thread.unread;
       return {
         ...shown,
@@ -2448,7 +2528,7 @@ const answer = (cmd: string, args: unknown): unknown => {
           unread,
           nudge: nudgeOf(id),
           inInbox: shellChanges.get(id)?.inInbox ?? row?.inInbox ?? detail.thread.inInbox,
-          accountId: at < 0 ? 1 : accountOfRow(at),
+          accountId,
         },
       };
     }
@@ -2585,6 +2665,9 @@ const answer = (cmd: string, args: unknown): unknown => {
         html: null,
         attachments: [],
         inlineImages: [],
+        reaction:
+          (args as { messageId: number }).messageId in
+          ((window as unknown as { __reactions?: Record<number, unknown> }).__reactions ?? {}),
       };
     }
     case "html_preview":
@@ -2741,6 +2824,35 @@ const answer = (cmd: string, args: unknown): unknown => {
       if (refusal) throw { kind: "network", message: refusal };
       return null;
     }
+    case "message_react": {
+      const { messageId, emoji } = args as { messageId: number; emoji: string };
+      record(`message_react:${messageId}:${emoji}`);
+      // `window.__failReact = "message"`: the next one isn't sent.
+      const w = window as unknown as { __failReact?: string; __releaseReact?: () => void };
+      const refusal = w.__failReact;
+      w.__failReact = undefined;
+      if (refusal) throw { kind: "network", message: refusal };
+      const sent = () => {
+        // `&react=late`: Gmail took it, but the conversation doesn't have it
+        // until the test calls `__reactionSynced()`.
+        const late = new URLSearchParams(location.search).get("react") === "late";
+        const arrive = () => sentReactions.push({ on: messageId, emoji });
+        if (late) (window as unknown as { __reactionSynced: () => void }).__reactionSynced = arrive;
+        else arrive();
+        (window as unknown as { __reactionDeleted: () => void }).__reactionDeleted = () =>
+          void sentReactions.pop();
+        // As Rust does.
+        void emit("mail-changed-event", { accountId: 1, draftsOnly: false });
+        return !late;
+      };
+      // `&react=held`: sent once the test calls `__releaseReact()`.
+      if (new URLSearchParams(location.search).get("react") !== "held") return sent();
+      return new Promise((done) => {
+        w.__releaseReact = () => done(sent());
+      });
+    }
+    case "reaction_emojis":
+      return EMOJIS;
     case "draft_save":
       record("draft_save");
       // The body last saved, for tests of what a draft keeps.

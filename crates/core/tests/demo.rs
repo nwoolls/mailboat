@@ -125,6 +125,93 @@ async fn demo_mail_fills_every_inbox_category() {
     }
 }
 
+/// Emoji reactions can be shown: once their text is read, two people's sit
+/// on one of your emails.
+#[tokio::test]
+async fn demo_mail_has_reactions_on_one_of_your_emails() {
+    let (google, data) = start().await;
+    let db = Db::open_in_memory().unwrap();
+    let work = &data.accounts[1].email;
+    let id = add_account(&db, work);
+    let gmail = demo::client(http(), &google, work);
+    sync(&db, &gmail, id).await;
+    let thread = subject_in(&inbox(&db), "Fernhill rebrand: round 2 feedback").id;
+    let messages = || query::thread_detail(&db.conn(), thread).unwrap().messages;
+    for m in messages() {
+        mail_core::sync::fetch_body(&db, &gmail, m.id)
+            .await
+            .unwrap();
+    }
+    let messages = messages();
+    let on_mine: Vec<_> = messages
+        .iter()
+        .filter_map(|m| m.reaction.as_ref().map(|r| (m, r)))
+        .map(|(m, r)| {
+            let answered = messages.iter().find(|a| a.id == r.on).unwrap();
+            assert_eq!(&answered.from.email, work);
+            (m.from.name.as_deref().unwrap(), r.emoji.as_str())
+        })
+        .collect();
+    assert_eq!(on_mine, [("Lena Fischer", "🎉"), ("Jordan Park", "👍")]);
+}
+
+/// Sending one works there too: Google's copy reads back as a reaction, and
+/// nobody answers it, as they do an email.
+#[tokio::test]
+async fn a_reaction_can_be_sent_in_the_demo() {
+    let data = DemoData::builtin();
+    let timing = Timing {
+        arrivals: 1000.0,
+        ..quick()
+    };
+    let google = FakeGoogle::start(data.clone(), timing).await.unwrap();
+    let db = Db::open_in_memory().unwrap();
+    let work = &data.accounts[1].email;
+    let id = add_account(&db, work);
+    let gmail = demo::client(http(), &google, work);
+    sync(&db, &gmail, id).await;
+    let thread = subject_in(&inbox(&db), "Fernhill rebrand: round 2 feedback").id;
+    let messages = || query::thread_detail(&db.conn(), thread).unwrap().messages;
+    let before = messages();
+    let on = before.iter().rfind(|m| m.can_react).unwrap().id;
+    let secrets = mail_core::auth::tokens::MemoryStore::default();
+    compose::react::react(&db, &gmail, &secrets, on, "🎉")
+        .await
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    sync(&db, &gmail, id).await;
+    let after = messages();
+    let new: Vec<_> = after
+        .iter()
+        .filter(|m| before.iter().all(|b| b.id != m.id))
+        .collect();
+    let [mine] = new[..] else {
+        panic!("{} new emails", new.len())
+    };
+    let expected = Some(Reaction {
+        emoji: "🎉".into(),
+        on,
+    });
+    assert_eq!(mine.reaction, expected);
+    // Read again from the email itself.
+    db.conn()
+        .execute(
+            "UPDATE messages SET reaction = NULL WHERE id = ?1",
+            [mine.id],
+        )
+        .unwrap();
+    db.conn()
+        .execute(
+            "DELETE FROM message_bodies WHERE message_id = ?1",
+            [mine.id],
+        )
+        .unwrap();
+    mail_core::sync::fetch_body(&db, &gmail, mine.id)
+        .await
+        .unwrap();
+    assert_eq!(messages().last().unwrap().reaction, expected);
+}
+
 #[tokio::test]
 async fn both_demo_accounts_sync_into_a_unified_inbox() {
     let (google, data) = start().await;

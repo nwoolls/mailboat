@@ -902,6 +902,7 @@ impl State {
                     html: m.html.as_deref(),
                     attachments: &m.attachments,
                     list: m.list.as_ref(),
+                    reaction: m.reaction.as_deref(),
                 },
                 now,
             )?;
@@ -937,7 +938,10 @@ impl State {
                 mailbox.register_draft(&id);
             }
             thread = Some(thread_id);
-            references.push(message_id);
+            // The next email answers the last one, never a reaction to it.
+            if m.reaction.is_none() {
+                references.push(message_id);
+            }
         }
         if let Some(thread) = &thread {
             let brief: Vec<String> = c.brief.iter().map(|p| format!("- {p}")).collect();
@@ -977,6 +981,10 @@ impl State {
         };
         // Answering an invitation tells the organizer; nobody writes back.
         if find(&m.raw, b"text/calendar").is_some() {
+            return Ok(false);
+        }
+        // Nor does a reaction ask for an answer.
+        if find(&m.raw, crate::mail::reaction::MIME_TYPE.as_bytes()).is_some() {
             return Ok(false);
         }
         let thread = m.thread_id.clone();
@@ -1024,6 +1032,7 @@ impl State {
                 html: None,
                 attachments: &Vec::<AttachmentData>::new(),
                 list: None,
+                reaction: None,
             },
             now,
         )?;
