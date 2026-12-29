@@ -2470,6 +2470,11 @@ const answer = (cmd: string, args: unknown): unknown => {
             }
           : {}),
         ...emailChanges.get(m.id),
+        // `window.__reactions = { [email]: { emoji, on } }`: that email is one
+        // of Gmail's reactions, on the email `on`.
+        reaction:
+          (window as unknown as { __reactions?: Record<number, unknown> }).__reactions?.[m.id] ??
+          null,
       }));
       const shown = {
         ...kept,
@@ -2633,6 +2638,9 @@ const answer = (cmd: string, args: unknown): unknown => {
         html: null,
         attachments: [],
         inlineImages: [],
+        reaction:
+          (args as { messageId: number }).messageId in
+          ((window as unknown as { __reactions?: Record<number, unknown> }).__reactions ?? {}),
       };
     }
     case "html_preview":

@@ -119,6 +119,11 @@ How this is enforced:
   loops where a picture helps, adds them to `gallery.sh`, and puts them on
   that page; the release docs pull request then reuses them
   (`docs/DEVELOPMENT.md` → Releasing → What's new pages; owner, 2026-12-21).
+- Demo mode: a new feature that the demo can show goes into the demo in the
+  feature's own pull request (made-up mail in `demo/mail.json`, or a
+  demo-only path in the code), with a test that the demo has it and, when it
+  isn't in plain sight, a line in `docs/DEVELOPMENT.md` → Demo mode. If the
+  demo can't show it, say why in its roadmap item (owner, 2026-12-29).
 - `website/`: the public site. Its feature cards and `website/privacy.html`
   must match what the app does, because Google's verification reads the
   policy against the app. A change to what leaves the device, the Google

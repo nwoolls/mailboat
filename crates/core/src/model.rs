@@ -438,6 +438,18 @@ pub struct MessageMeta {
     pub label_ids: Vec<LabelId>,
     /// Whether it offers Unsubscribe from its mailing list.
     pub unsubscribe: crate::unsubscribe::Unsubscribe,
+    /// When it's one of Gmail's emoji reactions to an email that's here too.
+    /// Still listed as an email: the reader alone shows it on the other one.
+    pub reaction: Option<Reaction>,
+}
+
+/// An emoji put on another email of the conversation (Gmail's reactions).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct Reaction {
+    pub emoji: String,
+    /// The email it answers.
+    pub on: MessageId,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]

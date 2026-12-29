@@ -16,6 +16,9 @@ doctest = false
 serde_json.workspace = true
 
 [dependencies]
+# Whether a Gmail reaction is exactly one emoji (src/mail/reaction.rs): a
+# table of Unicode's emoji, with no code of its own to run at startup.
+emojis = "0.9"
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

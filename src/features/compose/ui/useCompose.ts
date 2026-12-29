@@ -10,6 +10,7 @@ import type {
   KeptDraftId,
   Mailto,
   MessageId,
+  ReplySource,
   Template,
   ThreadId,
 } from "../../../platform/tauri/bindings";
@@ -645,16 +646,28 @@ export function useComposeActions(accounts: Account[]) {
         // quoting just the selection. Otherwise the newest real message,
         // quoted whole; or the email chosen from its own menu.
         if (superseded()) return;
-        const target = replyTarget(detail.messages, selected, messageId, inTrashView);
-        if (!target) {
+        const first = replyTarget(detail.messages, selected, messageId, inTrashView);
+        if (!first) {
           if (messageId !== undefined)
             showToast({ message: "That email is no longer in this conversation." });
           return;
         }
-        const [original, list] = await Promise.all([
-          unwrap(commands.replySource(target.message.id)),
-          identities(),
-        ]);
+        // Fetching its text can show that the newest email is an emoji
+        // reaction. Unless it was chosen, the reply answers the email that's
+        // newest without it; when there's none, this one.
+        const sourceOf = async (
+          target: typeof first,
+        ): Promise<{ target: typeof first; original: ReplySource }> => {
+          const original = await unwrap(commands.replySource(target.message.id));
+          if (!original.reaction || messageId !== undefined || target.selection)
+            return { target, original };
+          const { messages } = await unwrap(commands.threadGet(threadId));
+          const next = replyTarget(messages, null, undefined, inTrashView);
+          return next && next.message.id !== target.message.id
+            ? sourceOf(next)
+            : { target, original };
+        };
+        const [{ target, original }, list] = await Promise.all([sourceOf(first), identities()]);
         if (superseded()) return;
         const selection = target.selection;
         const source = selection ? withSelection(original, selection) : original;

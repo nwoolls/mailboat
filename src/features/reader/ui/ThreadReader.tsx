@@ -31,6 +31,8 @@ import { isMuteLabel } from "../../mailbox/model/mute";
 import { MuteBanner } from "./MuteBanner";
 import { NudgeBanner } from "./NudgeBanner";
 import { nudgeKey, useDismissedNudges } from "../../../shared/lib/dismissedNudges";
+import { Reactions } from "./Reactions";
+import { foldReactions } from "../model/reactions";
 import { UnsubscribeLink } from "./Unsubscribe";
 import { EMAIL_LOADING_ATTR, MessageFrame } from "./MessageFrame";
 import { REPLY_STOP, useReaderKeyboard } from "./useReaderKeyboard";
@@ -76,12 +78,16 @@ export function unreadArrivals(
 /**
  * The email a conversation opens scrolled to: the first unread one, when
  * read ones come before it (it's at the top already otherwise). In the
- * order shown, so "newest first" lands on the newest unread.
+ * order shown, so "newest first" lands on the newest unread. An email with
+ * an unread emoji reaction on it counts as unread.
  */
 export function landingMessage(
   shown: Pick<MessageMeta, "id" | "unread" | "draft">[],
+  reactions: ReadonlyMap<MessageId, Pick<MessageMeta, "unread">[]> = new Map(),
 ): MessageId | null {
-  const index = shown.findIndex((m) => m.unread && !m.draft);
+  const index = shown.findIndex(
+    (m) => !m.draft && (m.unread || reactions.get(m.id)?.some((r) => r.unread)),
+  );
   return index > 0 ? shown[index]!.id : null;
 }
 
@@ -292,13 +298,12 @@ function ThreadBody({
   // Gmail, until it's clicked (owner, 2026-12-05). Each line shows only
   // its own emails, and one deleted later folds again (code review).
   const [revealed, setRevealed] = useState<ReadonlySet<MessageId>>(new Set());
-  const folded = new Set(
-    [...foldedEmails(data.messages, inTrashView)].filter((id) => !revealed.has(id)),
-  );
+  // `emails` is what's shown; `data.messages` is every email, reactions too.
+  const { emails, reactions } = foldReactions(data.messages);
+  const folded = new Set([...foldedEmails(emails, inTrashView)].filter((id) => !revealed.has(id)));
   const reveal = (ids: MessageId[]) => setRevealed((prev) => new Set([...prev, ...ids]));
-  const [expanded, setExpanded] = useState<Set<MessageId>>(() =>
-    initiallyExpanded(data.messages.filter((m) => !folded.has(m.id))),
-  );
+  const openAtFirst = () => initiallyExpanded(emails.filter((m) => !folded.has(m.id)));
+  const [expanded, setExpanded] = useState<Set<MessageId>>(openAtFirst);
   // The emails whose Details (everyone, in full) are showing.
   const [detailed, setDetailed] = useState<Set<MessageId>>(() => new Set());
   // Every message opened so far; its body stays mounted when closed.
@@ -324,13 +329,26 @@ function ThreadBody({
     setVisitSeen(visit);
     if (data.thread.unread) setReadRequests((r) => r + 1);
   }
+  // Reactions count here, though they aren't emails of their own.
+  let arrived: MessageId[] = [];
   if (data.messages.some((m) => !seen.has(m.id))) {
-    const arrived = unreadArrivals(seen, data.messages);
+    arrived = unreadArrivals(seen, data.messages);
     setSeen(new Set(data.messages.map((m) => m.id)));
-    if (arrived.length > 0) {
-      setReadRequests(readRequests + 1);
-      setExpanded(new Set([...expanded, ...arrived]));
-    }
+    if (arrived.length > 0) setReadRequests(readRequests + 1);
+  }
+  // Open emails that are no longer shown are forgotten. When the only one
+  // turned out to be a reaction (its text had to be read to tell), what
+  // would be open without it opens instead.
+  const isShown = (id: MessageId) => emails.some((m) => m.id === id);
+  const left = [...expanded].filter(isShown);
+  const opening = arrived.filter(isShown);
+  if (left.length < expanded.size || opening.length > 0) {
+    const reacted = data.messages.some((m) => expanded.has(m.id) && !isShown(m.id));
+    setExpanded(
+      left.length + opening.length === 0 && reacted
+        ? openAtFirst()
+        : new Set([...left, ...opening]),
+    );
   }
   const { markRead, order } = viewingPrefs.use();
   const threadId = data.thread.id;
@@ -369,8 +387,8 @@ function ThreadBody({
   // A draft reply opens as the reply being written at the foot (as in
   // Gmail), so it isn't listed as a message too. A conversation that's
   // only a draft still shows it.
-  const real = data.messages.filter((m) => !m.draft);
-  const shown = inOrder(real.length > 0 ? real : data.messages, order);
+  const real = emails.filter((m) => !m.draft);
+  const shown = inOrder(real.length > 0 ? real : emails, order);
   const items = readerItems(shown, folded);
   const account = accounts.get(data.thread.accountId);
   // The mute label is the banner below the subject, not a chip.
@@ -378,7 +396,15 @@ function ThreadBody({
   const selfEmails = ownAddresses(account, useIdentities().data);
   // Which account it's in matters only when there's more than one.
   const showAccount = accounts.size > 1;
-  const [landed] = useState(() => landingMessage(shown.filter((m) => !folded.has(m.id))));
+  const [landed, setLanded] = useState(() =>
+    landingMessage(
+      shown.filter((m) => !folded.has(m.id)),
+      reactions,
+    ),
+  );
+  // Landed on what turned out to be a reaction: on to the email it's on.
+  if (landed !== null && !isShown(landed))
+    setLanded(data.messages.find((m) => m.id === landed)?.reaction?.on ?? null);
   const personCard = usePersonCard();
   // The email whose menu is open, and where (its ⋯, or the pointer).
   const [emailMenu, setEmailMenu] = useState<{
@@ -759,6 +785,15 @@ function ThreadBody({
                     </div>
                   )}
                 </Fold>
+                {/* On a closed email too, as the reaction can be what's new. */}
+                {reactions.has(m.id) && (
+                  <div style={{ zoom }}>
+                    <Reactions
+                      reactions={reactions.get(m.id)!}
+                      nameOf={(a) => displayName(a, selfEmails)}
+                    />
+                  </div>
+                )}
               </section>
             );
           })}
@@ -784,12 +819,15 @@ function ThreadBody({
  * Scrolls the reader so the given email's card is at the top, and keeps it
  * there while what's above it finishes laying out (the summary arriving,
  * an expanded email measured), or it would land short. Stops as soon as
- * the reader is scrolled by hand.
+ * the reader is scrolled by hand. Given another email before that, it goes
+ * to that one instead; after, it leaves the reader where it is.
  */
 function useLandOn(messageId: MessageId | null) {
   const ref = useRef<HTMLElement>(null);
+  const over = useRef(false);
   useEffect(() => {
     const scroller = ref.current;
+    if (over.current) return;
     const card = scroller?.querySelector(`[data-message-id="${messageId}"]`);
     if (messageId === null || !scroller || !card) return;
     // A reply already holding it (back to a conversation being answered)
@@ -822,7 +860,7 @@ function useLandOn(messageId: MessageId | null) {
       const wasLoading = loading;
       loading = scroller.querySelector(`[${EMAIL_LOADING_ATTR}]`) !== null;
       if (loading || wasLoading) later();
-      else stop();
+      else end();
     };
     const growing = new ResizeObserver(() => {
       land();
@@ -839,7 +877,7 @@ function useLandOn(messageId: MessageId | null) {
       if (Math.abs(scroller.scrollTop - at.top) <= 1) return;
       const resized = scroller.scrollHeight !== at.height || scroller.clientHeight !== at.view;
       const overEmail = scroller.querySelector("iframe:hover") !== null;
-      if (overEmail && !resized) stop();
+      if (overEmail && !resized) end();
       else land();
     };
     const byHand = ["wheel", "pointerdown", "keydown", "touchstart"] as const;
@@ -848,16 +886,20 @@ function useLandOn(messageId: MessageId | null) {
       growing.disconnect();
       window.clearTimeout(settled);
       scroller.removeEventListener("scroll", onScroll);
-      for (const type of byHand) window.removeEventListener(type, stop, { capture: true });
-      scroller.removeEventListener(REPLY_FOLLOW_EVENT, stop);
+      for (const type of byHand) window.removeEventListener(type, end, { capture: true });
+      scroller.removeEventListener(REPLY_FOLLOW_EVENT, end);
+    };
+    const end = () => {
+      over.current = true;
+      stop();
     };
     later();
     if (scroller.firstElementChild) growing.observe(scroller.firstElementChild);
     scroller.addEventListener("scroll", onScroll, { passive: true });
-    for (const type of byHand) window.addEventListener(type, stop, { capture: true });
+    for (const type of byHand) window.addEventListener(type, end, { capture: true });
     // A reply opening (a resumed draft, with no hand input) keeps itself in
     // view from then on.
-    scroller.addEventListener(REPLY_FOLLOW_EVENT, stop);
+    scroller.addEventListener(REPLY_FOLLOW_EVENT, end);
     return stop;
   }, [messageId]);
   return ref;

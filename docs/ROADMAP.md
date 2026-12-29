@@ -14695,6 +14695,9 @@ Releasing).*
       - Send and archive: a `docs/FEATURES.md` line with its shortcut.
         Nothing new leaves the computer but the archive, sent to Gmail as
         Archive does. Demo mode can show it on a reply.
+      - Emoji reactions: a `docs/FEATURES.md` line, and a line on a reader
+        card if one fits. Nothing new leaves the computer. The demo's
+        Fernhill feedback conversation (work account) has two.
       - Send-as aliases count as you: nothing on the website or in
         `docs/FEATURES.md`; a line among the smaller changes is enough.
       - Notifications for each account: a `docs/FEATURES.md` line. Nothing
@@ -14909,12 +14912,42 @@ shouldn't wait for one, it moves out again, with a note.*
       Settings → Privacy may need a row for the list.
       Permission: none. Effort: medium
 
-- [ ] Gmail's emoji reactions *(app survey, owner, 2026-12-28)*. First find
+- [x] Gmail's emoji reactions *(app survey, owner, 2026-12-28)*. First find
       out how a reaction someone sends looks in the app today, and what
       Gmail's API gives for it. Then show it as an emoji on the email it
       answers, with who sent it. Sending one is a separate step, to decide
       after that.
-      Permission: to check. Effort: medium
+      Permission: existing. Effort: medium
+      Built on 2026-12-29. A reaction is a reply with one more part that
+      holds the emoji, and until now it showed as an ordinary email saying
+      that someone reacted. It now shows under the email it answers, open or
+      closed, with the names of who sent it. The reply stays an ordinary email
+      if the email it answers isn't in the conversation or is in the Trash
+      without it, if Google's checks on the emoji fail, or if it has files
+      or an invitation. Only the reader folds it away: print, AI apps and the
+      conversation's actions still have every email, and deleting an email
+      leaves the reactions to it, as emails. The app knows a reaction only
+      once it has read the email's body, so one that wasn't downloaded yet
+      turns into an emoji once it is. Reactions already in the cache are read again
+      only if their saved preview says "reacted via Gmail", so not in another
+      language. Not handled: the conversation's count
+      and preview in the list still include the reaction. It was tested
+      with made-up emails in Google's documented format, not yet with a real
+      reaction.
+
+- [ ] Send an emoji reaction *(moved from Later, owner, 2026-12-29; follows
+      "Gmail's emoji reactions" above)*. Design picked by the owner from
+      mockups on 2026-12-29: a smiley beside an email's Reply button, shown
+      when the pointer is on the email, and "React…" in the email's ⋯ menu
+      and in ⌘K. It offers six common emojis, and a "+" opens all of them
+      with a search. Clicking someone's reaction adds the same one from you,
+      and your own is blue. Undo is offered for as long as Undo send is; after
+      that it has gone out as an email and can't be taken back. No keyboard
+      shortcut. It isn't offered where Google says not to react: on a mailing
+      list's email, on one with more than 20 people in To and Cc, on one that
+      doesn't have you in To or Cc, or after 20 reactions of yours to the same
+      email. Demo mode gets it too.
+      Permission: existing. Effort: medium
 
 ## 1.0.0
 
@@ -14934,6 +14967,8 @@ owner has published 1.0.0 (`docs/DEVELOPMENT.md` → Releasing).*
       pin
 
 ## Later / unscheduled
+
+- Send an emoji reaction: *moved to 0.7.0 (owner, 2026-12-29)*
 
 - [ ] rusqlite 0.44 *(held back on Dependabot's #525, 2026-12-21)*. It
       needs `libsqlite3-sys` 0.41, built on SQLite 3.55.0. The copy in

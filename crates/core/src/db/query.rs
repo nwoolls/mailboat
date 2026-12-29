@@ -11,7 +11,7 @@ use super::{local_search, placeholders};
 use crate::error::{CoreError, Result};
 use crate::model::{
     Account, AccountFilter, AccountId, Address, Category, CategoryCount, Label, LabelId, LabelKind,
-    LabelSidebar, LabelUnread, ListCursor, ListQuery, MailView, MessageMeta, SystemLabel,
+    LabelSidebar, LabelUnread, ListCursor, ListQuery, MailView, MessageMeta, Reaction, SystemLabel,
     ThreadDetail, ThreadId, ThreadPage, ThreadSender, ThreadSummary,
 };
 use crate::nudges::{self, NudgeKind};
@@ -1043,9 +1043,11 @@ pub fn thread_detail(conn: &Connection, id: ThreadId) -> Result<ThreadDetail> {
         sent_not_draft!(),
         r#", m.list_json,
            EXISTS (SELECT 1 FROM message_labels ml JOIN labels l ON l.id = ml.label_id
-                   WHERE ml.message_id = m.id AND l.gmail_label_id IN ('SPAM', 'TRASH'))
+                   WHERE ml.message_id = m.id AND l.gmail_label_id IN ('SPAM', 'TRASH')),
+           m.rfc822_message_id, m.in_reply_to, m.reaction
          FROM messages m WHERE m.thread_id = ?1 ORDER BY m.internal_date, m.id"#
     ))?;
+    let mut headers: Vec<ReactionHeaders> = Vec::new();
     let rows: Vec<(MessageMeta, Option<String>, bool)> = stmt
         .query_map([id], |r| {
             let to: String = r.get(5)?;
@@ -1081,11 +1083,17 @@ pub fn thread_detail(conn: &Connection, id: ThreadId) -> Result<ThreadDetail> {
                 in_inbox: r.get(15)?,
                 label_ids: label_ids(r.get(16)?),
                 unsubscribe: Unsubscribe::Unknown,
+                reaction: None,
             };
+            headers.push(ReactionHeaders {
+                message_id: r.get(21)?,
+                in_reply_to: r.get(22)?,
+                emoji: r.get(23)?,
+            });
             Ok((meta, r.get(19)?, r.get(20)?))
         })?
         .collect::<rusqlite::Result<_>>()?;
-    let messages = rows
+    let mut messages = rows
         .into_iter()
         .map(|(meta, list_json, spam_or_trash)| {
             let unsubscribe = crate::unsubscribe::state(
@@ -1100,7 +1108,8 @@ pub fn thread_detail(conn: &Connection, id: ThreadId) -> Result<ThreadDetail> {
                 ..meta
             })
         })
-        .collect::<Result<_>>()?;
+        .collect::<Result<Vec<_>>>()?;
+    name_reactions(&mut messages, &headers);
 
     let mut stmt = conn.prepare(
         "SELECT l.id, l.account_id, l.gmail_label_id, l.name, l.kind, l.color_bg, l.color_fg,
@@ -1117,6 +1126,36 @@ pub fn thread_detail(conn: &Connection, id: ThreadId) -> Result<ThreadDetail> {
         messages,
         labels,
     })
+}
+
+/// What says an email is a reaction, and to which one (`mail::reaction`).
+struct ReactionHeaders {
+    message_id: Option<String>,
+    in_reply_to: Option<String>,
+    emoji: Option<String>,
+}
+
+/// Says of each reaction which email it answers. Every email stays in the
+/// list, as the conversation's actions, print and AI apps need them all. One
+/// whose email isn't here stays an ordinary email, as in Gmail.
+fn name_reactions(messages: &mut [MessageMeta], headers: &[ReactionHeaders]) {
+    for (i, h) in headers.iter().enumerate() {
+        let (Some(emoji), Some(answered)) = (&h.emoji, &h.in_reply_to) else {
+            continue;
+        };
+        let target = headers.iter().position(|t| {
+            t.emoji.is_none()
+                && t.message_id
+                    .as_deref()
+                    .is_some_and(|id| crate::mail::reaction::answers(answered, id))
+        });
+        if let Some(target) = target {
+            messages[i].reaction = Some(Reaction {
+                emoji: emoji.clone(),
+                on: messages[target].id,
+            });
+        }
+    }
 }
 
 /// Label IDs from a `group_concat` (None when there are none).

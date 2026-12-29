@@ -512,6 +512,12 @@ pub fn run() {
                     "Mail cache: another copy of the app is open, so encrypting the cache waits for a start without it",
                 );
             }
+            db.on_reaction({
+                let app = app.handle().clone();
+                move |account| {
+                    let _ = MailChangedEvent::mail(account).emit(&app);
+                }
+            });
             let supervisor = Supervisor::new(
                 tauri::async_runtime::handle().inner().clone(),
                 db.clone(),

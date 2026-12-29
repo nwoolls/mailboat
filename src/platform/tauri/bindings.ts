@@ -2337,6 +2337,11 @@ export type MessageMeta = {
 	labelIds: LabelId[],
 	/**  Whether it offers Unsubscribe from its mailing list. */
 	unsubscribe: Unsubscribe,
+	/**
+	 *  When it's one of Gmail's emoji reactions to an email that's here too.
+	 *  Still listed as an email: the reader alone shows it on the other one.
+	 */
+	reaction: Reaction | null,
 };
 
 /**
@@ -2799,6 +2804,13 @@ export type QuotePreview = {
 	rule: ImageRule,
 } & SafeMessage;
 
+/**  An emoji put on another email of the conversation (Gmail's reactions). */
+export type Reaction = {
+	emoji: string,
+	/**  The email it answers. */
+	on: MessageId,
+};
+
 /**  When the summary above an opened conversation appears. */
 export type ReaderSummary = "off" | 
 /**  A Summarize button; nothing is sent until it's pressed. */
@@ -2870,6 +2882,11 @@ export type ReplySource = {
 	inlineImages: AttachmentId[],
 	/**  You got it as a Bcc, which Reply all would tell everyone. */
 	bccd: boolean,
+	/**
+	 *  It's one of Gmail's emoji reactions, which fetching its text can be
+	 *  the first to show: a reply then answers the email it's on.
+	 */
+	reaction: boolean,
 };
 
 /**  Selected text, rewritten, as plain text and as the composer's HTML. */

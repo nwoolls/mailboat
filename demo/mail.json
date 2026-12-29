@@ -594,6 +594,8 @@
               "ago": "2d",
               "text": "Hi Lena,\n\nWonderful, B is my favorite too. I'll warm up the green and mock it up on cups, bags and the sign.\n\nJordan is copied in for the timeline.\n\nAlex"
             },
+            { "from": "lena", "cc": ["jordan"], "ago": "46h", "reaction": "🎉" },
+            { "from": "jordan", "cc": ["lena"], "ago": "45h", "reaction": "👍" },
             {
               "from": "lena",
               "cc": ["rosa"],

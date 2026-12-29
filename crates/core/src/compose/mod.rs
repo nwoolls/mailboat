@@ -161,6 +161,9 @@ pub struct ReplySource {
     pub inline_images: Vec<AttachmentId>,
     /// You got it as a Bcc, which Reply all would tell everyone.
     pub bccd: bool,
+    /// It's one of Gmail's emoji reactions, which fetching its text can be
+    /// the first to show: a reply then answers the email it's on.
+    pub reaction: bool,
 }
 
 struct Original {
@@ -317,7 +320,7 @@ pub async fn reply_source(db: &Db, gmail: &GmailClient, message: MessageId) -> R
     let html = body.html.as_deref().map(quote_clean);
     let text = body_text(body);
     // One lock, bound first: two `db.conn()` in one expression deadlock.
-    let (attachments, inline_images, identities, mains) = {
+    let (attachments, inline_images, identities, mains, reaction) = {
         let conn = db.conn();
         let files = store::attachments_for(&conn, message)?;
         let inline: Vec<AttachmentId> = store::inline_parts(&conn, message)?
@@ -329,7 +332,13 @@ pub async fn reply_source(db: &Db, gmail: &GmailClient, message: MessageId) -> R
             .into_iter()
             .map(|a| a.email)
             .collect();
-        (files, inline, identities::list(&conn)?, mains)
+        (
+            files,
+            inline,
+            identities::list(&conn)?,
+            mains,
+            store::is_reaction(&conn, message)?,
+        )
     };
     let bccd = !o.sent
         && bccd::was_bccd(
@@ -355,6 +364,7 @@ pub async fn reply_source(db: &Db, gmail: &GmailClient, message: MessageId) -> R
         attachments,
         inline_images,
         bccd,
+        reaction,
     })
 }
 
