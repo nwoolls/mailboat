@@ -14957,8 +14957,9 @@ shouldn't wait for one, it moves out again, with a note.*
       one. The list of all emojis starts with the last eight you used, and
       has each in its default skin tone only. Apps that don't know reactions
       get an email saying who reacted with which emoji. A reaction doesn't
-      have the conversation summarized again, whoever sent it: AI leaves
-      reactions out of what it reads. Not yet tried against real Gmail.
+      have the conversation summarized again, whoever sent it. AI, and AI
+      apps, read each one on the email it answers ("👍 from Maya Chen").
+      Not yet tried against real Gmail.
 
 ## 1.0.0
 

@@ -249,7 +249,11 @@ async fn an_emoji_reaction_leaves_the_summary_as_it_is() {
 
     let db = Db::open_in_memory().unwrap();
     let a = add_account(&db, "a", "a@x.example");
-    let email = || message("m1", 1_000, &["INBOX"]);
+    let email = || {
+        let mut m = message("m1", 1_000, &["INBOX"]);
+        m.rfc822_message_id = Some("<m1@x.example>".into());
+        m
+    };
     let t = put_thread(&db, a, vec![email()], "alpha plans for Thursday");
     let encode = mail_core::gmail::parse::encode_base64url;
     let part = |mime: &str, text: &str| {
@@ -293,9 +297,11 @@ async fn an_emoji_reaction_leaves_the_summary_as_it_is() {
     assert!(matches!(ask().await.unwrap(), Summarized::Done(..)));
     assert_eq!(requests(), 1);
 
+    let mut reaction = message("m2", 2_000, &["INBOX"]);
+    reaction.in_reply_to = Some("<m1@x.example>".into());
     let thread = IncomingThread {
         gmail_thread_id: "t1".into(),
-        messages: vec![email(), message("m2", 2_000, &["INBOX"])],
+        messages: vec![email(), reaction],
     };
     store::upsert_thread(&mut db.conn(), a, &thread).unwrap();
     // As far as is known it's an email, and the summary is out of date.
@@ -303,9 +309,12 @@ async fn an_emoji_reaction_leaves_the_summary_as_it_is() {
     assert!(matches!(ask().await.unwrap(), Summarized::Done(..)));
     assert_eq!(requests(), 1);
     assert!(current().is_some());
-    // Nothing AI does takes it for the newest email.
+    // AI reads it on the email it answers, which is still the newest.
     let text = mail_core::ai::context::thread_text(&db.conn(), t).unwrap();
     assert_eq!(text.newest(), Some(message_id(&db, t, "m1")));
+    let read = mail_core::ai::context::render(&text, 7_000);
+    assert_eq!(read.matches("\nReactions: 👍 from ").count(), 1, "{read}");
+    assert!(!read.contains("beta reacted"), "{read}");
     let _ = std::fs::remove_dir_all(dir);
 }
 
