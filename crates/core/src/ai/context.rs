@@ -41,7 +41,8 @@ pub struct ContextMessage {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ThreadText {
     pub subject: String,
-    /// Oldest first; drafts left out.
+    /// Oldest first; drafts and emoji reactions left out, as
+    /// `summaries::newest_message` does.
     pub messages: Vec<ContextMessage>,
     /// Messages whose body isn't cached (their snippet stands in).
     pub missing_bodies: Vec<MessageId>,
@@ -94,7 +95,7 @@ pub fn thread_text(conn: &Connection, thread: ThreadId) -> Result<ThreadText> {
                 b.text, b.html, b.message_id IS NOT NULL AND b.parts_version >= ?2
          FROM messages m
          LEFT JOIN message_bodies b ON b.message_id = m.id
-         WHERE m.thread_id = ?1
+         WHERE m.thread_id = ?1 AND m.reaction IS NULL
            AND NOT EXISTS (SELECT 1 FROM message_labels ml JOIN labels l ON l.id = ml.label_id
                            WHERE ml.message_id = m.id AND l.gmail_label_id = 'DRAFT')
          ORDER BY m.internal_date, m.id",

@@ -37,12 +37,13 @@ pub struct Summary {
     pub created_at: i64,
 }
 
-/// The conversation's newest message that isn't a draft: a summary made
-/// before it arrived is out of date.
+/// The conversation's newest message that isn't a draft or an emoji reaction:
+/// a summary made before it arrived is out of date. A reaction says nothing
+/// to summarize, and must not have the conversation sent to a model again.
 pub fn newest_message(conn: &Connection, thread: ThreadId) -> Result<Option<MessageId>> {
     Ok(conn
         .query_row(
-            "SELECT m.id FROM messages m WHERE m.thread_id = ?1
+            "SELECT m.id FROM messages m WHERE m.thread_id = ?1 AND m.reaction IS NULL
                AND NOT EXISTS (SELECT 1 FROM message_labels ml JOIN labels l ON l.id = ml.label_id
                                WHERE ml.message_id = m.id AND l.gmail_label_id = 'DRAFT')
              ORDER BY m.internal_date DESC, m.id DESC LIMIT 1",

@@ -14956,8 +14956,9 @@ shouldn't wait for one, it moves out again, with a note.*
       sender asked for replies at another address, where Gmail doesn't allow
       one. The list of all emojis starts with the last eight you used, and
       has each in its default skin tone only. Apps that don't know reactions
-      get an email saying who reacted with which emoji. Not yet tried against
-      real Gmail.
+      get an email saying who reacted with which emoji. A reaction doesn't
+      have the conversation summarized again, whoever sent it: AI leaves
+      reactions out of what it reads. Not yet tried against real Gmail.
 
 ## 1.0.0
 

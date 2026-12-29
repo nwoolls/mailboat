@@ -89,6 +89,24 @@ test("Undo takes it back, and a failed one goes with the reason", async ({ page 
   await expect(reactions).toHaveCount(0);
 });
 
+test("a reaction leaves the conversation's summary as it is", async ({ page }) => {
+  const at = await open(page, "&summary=live");
+  const summary = page.getByRole("region", { name: "Summary" });
+  await expect(summary.getByRole("listitem")).toHaveCount(4);
+  const asked = () =>
+    page.evaluate(() => (window as unknown as { __summaries: number }).__summaries);
+  const before = await asked();
+  await openPicker(page, at);
+  await quick(page, "👍").click();
+  await page.clock.fastForward(5000);
+  // Read again, the conversation has the reaction as its newest message.
+  await expect.poll(() => sent(page)).toHaveLength(1);
+  await page.clock.runFor(1000);
+  await expect(at.card.getByRole("listitem")).toHaveText("👍me");
+  await expect(summary.getByRole("listitem")).toHaveCount(4);
+  expect(await asked()).toBe(before);
+});
+
 test("+ finds any emoji by the keyboard, and lists the last ones used", async ({ page }) => {
   const at = await open(page);
   await openPicker(page, at);

@@ -239,6 +239,76 @@ async fn summaries_stay_with_their_account_and_go_stale_on_new_mail() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// An emoji reaction isn't mail to summarize: the summary stands, and no
+/// model reads the conversation again. This one shows it's a reaction only
+/// once its body is downloaded, as one that just arrived does.
+#[tokio::test]
+async fn an_emoji_reaction_leaves_the_summary_as_it_is() {
+    use wiremock::matchers::path;
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "a", "a@x.example");
+    let email = || message("m1", 1_000, &["INBOX"]);
+    let t = put_thread(&db, a, vec![email()], "alpha plans for Thursday");
+    let encode = mail_core::gmail::parse::encode_base64url;
+    let part = |mime: &str, text: &str| {
+        serde_json::json!({ "mimeType": mime, "headers": [], "filename": "",
+            "body": { "size": text.len(), "data": encode(text.as_bytes()) } })
+    };
+    let emoji = r#"{"emoji":"👍","version":1}"#;
+    let server = MockServer::start().await;
+    Mock::given(path("/gmail/v1/users/me/messages/m2"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "id": "m2", "threadId": "t1", "payload": {
+                "mimeType": "multipart/alternative", "headers": [], "filename": "",
+                "parts": [
+                    part("text/plain", "beta reacted"),
+                    part("text/vnd.google.email-reaction+json", emoji),
+                ] }
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let (gmail, _) = common::client(&server.uri());
+    let (programs, dir) = fake_apple();
+    let ask = || {
+        let request = line(t);
+        tasks::summarize(
+            &db,
+            Some(&gmail),
+            &programs,
+            AiProvider::Apple,
+            request,
+            &|_| {},
+        )
+    };
+    let requests = || -> i64 {
+        let used = usage::report(&db.conn(), 0).unwrap();
+        used.iter()
+            .map(|p| i64::from(p.last_30_days.requests))
+            .sum()
+    };
+    let current = || summaries::current(&db.conn(), t, SummaryKind::Line).unwrap();
+    assert!(matches!(ask().await.unwrap(), Summarized::Done(..)));
+    assert_eq!(requests(), 1);
+
+    let thread = IncomingThread {
+        gmail_thread_id: "t1".into(),
+        messages: vec![email(), message("m2", 2_000, &["INBOX"])],
+    };
+    store::upsert_thread(&mut db.conn(), a, &thread).unwrap();
+    // As far as is known it's an email, and the summary is out of date.
+    assert!(current().is_none());
+    assert!(matches!(ask().await.unwrap(), Summarized::Done(..)));
+    assert_eq!(requests(), 1);
+    assert!(current().is_some());
+    // Nothing AI does takes it for the newest email.
+    let text = mail_core::ai::context::thread_text(&db.conn(), t).unwrap();
+    assert_eq!(text.newest(), Some(message_id(&db, t, "m1")));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 #[tokio::test]
 async fn automatic_summaries_skip_short_mail_and_spam() {
     let db = Db::open_in_memory().unwrap();
