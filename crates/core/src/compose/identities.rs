@@ -52,7 +52,7 @@ pub fn list(conn: &Connection) -> Result<Vec<Identity>> {
         })?
         .collect::<rusqlite::Result<_>>()?;
     let mut out = Vec::new();
-    for account in accounts::list(conn)? {
+    for account in accounts::active(conn)? {
         // Gmail leaves the main address's name blank when it's the Google
         // account's own name.
         let mine: Vec<Identity> = stored

@@ -133,6 +133,24 @@ fn line(thread: ThreadId) -> SummaryRequest {
     }
 }
 
+/// Settings → Accounts → Use this account: a summary queued before the
+/// account was turned off isn't asked for, though its mail is still here.
+#[tokio::test]
+async fn nothing_of_an_account_that_is_off_goes_to_a_model() {
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "a", "a@x.example");
+    add_account(&db, "b", "b@x.example");
+    let email = vec![message("m1", 1_000, &["INBOX"])];
+    let t = put_thread(&db, a, email, "alpha plans for Thursday");
+    let (programs, dir) = fake_apple();
+    let ask = || tasks::summarize(&db, None, &programs, AiProvider::Apple, line(t), &|_| {});
+    accounts::set_active(&db.conn(), a, false).unwrap();
+    assert!(ask().await.is_err());
+    accounts::set_active(&db.conn(), a, true).unwrap();
+    assert!(matches!(ask().await.unwrap(), Summarized::Done(..)));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 #[tokio::test]
 async fn summaries_stay_with_their_account_and_go_stale_on_new_mail() {
     let db = Db::open_in_memory().unwrap();

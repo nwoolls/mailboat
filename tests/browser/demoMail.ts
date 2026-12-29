@@ -39,6 +39,9 @@ export const account = {
   missingPermissions: [],
   writingStyle: "",
   moving: false,
+  notifications: true,
+  inAll: true,
+  active: true,
 };
 export const me: Person = { name: personal.name, email: personal.email };
 export const identity = {

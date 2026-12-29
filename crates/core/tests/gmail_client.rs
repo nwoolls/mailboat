@@ -39,6 +39,63 @@ async fn reads_profile_and_labels() {
     assert_eq!(work.label_type.as_deref(), Some("user"));
 }
 
+/// Settings → Accounts → Use this account: turned off, not one more request
+/// goes out, from a clone handed out earlier either.
+#[tokio::test]
+async fn a_closed_gate_lets_no_request_out() {
+    use std::sync::{atomic::AtomicBool, Arc};
+    let server = MockServer::start().await;
+    Mock::given(path("/gmail/v1/users/me/profile"))
+        .respond_with(ok_json("profile.json"))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let open = Arc::new(AtomicBool::new(true));
+    let gate = open.clone();
+    let gmail = client(&server.uri()).0.with_gate(Arc::new(move || {
+        if gate.load(Ordering::SeqCst) {
+            Ok(())
+        } else {
+            Err(CoreError::Auth("off".into()))
+        }
+    }));
+    let held = gmail.interactive();
+    held.profile().await.unwrap();
+    open.store(false, Ordering::SeqCst);
+    assert!(matches!(held.profile().await, Err(CoreError::Auth(_))));
+    assert!(matches!(gmail.labels().await, Err(CoreError::Auth(_))));
+    assert_eq!(server.received_requests().await.unwrap().len(), 1);
+}
+
+/// Closed while a request waits for its access token, it isn't sent.
+#[tokio::test]
+async fn a_gate_closed_during_a_token_refresh_stops_the_request() {
+    use std::sync::{atomic::AtomicBool, Arc};
+    struct ClosesGate(Arc<AtomicBool>);
+    #[async_trait::async_trait]
+    impl mail_core::gmail::TokenSource for ClosesGate {
+        async fn access_token(&self) -> mail_core::error::Result<String> {
+            self.0.store(false, Ordering::SeqCst);
+            Ok("token".into())
+        }
+        async fn invalidate(&self) {}
+    }
+    let server = MockServer::start().await;
+    let open = Arc::new(AtomicBool::new(true));
+    let gate = open.clone();
+    let gmail = mail_core::gmail::GmailClient::with_base_url(
+        mail_core::reqwest::Client::new(),
+        Arc::new(ClosesGate(open)),
+        &server.uri(),
+    )
+    .with_gate(Arc::new(move || match gate.load(Ordering::SeqCst) {
+        true => Ok(()),
+        false => Err(CoreError::Auth("off".into())),
+    }));
+    assert!(matches!(gmail.profile().await, Err(CoreError::Auth(_))));
+    assert!(server.received_requests().await.unwrap().is_empty());
+}
+
 #[tokio::test]
 async fn sends_paging_parameters() {
     let server = MockServer::start().await;

@@ -11,7 +11,7 @@ use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
-use crate::db::{local_search, now_millis, query};
+use crate::db::{accounts, local_search, now_millis, query};
 use crate::error::{CoreError, Result};
 use crate::model::{AccountFilter, AccountId, SavedSearchId};
 
@@ -121,6 +121,15 @@ pub fn list(conn: &Connection) -> Result<Vec<SavedSearch>> {
     Ok(rows)
 }
 
+/// The folders the sidebar shows: not those for an account that's off, which
+/// come back with it.
+pub fn shown(conn: &Connection) -> Result<Vec<SavedSearch>> {
+    let on: Vec<AccountId> = accounts::active(conn)?.iter().map(|a| a.id).collect();
+    let mut folders = list(conn)?;
+    folders.retain(|f| f.account.is_none_or(|id| on.contains(&id)));
+    Ok(folders)
+}
+
 /// One folder.
 pub fn get(conn: &Connection, id: SavedSearchId) -> Result<SavedSearch> {
     conn.query_row(
@@ -196,7 +205,8 @@ pub fn set_count(conn: &Connection, id: SavedSearchId, count: CountShown) -> Res
     get(conn, id)
 }
 
-/// Moves a folder one place up or down the sidebar (nothing at either end).
+/// Moves a folder one place up or down the sidebar (nothing at either end),
+/// past any it doesn't show.
 pub fn move_by_one(conn: &Connection, id: SavedSearchId, up: bool) -> Result<Vec<SavedSearch>> {
     let mut folders = list(conn)?;
     let Some(at) = folders.iter().position(|f| f.id == id) else {
@@ -204,9 +214,15 @@ pub fn move_by_one(conn: &Connection, id: SavedSearchId, up: bool) -> Result<Vec
             "That saved search no longer exists.".into(),
         ));
     };
-    let to = if up { at.checked_sub(1) } else { Some(at + 1) };
-    let Some(to) = to.filter(|to| *to < folders.len()) else {
-        return Ok(folders);
+    let seen: Vec<SavedSearchId> = shown(conn)?.iter().map(|f| f.id).collect();
+    let is_seen = |i: &usize| seen.contains(&folders[*i].id);
+    let to = if up {
+        (0..at).rev().find(is_seen)
+    } else {
+        (at + 1..folders.len()).find(is_seen)
+    };
+    let Some(to) = to else {
+        return shown(conn);
     };
     folders.swap(at, to);
     // Numbered again from 1, so equal positions (an Undo) sort out too.
@@ -217,7 +233,7 @@ pub fn move_by_one(conn: &Connection, id: SavedSearchId, up: bool) -> Result<Vec
             params![folder.position, folder.id],
         )?;
     }
-    Ok(folders)
+    shown(conn)
 }
 
 /// Deletes a folder, and hands it back for Undo (`restore`).
@@ -276,7 +292,7 @@ pub fn restore(conn: &Connection, folder: &SavedSearch) -> Result<()> {
 /// the cache can answer.
 pub fn counts(conn: &Connection) -> Result<Vec<SavedSearchCount>> {
     let mut out = Vec::new();
-    for folder in list(conn)? {
+    for folder in shown(conn)? {
         if folder.count == CountShown::None {
             continue;
         }

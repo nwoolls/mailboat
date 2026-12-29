@@ -99,13 +99,15 @@ export function polarUse(
  * `accountIds` are the accounts that exist now: AI apps count only those,
  * and drafts only for accounts they can also read, as the server does.
  * `mailServers` is how many addresses send through their own mail server,
- * or `null` when they couldn't be read. `polar` is `polarUse`.
+ * or `null` when they couldn't be read. `polar` is `polarUse`. `someOff`:
+ * an account is off in Settings → Accounts.
  */
 export function leavesRows(
   settings: AppSettings_Serialize,
   accountIds: readonly number[],
   mailServers: number | null = 0,
   polar: PolarUse = "none",
+  someOff = false,
 ): PrivacyRow[] {
   const uses = cloudUses(settings.ai);
   const exists = new Set(accountIds);
@@ -117,12 +119,15 @@ export function leavesRows(
     // mail stored here), imported mail (`mail_core::import`) and requests for
     // contacts' photos (`contact_photos`) go to Google too. Calendar events:
     // invitations, and the ones you create from an email (`email_events`),
-    // whose guests Google emails if you invite them.
+    // whose guests Google emails if you invite them. An account that's off is
+    // refused a client (`AppState::gmail_for`), so nothing is asked for it, until it's removed (which ends its sign-in).
     {
       id: "google",
       where: "Google",
       gets: "Your mail, contacts, calendar events and searches.",
-      now: null,
+      now: someOff
+        ? "An account that’s off isn’t synced, and its mail stays on this computer."
+        : null,
       change: null,
     },
     // `mail_core::license::polar` (what's sent: the key, the IDs Polar gave

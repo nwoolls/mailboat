@@ -1,5 +1,5 @@
-//! The unread count on the Dock icon, across every account. What it
-//! counts is a setting (`AppSettings::dock_badge`).
+//! The unread count on the Dock icon, for the accounts in All accounts.
+//! What it counts is a setting (`AppSettings::dock_badge`).
 //!
 //! Mail changes in many places (sync, actions, another copy of the app), so
 //! rather than hook each one, a watcher checks once a second whether the

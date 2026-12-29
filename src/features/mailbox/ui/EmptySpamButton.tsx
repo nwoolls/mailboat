@@ -66,8 +66,8 @@ export function EmptySpamButton({ accounts }: { accounts: AccountFilter }) {
         >
           <p>
             Everything in Spam goes to Trash
-            {accounts.kind === "all" ? ", in every account" : ""}, including spam {APP_NAME} hasn’t
-            downloaded yet.
+            {accounts.kind === "all" ? ", in every account shown here" : ""}, including spam{" "}
+            {APP_NAME} hasn’t downloaded yet.
           </p>
           <p>Gmail deletes mail in Trash for good after 30 days.</p>
         </ConfirmDialog>

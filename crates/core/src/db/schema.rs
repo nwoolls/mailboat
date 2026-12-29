@@ -970,3 +970,22 @@ CREATE TABLE IF NOT EXISTS nudges_dismissed (
   PRIMARY KEY (account_id, gmail_message_id)
 );
 "#;
+
+/// Whether an account's new mail and sign-outs show notifications
+/// (Settings → Accounts → Notifications). Kept on the account's row, so
+/// removing the account removes it.
+pub const MIGRATION_V48: &str = r#"
+ALTER TABLE accounts ADD COLUMN notifications INTEGER NOT NULL DEFAULT 1;
+"#;
+
+/// Whether an account's mail is in the folders of All accounts (Settings →
+/// Accounts → Show in All accounts).
+pub const MIGRATION_V49: &str = r#"
+ALTER TABLE accounts ADD COLUMN in_all INTEGER NOT NULL DEFAULT 1;
+"#;
+
+/// Whether an account is in use (Settings → Accounts → Use this account).
+/// One that's off keeps its sign-in and its mail here, and does nothing.
+pub const MIGRATION_V50: &str = r#"
+ALTER TABLE accounts ADD COLUMN active INTEGER NOT NULL DEFAULT 1;
+"#;

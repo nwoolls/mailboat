@@ -902,6 +902,10 @@ pub fn run_line_queue(app: AppHandle) {
             let Ok((account, _)) = store::thread_gmail_ref(&state.db.conn(), thread) else {
                 continue;
             };
+            // Turned off since it was queued.
+            if mail_core::db::accounts::check_active(&state.db.conn(), account).is_err() {
+                continue;
+            }
             // Background: behind anything the owner is waiting for.
             let gmail = state.gmail_for(account).ok();
             let request = SummaryRequest {

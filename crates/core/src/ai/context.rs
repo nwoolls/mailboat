@@ -72,12 +72,14 @@ impl ThreadText {
 }
 
 /// The conversation's messages from the cache.
+/// Refused for an account that's off: none of its mail goes to a model.
 pub fn thread_text(conn: &Connection, thread: ThreadId) -> Result<ThreadText> {
     let (account, subject): (i64, String) = conn.query_row(
         "SELECT account_id, subject FROM threads WHERE id = ?1",
         [thread],
         |r| Ok((r.get(0)?, r.get(1)?)),
     )?;
+    crate::db::accounts::check_active(conn, crate::model::AccountId(account))?;
     let mut mine: Vec<String> = conn
         .prepare("SELECT lower(email) FROM send_as WHERE account_id = ?1")?
         .query_map([account], |r| r.get(0))?

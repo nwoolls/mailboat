@@ -136,7 +136,8 @@ pub fn mark(conn: &Connection, rows: &mut [ThreadSummary], now: i64) -> Result<(
 
 pub fn counts(conn: &Connection, accounts: &AccountFilter, now: i64) -> Result<Vec<NudgeCount>> {
     let mut by_account: BTreeMap<i64, NudgeCount> = BTreeMap::new();
-    for (_, account_id, nudge) in find(conn, Scope::Accounts(accounts), now)? {
+    let accounts = crate::db::query::in_use(conn, accounts)?;
+    for (_, account_id, nudge) in find(conn, Scope::Accounts(&accounts), now)? {
         let count = by_account.entry(account_id.0).or_insert(NudgeCount {
             account_id,
             reply: 0,

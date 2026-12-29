@@ -10,7 +10,7 @@ use rusqlite::{params_from_iter, Connection, OptionalExtension, Row};
 use super::{local_search, placeholders};
 use crate::error::{CoreError, Result};
 use crate::model::{
-    AccountFilter, AccountId, Address, Category, CategoryCount, Label, LabelId, LabelKind,
+    Account, AccountFilter, AccountId, Address, Category, CategoryCount, Label, LabelId, LabelKind,
     LabelSidebar, LabelUnread, ListCursor, ListQuery, MailView, MessageMeta, SystemLabel,
     ThreadDetail, ThreadId, ThreadPage, ThreadSender, ThreadSummary,
 };
@@ -225,6 +225,59 @@ pub fn list_threads(conn: &Connection, query: &ListQuery) -> Result<ThreadPage> 
     list(conn, query, false, &CategorySplit::default())
 }
 
+/// The accounts of a filter that are in use: one turned off in Settings →
+/// Accounts is in no list, count or search.
+pub fn in_use(conn: &Connection, accounts: &AccountFilter) -> Result<AccountFilter> {
+    without(conn, accounts, |a| a.active)
+}
+
+/// The accounts All accounts covers: those in use, less any left out of it
+/// in Settings → Accounts. Of other filters, those in use.
+pub fn in_all_accounts(conn: &Connection, accounts: &AccountFilter) -> Result<AccountFilter> {
+    let folder = *accounts == AccountFilter::All;
+    without(conn, accounts, |a| a.active && (a.in_all || !folder))
+}
+
+/// The filter less the accounts that don't `count`; the same one when they
+/// all do, so queries run as they would without the switches.
+fn without(
+    conn: &Connection,
+    accounts: &AccountFilter,
+    count: impl Fn(&Account) -> bool,
+) -> Result<AccountFilter> {
+    let all = super::accounts::list(conn)?;
+    if all.iter().all(&count) {
+        return Ok(accounts.clone());
+    }
+    let counted = all.iter().filter(|a| count(a)).map(|a| a.id);
+    Ok(AccountFilter::Only(match accounts {
+        AccountFilter::All => counted.collect(),
+        AccountFilter::Only(ids) => counted.filter(|id| ids.contains(id)).collect(),
+    }))
+}
+
+/// The accounts a view covers: a folder over all accounts leaves out those
+/// `in_all_accounts` does, while a search (saved ones too) finds mail in
+/// every account in use.
+pub fn covered(
+    conn: &Connection,
+    accounts: &AccountFilter,
+    view: &MailView,
+) -> Result<AccountFilter> {
+    match view {
+        MailView::System { .. }
+        | MailView::AllMail
+        | MailView::Archive
+        | MailView::ToReply
+        | MailView::Waiting
+        | MailView::InboxCategory { .. } => in_all_accounts(conn, accounts),
+        MailView::UserLabel { .. }
+        | MailView::Search { .. }
+        | MailView::SavedSearch { .. }
+        | MailView::SavedSearchDraft { .. } => in_use(conn, accounts),
+    }
+}
+
 /// `list_threads`, with the Inbox split into categories as the settings
 /// say (`MailView::InboxCategory`): what the app's list asks for.
 pub fn list_threads_split(
@@ -281,6 +334,10 @@ fn list(
     visible: bool,
     split: &CategorySplit,
 ) -> Result<ThreadPage> {
+    let query = &ListQuery {
+        accounts: covered(conn, &query.accounts, &query.view)?,
+        ..query.clone()
+    };
     let last = if visible {
         VISIBLE_LAST
     } else {
@@ -962,6 +1019,11 @@ pub fn outside_spam_trash(
 /// only from this thread row, which belongs to exactly one account.
 pub fn thread_detail(conn: &Connection, id: ThreadId) -> Result<ThreadDetail> {
     let thread = thread_summary(conn, id)?;
+    // Its account was turned off: gone, as after its removal, so the reader
+    // closes it.
+    if !super::accounts::get(conn, thread.account_id)?.active {
+        return Err(CoreError::NotFound(format!("thread {}", id.0)));
+    }
     let mut stmt = conn.prepare(concat!(
         r#"SELECT m.id, m.account_id, m.thread_id, m.from_name, m.from_email, m.to_json, m.cc_json,
            m.subject, m.snippet, m.internal_date, m.has_attachments,
@@ -1082,6 +1144,7 @@ fn label_from_row(r: &Row<'_>) -> rusqlite::Result<Label> {
 
 /// User labels for the sidebar, grouped by account (never merged by name).
 pub fn user_labels(conn: &Connection, accounts: &AccountFilter) -> Result<Vec<Label>> {
+    let accounts = &in_use(conn, accounts)?;
     let (filter, values): (String, Vec<Value>) = match accounts {
         AccountFilter::All => (String::new(), vec![]),
         AccountFilter::Only(ids) => (
@@ -1110,6 +1173,7 @@ pub fn user_labels(conn: &Connection, accounts: &AccountFilter) -> Result<Vec<La
 /// are saved (as Gmail shows it), unread or not, leaving out those in Spam
 /// or Trash, which the Drafts list doesn't show either.
 pub fn unread_counts(conn: &Connection, accounts: &AccountFilter) -> Result<Vec<LabelUnread>> {
+    let accounts = &in_use(conn, accounts)?;
     let (filter, values): (String, Vec<Value>) = match accounts {
         AccountFilter::All => (String::new(), vec![]),
         AccountFilter::Only(ids) => (
@@ -1166,6 +1230,7 @@ pub fn category_counts(
     accounts: &AccountFilter,
     split: &CategorySplit,
 ) -> Result<Vec<CategoryCount>> {
+    let accounts = &in_use(conn, accounts)?;
     let (filter, values): (String, Vec<Value>) = match accounts {
         AccountFilter::All => (String::new(), vec![]),
         AccountFilter::Only(ids) if ids.is_empty() => return Ok(vec![]),
@@ -1201,9 +1266,9 @@ pub fn category_counts(
     Ok(out)
 }
 
-/// Unread conversations across every account, for the Dock badge: in an
-/// Inbox, or anywhere (Spam and Trash left out either way). Same rules as
-/// the sidebar's counts, so All Inboxes and the badge agree.
+/// Unread conversations in All accounts, for the Dock badge: in an Inbox,
+/// or anywhere (Spam and Trash left out either way). Same rules as the
+/// sidebar's counts, so All Inboxes and the badge agree.
 /// With Inbox categories on for an account, its Inbox count is Primary's.
 pub fn unread_threads(conn: &Connection, inbox_only: bool, split: &CategorySplit) -> Result<u32> {
     let inbox = if inbox_only {
@@ -1212,7 +1277,9 @@ pub fn unread_threads(conn: &Connection, inbox_only: bool, split: &CategorySplit
         String::new()
     };
     let sql = format!(
-        "SELECT COUNT(*) FROM threads t WHERE t.unread_count > 0 {inbox} AND {IN_ALL_MAIL}"
+        "SELECT COUNT(*) FROM threads t
+         WHERE t.unread_count > 0 {inbox} AND {IN_ALL_MAIL}
+           AND t.account_id IN (SELECT id FROM accounts WHERE in_all AND active)"
     );
     Ok(conn.query_row(&sql, [], |r| r.get(0))?)
 }
@@ -1226,6 +1293,7 @@ pub fn saved_search_count(
     text: &str,
     unread_only: bool,
 ) -> Result<Option<u32>> {
+    let accounts = &in_use(conn, accounts)?;
     let Some(terms) = local_search::parse(text) else {
         return Ok(None);
     };

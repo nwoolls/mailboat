@@ -14697,6 +14697,15 @@ Releasing).*
         Archive does. Demo mode can show it on a reply.
       - Send-as aliases count as you: nothing on the website or in
         `docs/FEATURES.md`; a line among the smaller changes is enough.
+      - Notifications for each account: a `docs/FEATURES.md` line. Nothing
+        new leaves the computer. Demo mode can show it in Settings →
+        Accounts.
+      - Show in All accounts: a `docs/FEATURES.md` line next to it, saying
+        that search still covers the account. Nothing new leaves the
+        computer.
+      - Use this account: a `docs/FEATURES.md` line, and a policy sentence
+        if it helps: an account that's off isn't contacted, and its mail and
+        sign-in stay on the computer.
 
 ### Added while the paid option waits
 
@@ -14736,26 +14745,48 @@ shouldn't wait for one, it moves out again, with a note.*
       reading the last day of a range. Mockup first.
       *(moved from "Later / unscheduled", owner, 2026-12-28)*
 
-- [ ] Leave an account out of the unified folders *(owner, 2026-12-23)*:
+- [x] Leave an account out of the unified folders *(owner, 2026-12-23)*:
       a setting per account in Settings → Accounts. The account keeps
       syncing and keeps its own section in the sidebar, but its mail
       stays out of the unified Inbox, Starred and the other unified
-      views, and out of their unread counts. Still to decide with the
-      owner: whether it also stays out of notifications, the Dock badge
-      and search across all accounts. The unified views are one query
+      views, and out of their unread counts. The unified views are one query
       with an account filter (`mail_core::db::query`), so this would
       narrow the filter rather than add a second path.
       *(moved from "Later / unscheduled", owner, 2026-12-28)*
+      *(Decided 2026-12-28, owner: a switch, "Show in All accounts". The
+      Dock badge leaves the account out too, as it matches the unified
+      Inbox. Its notifications have a switch of their own (below), and
+      search and saved searches over all accounts still find its mail.)*
+      Built on 2026-12-28. The last account shown there can't be left out.
+      A clicked notification of a left-out account's mail opens that
+      account's own Inbox.
 
-- [ ] Turn an account off without removing it *(owner, 2026-12-23)*: a
+- [x] Turn an account off without removing it *(owner, 2026-12-23)*: a
       setting per account in Settings → Accounts. An account that's off
       stops syncing and drops out of the sidebar, the unified views,
       notifications, search and AI apps, and keeps its sign-in and cache,
       so turning it back on picks up from its history cursor (or a full
-      resync if Gmail has expired it) without signing in again. Still to
-      decide with the owner: whether the cache is kept or cleared while
-      it's off, and what Settings → Privacy says about it.
+      resync if Gmail has expired it) without signing in again.
       *(moved from "Later / unscheduled", owner, 2026-12-28)*
+      *(Decided 2026-12-28, owner: a switch, "Use this account". The cache
+      is kept, and Settings → Privacy says that an account that's off
+      isn't synced and its mail stays on this computer. What is still
+      being sent or changed in Gmail finishes first. The only account in
+      use can't be turned off.)*
+      Built on 2026-12-28 and 12-29. An import into the account pauses, and
+      can be resumed once it's back on. Its saved searches leave the sidebar
+      with it. Signing in with the account again turns it on. If the only
+      account in use is removed, the next one is turned on. An
+      account stays on, saying why, when a draft or a change made offline
+      can't reach Gmail yet. Drafts being written from an account that's
+      turned off close, saved in Gmail's Drafts.
+
+- [x] Notifications on or off for each account *(owner, 2026-12-28)*: a
+      switch in Settings → Accounts, on by default. The switch for all
+      accounts, in Settings → Notifications, still turns off every one.
+      Built on 2026-12-28. The notification that Google signed the account
+      out follows it too, as it follows the switch for all accounts. The
+      notice in the window still shows, and so do sign-in codes there.
 
 - [ ] Keep running in the notification area on Windows *(moved from
       0.6.0's "Keep running when the window closes", owner, 2026-12-11)*:
@@ -14873,7 +14904,8 @@ shouldn't wait for one, it moves out again, with a note.*
       "VIP" in the settings plan of 2026-10-17, never built)*. A third
       choice under Settings → Notifications → Notify about, beside Inbox
       and All new mail, with a list of people. To decide: whether sign-in
-      codes still notify, and whether the choice is for each account.
+      codes still notify, and whether the choice is for each account
+      (each account's own switch comes first: none for one that's off).
       Settings → Privacy may need a row for the list.
       Permission: none. Effort: medium
 
