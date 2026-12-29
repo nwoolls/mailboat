@@ -1390,7 +1390,7 @@ mod linux {
                 .shown
                 .lock()
                 .unwrap()
-                .posted(&owner, id, post.notice.thread);
+                .posted(&owner, id, post.notice.thread.clone());
             for (owner, id) in evicted {
                 self.close(&owner, id);
             }
