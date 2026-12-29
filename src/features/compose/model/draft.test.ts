@@ -83,6 +83,7 @@ function source(over: Partial<ReplySource> = {}): ReplySource {
     html: null,
     attachments: [],
     inlineImages: [],
+    bccd: false,
     ...over,
   };
 }

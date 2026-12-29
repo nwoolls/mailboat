@@ -2834,6 +2834,8 @@ export type ReplySource = {
 	attachments: Attachment[],
 	/**  Images embedded in the original (`cid:`), for its quote. */
 	inlineImages: AttachmentId[],
+	/**  You got it as a Bcc, which Reply all would tell everyone. */
+	bccd: boolean,
 };
 
 /**  Selected text, rewritten, as plain text and as the composer's HTML. */

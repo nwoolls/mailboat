@@ -8,6 +8,7 @@
 //! never merge across accounts).
 
 pub mod again;
+mod bccd;
 pub mod contacts;
 pub mod embedded;
 pub mod identities;
@@ -21,13 +22,14 @@ use specta::Type;
 
 use crate::auth::tokens::SecretStore;
 use crate::db::now_millis;
-use crate::db::{store, Db};
+use crate::db::{accounts, store, Db};
 use crate::error::{CoreError, Result};
 use crate::gmail::types::DraftRef;
 use crate::gmail::{parse, GmailClient};
 use crate::model::{AccountId, Address, Attachment, AttachmentId, DraftId, MessageId, ThreadId};
 use crate::smtp;
 use crate::sync::fetch_body;
+use crate::unsubscribe::ListHeaders;
 
 /// A message the user wants sent.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
@@ -157,6 +159,8 @@ pub struct ReplySource {
     pub attachments: Vec<Attachment>,
     /// Images embedded in the original (`cid:`), for its quote.
     pub inline_images: Vec<AttachmentId>,
+    /// You got it as a Bcc, which Reply all would tell everyone.
+    pub bccd: bool,
 }
 
 struct Original {
@@ -172,16 +176,25 @@ struct Original {
     date: i64,
     rfc822_message_id: Option<String>,
     references: Option<String>,
+    /// What its list headers say; unknown for mail synced before they
+    /// were kept.
+    list: Option<ListHeaders>,
+    /// Gmail's SENT label: your own mail, from an alias since removed too.
+    sent: bool,
 }
 
 fn original(db: &Db, message: MessageId) -> Result<Original> {
     let conn = db.conn();
     conn.query_row(
-        "SELECT m.account_id, m.thread_id, m.gmail_message_id, t.gmail_thread_id,
+        &format!(
+            "SELECT m.account_id, m.thread_id, m.gmail_message_id, t.gmail_thread_id,
                 m.from_name, m.from_email, m.to_json, m.cc_json, m.reply_to_json,
-                m.subject, m.internal_date, m.rfc822_message_id, m.references_header
-         FROM messages m JOIN threads t ON t.id = m.thread_id
-         WHERE m.id = ?1",
+                m.subject, m.internal_date, m.rfc822_message_id, m.references_header,
+                m.list_json, {}
+             FROM messages m JOIN threads t ON t.id = m.thread_id
+             WHERE m.id = ?1",
+            crate::db::query::SENT_NOT_DRAFT
+        ),
         [message],
         |r| {
             let json = |i: usize| -> rusqlite::Result<Option<String>> { r.get(i) };
@@ -205,6 +218,8 @@ fn original(db: &Db, message: MessageId) -> Result<Original> {
                 date: r.get(10)?,
                 rfc822_message_id: r.get(11)?,
                 references: r.get(12)?,
+                list: json(13)?.and_then(|s| serde_json::from_str(&s).ok()),
+                sent: r.get(14)?,
             })
         },
     )
@@ -302,7 +317,7 @@ pub async fn reply_source(db: &Db, gmail: &GmailClient, message: MessageId) -> R
     let html = body.html.as_deref().map(quote_clean);
     let text = body_text(body);
     // One lock, bound first: two `db.conn()` in one expression deadlock.
-    let (attachments, inline_images) = {
+    let (attachments, inline_images, identities, mains) = {
         let conn = db.conn();
         let files = store::attachments_for(&conn, message)?;
         let inline: Vec<AttachmentId> = store::inline_parts(&conn, message)?
@@ -310,8 +325,21 @@ pub async fn reply_source(db: &Db, gmail: &GmailClient, message: MessageId) -> R
             .filter(|a| a.content_id.is_some())
             .map(|a| a.id)
             .collect();
-        (files, inline)
+        let mains: Vec<String> = accounts::list(&conn)?
+            .into_iter()
+            .map(|a| a.email)
+            .collect();
+        (files, inline, identities::list(&conn)?, mains)
     };
+    let bccd = !o.sent
+        && bccd::was_bccd(
+            o.account,
+            &identities,
+            &mains,
+            &o.from,
+            &[&o.to, &o.cc],
+            o.list.as_ref(),
+        );
     Ok(ReplySource {
         message_id: message,
         account_id: o.account,
@@ -326,6 +354,7 @@ pub async fn reply_source(db: &Db, gmail: &GmailClient, message: MessageId) -> R
         html,
         attachments,
         inline_images,
+        bccd,
     })
 }
 

@@ -23,6 +23,7 @@ import type { OutgoingAttachment } from "../../../platform/tauri/bindings";
 import { formatSize } from "../../reader/model/attachments";
 import { attachmentSize } from "../model/draft";
 import { outsideBanner, outsideRecipients } from "../model/outside";
+import { fixLabel, sendWarnings, shownFor, toSenderOnly, warningText } from "../model/sendWarnings";
 import { useOutsideRule } from "../../../shared/lib/queries";
 import type { ComposeEntry } from "../model/composeState";
 import {
@@ -58,7 +59,6 @@ import { accelLabel, imeKey, primaryKey } from "../../../shared/lib/platform";
 import { ComposerTemplates } from "../../templates/ui/ComposerTemplates";
 import { SubjectLine, useSubjectLine } from "./SubjectLine";
 import { selectFirstField } from "../../templates/ui/fieldNode";
-import { waitingFields } from "../../templates/model/fields";
 
 export type ReplyKind = Exclude<ComposeKind, "new">;
 
@@ -162,10 +162,14 @@ export function ComposeForm({
     onChange((d) => (line === "cc" ? { ...d, showCc: true } : { ...d, showBcc: true }));
     setLineFocus((f) => ({ line, n: (f?.n ?? 0) + 1 }));
   };
-  // A template's fields still waiting when Send was pressed: Send asks
-  // first. `key` is the message as it was then (text, subject and the
-  // subject line's fields).
-  const [waiting, setWaiting] = useState<{ names: string[]; key: string } | null>(null);
+  // What Send asked about before sending: the kinds of warning the line
+  // above it shows, less those fixed since, and `key`, the message as it
+  // was then (what "Send anyway" is for).
+  const [asked, setAsked] = useState<{ kinds: string[]; key: string } | null>(null);
+  const warnings = asked ? sendWarnings(draft).filter((w) => asked.kinds.includes(w.kind)) : [];
+  // All fixed: Send asks afresh, rather than the line coming back mid-word.
+  if (asked && warnings.length === 0) setAsked(null);
+  const filePicker = useRef<HTMLInputElement>(null);
   const [confirming, setConfirming] = useState(false);
   // What the drop overlay says while files are dragged over the message.
   const [dropping, setDropping] = useState<string | null>(null);
@@ -523,8 +527,10 @@ export function ComposeForm({
   }, [editor, sending]);
 
   // `anyway`: Send anyway, which goes ahead only for the message it was
-  // shown for. Any change to the text or subject since (another template
-  // in, a field filled or added) asks again.
+  // shown for. A change since to who gets it, From, the text or a field in
+  // the subject (another template in, a field filled) asks again, and so
+  // does a warning the line didn't show. Typing a subject or adding a file
+  // doesn't: the line offers those itself, so what's left goes at once.
   const trySend = (anyway = false) => {
     // An image still being read isn't in the message yet: sending now
     // would leave it out.
@@ -534,14 +540,44 @@ export function ComposeForm({
         : sendProblem(draft);
     setProblem(why);
     if (why || sending || cantSend) return;
-    const names = waitingFields(draft);
-    const key = `${draft.html}\u0000${draft.subject}\u0000${draft.subjectHtml ?? ""}`;
-    if (names.length > 0 && !(anyway && waiting?.key === key)) {
-      setWaiting({ names, key });
+    const found = sendWarnings(draft);
+    const key = shownFor(draft);
+    const shown = anyway && asked?.key === key && found.every((w) => asked.kinds.includes(w.kind));
+    if (found.length > 0 && !shown) {
+      setAsked({ kinds: found.map((w) => w.kind), key });
       return;
     }
-    setWaiting(null);
+    setAsked(null);
     onSend();
+  };
+  /**
+   * Does what the line's first button says, for its first warning. The
+   * others stay, and so does no subject until one is typed.
+   */
+  const fixFirst = () => {
+    switch (warnings[0]?.kind) {
+      case "fields":
+        // Its part of the line goes, as the field is selected; the rest stays.
+        setAsked((a) => a && { ...a, kinds: a.kinds.filter((k) => k !== "fields") });
+        // The first in the text, else the first in the subject line.
+        if (editor && selectFirstField(editor)) return;
+        if (subjectLine) selectFirstField(subjectLine);
+        return;
+      case "subject":
+        subjectLine?.commands.focus();
+        return;
+      case "attachment":
+        filePicker.current?.click();
+        return;
+      case "bccd":
+        // The line's own fix: Send anyway still holds for what's left, if
+        // it did before.
+        setAsked((a) =>
+          a?.key === shownFor(draft) ? { ...a, key: shownFor(toSenderOnly(draft)) } : a,
+        );
+        onChange(toSenderOnly);
+        editor?.commands.focus();
+    }
   };
   const discard = () => (hasChanges(draft) ? setConfirming(true) : onDiscard());
   const account = accounts.find((a) => a.id === draft.accountId);
@@ -791,27 +827,18 @@ export function ComposeForm({
         className={inline ? "reader-foot reader-foot-in-card pt-2" : ""}
         data-stuck={(inline && footStuck) || undefined}
       >
-        {waiting && (
+        {warnings[0] && (
           <div
             role="alert"
             className="mx-4 mb-1 flex items-center gap-2 rounded-lg bg-warn/15 px-3 py-1.5 text-xs text-warn-ink"
           >
-            <span className="min-w-0 flex-1">
-              {waiting.names.length === 1
-                ? `“${waiting.names[0]}” hasn’t been filled in.`
-                : `${waiting.names.length} fields haven’t been filled in: ${waiting.names.map((n) => `“${n}”`).join(", ")}.`}
-            </span>
+            <span className="min-w-0 flex-1">{warningText(warnings)}</span>
             <button
               type="button"
-              onClick={() => {
-                setWaiting(null);
-                // The first in the text, else the first in the subject line.
-                if (editor && selectFirstField(editor)) return;
-                if (subjectLine) selectFirstField(subjectLine);
-              }}
+              onClick={fixFirst}
               className="h-6 shrink-0 rounded-md bg-background-base px-2.5 text-content ring-1 ring-stroke hover:bg-selection"
             >
-              Go to it
+              {fixLabel(warnings[0])}
             </button>
             <button
               type="button"
@@ -832,7 +859,8 @@ export function ComposeForm({
             title={`Send (${accelLabel("Cmd+Enter")})`}
             className="h-7 rounded-md bg-accent px-3.5 font-medium text-white hover:brightness-110 disabled:opacity-60"
           >
-            {sending ? "Sending…" : entry.maybeSent ? "Send anyway" : "Send"}
+            {/* "Send anyway" is the line's own button while it's up. */}
+            {sending ? "Sending…" : entry.maybeSent && !warnings[0] ? "Send anyway" : "Send"}
           </button>
           {updateFirst && <InstallButton />}
           {!message && entry.save && entry.save !== "kept" && (
@@ -880,6 +908,7 @@ export function ComposeForm({
           />
           <AttachButton
             className=""
+            picker={filePicker}
             disabled={sending}
             onFiles={(files) =>
               onChange((d) => ({ ...d, attachments: [...d.attachments, ...files] }))
@@ -1238,7 +1267,10 @@ function AttachButton({
   disabled,
   onFiles,
   className,
+  picker,
 }: {
+  /** The file input, for "Attach a file" above Send. */
+  picker: React.Ref<HTMLInputElement>;
   disabled: boolean;
   onFiles: (files: OutgoingAttachment[]) => void;
   className: string;
@@ -1251,6 +1283,7 @@ function AttachButton({
     >
       <AttachmentIcon />
       <input
+        ref={picker}
         type="file"
         multiple
         disabled={disabled}

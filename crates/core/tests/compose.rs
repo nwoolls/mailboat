@@ -418,6 +418,53 @@ async fn reply_source_fetches_reply_to_once_when_unknown() {
     compose::reply_source(&db, &gmail, m2).await.unwrap();
 }
 
+/// The original says whether you got it as a Bcc, for Reply all's warning:
+/// from its own row, the account's addresses and its list headers.
+#[tokio::test]
+async fn reply_source_says_when_you_were_bccd() {
+    let server = MockServer::start().await;
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "a");
+    load_t1(&db, a);
+    let m2 = message_id(&db, a, "m2");
+    store::set_body(
+        &mut db.conn(),
+        m2,
+        &store::StoredBody {
+            html: None,
+            text: Some("Yes!".into()),
+        },
+        &[],
+    )
+    .unwrap();
+    let (gmail, _) = client(&server.uri());
+    let set = |to: &str, list: Option<&str>| {
+        db.conn()
+            .execute(
+                "UPDATE messages SET reply_to_json = '[]', list_json = ?2,
+                    to_json = json_array(json_object('name', NULL, 'email', ?1))
+                 WHERE id = ?3",
+                rusqlite::params![to, list, m2],
+            )
+            .unwrap();
+    };
+    for (to, list, bccd) in [
+        ("jordan@y.example", Some("{}"), true),
+        ("a@x.example", Some("{}"), false),
+        ("jordan@y.example", Some(r#"{"automatic":true}"#), false),
+        ("jordan@y.example", None, false),
+    ] {
+        set(to, list);
+        let source = compose::reply_source(&db, &gmail, m2).await.unwrap();
+        assert_eq!(source.bccd, bccd, "To {to}, list headers {list:?}");
+    }
+    // Your own mail, from an address that's no longer one of yours.
+    set("jordan@y.example", Some("{}"));
+    label_message(&db, a, m2, "SENT");
+    let source = compose::reply_source(&db, &gmail, m2).await.unwrap();
+    assert!(!source.bccd);
+}
+
 #[tokio::test]
 async fn message_text_reads_a_cached_body_without_asking_gmail() {
     // No mock mounted: any request to Gmail would fail the call. Reply-To

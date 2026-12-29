@@ -221,7 +221,7 @@ fn find(
             .collect();
         // The cheap rules first: only what's left has its text read.
         if is_automatic_subject(&c.subject)
-            || c.list.as_ref().is_some_and(is_list)
+            || c.list.as_ref().is_some_and(ListHeaders::is_from_list)
             || !is_direct(&c, &own, &everyone)
         {
             continue;
@@ -338,10 +338,6 @@ fn candidates(conn: &Connection, scope: Scope<'_>, now: i64) -> Result<Vec<Candi
 /// How addresses are compared.
 fn key(email: &str) -> String {
     email.trim().to_lowercase()
-}
-
-fn is_list(h: &ListHeaders) -> bool {
-    h.automatic || h.list_id.is_some() || h.web.is_some() || h.mailto.is_some()
 }
 
 /// Whether the email is from one person to another, or among a few. `own`

@@ -14677,6 +14677,9 @@ Releasing).*
         to Ben Adler and Sam Okafor wait for an answer.
       - Save all attachments: a `docs/FEATURES.md` line. Nothing new leaves
         the computer. No demo email has two files, so a picture needs one.
+      - The line above Send (no subject, missing attachment, Reply all
+        when Bcc'd): a `docs/FEATURES.md` line. Nothing new leaves the
+        computer. Demo mode can show the first two in a new message.
       - Send-as aliases count as you: nothing on the website or in
         `docs/FEATURES.md`; a line among the smaller changes is enough.
 
@@ -14744,28 +14747,41 @@ shouldn't wait for one, it moves out again, with a note.*
       Mockup first.
       *(moved from "Later / unscheduled", owner, 2026-12-28)*
 
-- [ ] Warn when an attachment seems to be missing *(app survey, owner,
+- [x] Warn when an attachment seems to be missing *(app survey, owner,
       2026-12-28)*. The app warns before sending when the text the person
       wrote mentions an attachment and the message has no file. The quoted email and the
       signature don't count, or replies to emails with files would ask
       every time. The wording it looks for needs a list, in English at
-      first, with look-alike tests like those for sign-in codes. One
-      dialog, or one line above Send, for this and the next two warnings:
-      mockup first.
+      first, with look-alike tests like those for sign-in codes.
+      Permission: none. Effort: low
+      Built on 2026-12-28, with the next two, from mockups: one line above
+      Send, as for a template's field left empty. Its first button fixes
+      the problem (Attach a file, Add a subject, Reply to the sender only,
+      which clears Bcc too) and the other says "Send anyway". There is no
+      setting. A picture in the text counts as a file. "Add a subject"
+      leaves the line up until one is typed.
+      "Send anyway" asks again if the text or who gets it has changed since,
+      but not after a subject is typed or a file is added. Not handled: a
+      reopened draft that ends in a signature the app doesn't know as yours
+      is read with that signature, since the editor drops Gmail's mark.
+
+- [x] Warn before sending with no subject *(app survey, owner,
+      2026-12-28)*. This is for new messages, since a reply or a forward
+      takes its subject from the email it answers or passes on.
       Permission: none. Effort: low
 
-- [ ] Warn before sending with no subject *(app survey, owner,
-      2026-12-28)*. This is mostly for new messages, since a reply or a
-      forward takes its subject from the email it answers or passes on.
-      Permission: none. Effort: low
-
-- [ ] Warn on Reply all when the person was Bcc'd *(app survey, owner,
+- [x] Warn on Reply all when the person was Bcc'd *(app survey, owner,
       2026-12-28)*. When none of the account's addresses, aliases included,
       is in the email's To or Cc, Reply all tells everyone that the person
       got it. Mail from a mailing list also names only the list, so it has
-      to be left out. The mockup decides whether it shows on Reply all or on
-      Send.
+      to be left out.
       Permission: none. Effort: low
+      Built on 2026-12-28: it shows on Send (owner). It doesn't show for a
+      reply reopened from Drafts, which no longer says it was a Reply all,
+      or for mail synced before the app kept list headers, unless it has
+      been opened since. Mail forwarded here from an address the app
+      doesn't know as yours looks the same as a Bcc, so it's warned about
+      too.
 
 - [x] Save all attachments *(app survey, owner, 2026-12-28)*. An email with
       two or more files gets a button that saves them all to Downloads, with
