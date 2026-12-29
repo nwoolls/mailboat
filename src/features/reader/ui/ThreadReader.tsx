@@ -41,7 +41,8 @@ import { nudgeKey, useDismissedNudges } from "../../../shared/lib/dismissedNudge
 import { Reactions } from "./Reactions";
 import { foldReactions, type Reacted } from "../model/reactions";
 import { UnsubscribeLink } from "./Unsubscribe";
-import { EMAIL_LOADING_ATTR, MessageFrame } from "./MessageFrame";
+import { EMAIL_LOADING_ATTR } from "../model/emailLoading";
+import { MessageFrame } from "./MessageFrame";
 import { REPLY_STOP, useReaderKeyboard } from "./useReaderKeyboard";
 import { REPLY_FOLLOW_EVENT, REPLY_HOLDS_ATTR } from "../../../shared/lib/replyFollow";
 import { detailLines, fullAddress, recipientsLine } from "../model/recipients";
@@ -878,10 +879,13 @@ function ThreadBody({
                       <MessageFrame
                         messageId={m.id}
                         headersKnown={m.unsubscribe.state !== "unknown"}
-                        onReportSpam={() =>
-                          onReportSpam
-                            ? onReportSpam(threadId)
-                            : act({ ids: [threadId], action: { kind: "spam", spam: true } })
+                        onReportSpam={
+                          leaving
+                            ? undefined
+                            : () =>
+                                onReportSpam
+                                  ? onReportSpam(threadId)
+                                  : act({ ids: [threadId], action: { kind: "spam", spam: true } })
                         }
                       />
                     </div>

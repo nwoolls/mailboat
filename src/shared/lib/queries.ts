@@ -37,7 +37,6 @@ import type {
   ThreadDetail,
   ThreadId,
   VacationSettings,
-  Suspicion,
 } from "../../platform/tauri/bindings";
 import { IpcError, IS_TAURI, isNotFound, unwrap } from "../../platform/tauri/ipc";
 import { showToast } from "./toast";
@@ -64,17 +63,19 @@ import {
 
 /**
  * What a reply's quote and a reopened draft show hang on the image rule
- * (`["message", "quotePreview", …]`, `["message", "imageRule", …]`).
+ * (`["message", "quotePreview", …]`, `["message", "imageRule", …]`), and
+ * the warnings above open emails, which a move to Spam takes away too.
  */
 const IMAGE_RULE_KEYS = [
   ["message", "quotePreview"],
   ["message", "imageRule"],
+  ["suspicion"],
 ] as const;
 
 /**
  * Reads open emails again after a change to the image rule (a sender's
  * choice, the default in Settings, an email moved to Spam or Trash), and
- * the quotes and drafts that follow it. TanStack Query would
+ * the quotes, drafts and warnings that follow it. TanStack Query would
  * keep a first read still on its way (no answer yet to replace), and its
  * answer, made under the old rule, would then stand: so those are
  * canceled first and read afresh. `opened: false` leaves open emails
@@ -416,8 +417,8 @@ export function useOpenedMessage(id: MessageId) {
 
 /**
  * What to warn about above an open email, if anything. Asked once its text
- * is here, and again each time it's shown, as the person may have written
- * to the sender since. `headersKnown`: whether its mailing-list headers
+ * is here, and again when mail changes (`refreshImageRules`), as the person
+ * may have written to the sender since. `headersKnown`: whether its mailing-list headers
  * have been read (`useUnsubscribeFill`); it's asked again once they are.
  */
 export function useSuspicion(id: MessageId, headersKnown: boolean) {
@@ -434,12 +435,14 @@ export function useSuspicion(id: MessageId, headersKnown: boolean) {
 /** Dismisses an email's warning, or brings it back. */
 export function useDismissSuspicion(id: MessageId) {
   const qc = useQueryClient();
-  return async (suspicion: Suspicion, dismissed: boolean) => {
+  return async (dismissed: boolean) => {
     await unwrap(commands.messageSuspicionDismiss(id, dismissed));
     const queryKey = keys.suspicion(id);
     // One asked before the change would bring the old answer back.
     await qc.cancelQueries({ queryKey });
-    qc.setQueriesData({ queryKey }, dismissed ? null : suspicion);
+    if (dismissed) qc.setQueriesData({ queryKey }, null);
+    // Asked again rather than put back: it may have moved to Spam meanwhile.
+    else await qc.invalidateQueries({ queryKey });
   };
 }
 
@@ -1628,8 +1631,9 @@ export function useMailEvents() {
         // changed (a reply saving as it's typed): both leave drafts out.
         if (e.payload.draftsOnly) return;
         // What a quote or a reopened draft shows depends on where the email
-        // it comes from is (moved to Spam or Trash elsewhere, say): cheap
-        // local reads, so the ones on screen are read again now.
+        // it comes from is (moved to Spam or Trash elsewhere, say), and a
+        // warning on whether you've written to its sender: cheap local
+        // reads, so the ones on screen are read again now.
         void refreshImageRules(qc, { opened: false });
         for (const queryKey of [["aiSummary"], ["aiReplyIdeas"]])
           void qc.invalidateQueries({ queryKey }, { cancelRefetch: false });

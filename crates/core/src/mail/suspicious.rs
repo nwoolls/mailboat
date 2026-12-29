@@ -227,6 +227,11 @@ impl Checker {
         Ok((!wrote).then_some(found))
     }
 
+    /// Drops the known domains, after an account and its mail are deleted.
+    pub fn forget(&self) {
+        *self.0.lock().unwrap() = None;
+    }
+
     fn known(&self, db: &Db) -> Result<Arc<Known>> {
         let mut kept = self.0.lock().unwrap();
         if let Some((read, known)) = kept.as_ref() {
@@ -288,10 +293,15 @@ impl Email {
         let Some((Some(sender), list_json)) = row else {
             return Ok(None);
         };
+        // As the reader: offline, it shows a body marked to be fetched again.
+        let body = match store::get_body(conn, message)? {
+            Some(body) => Some(body),
+            None => store::get_stale_body(conn, message)?,
+        };
         Ok(Some(Email {
             sender,
             list_json,
-            html: store::get_body(conn, message)?.and_then(|b| b.html),
+            html: body.and_then(|b| b.html),
         }))
     }
 
@@ -879,13 +889,14 @@ mod tests {
             .unwrap();
             let conn = self.0.conn();
             conn.execute(
-                "UPDATE messages SET list_json = '{}' WHERE gmail_message_id = ?1",
-                [&id],
+                "UPDATE messages SET list_json = '{}'
+                 WHERE account_id = ?1 AND gmail_message_id = ?2",
+                rusqlite::params![self.1, id],
             )
             .unwrap();
             conn.query_row(
-                "SELECT id FROM messages WHERE gmail_message_id = ?1",
-                [&id],
+                "SELECT id FROM messages WHERE account_id = ?1 AND gmail_message_id = ?2",
+                rusqlite::params![self.1, id],
                 |r| r.get(0),
             )
             .unwrap()
@@ -1010,6 +1021,79 @@ mod tests {
         assert!(!warned(one) && warned(other));
         dismiss(&mail.0.conn(), one, false).unwrap();
         assert!(warned(one));
+    }
+
+    #[test]
+    fn a_dismissal_is_only_for_its_own_account() {
+        let mut mail = Mail::new();
+        mail.add(ME, "maya@harborbank.example", &["SENT"], 1);
+        let one = mail.add("help@harb0rbank.example", ME, &["INBOX"], 2);
+        // The same Gmail ID in another account.
+        mail.1 = accounts::upsert(
+            &mail.0.conn(),
+            &accounts::NewAccount {
+                google_sub: "b",
+                email: "alex@northwind.example",
+                display_name: None,
+                avatar_url: None,
+                oauth_client: "default",
+            },
+        )
+        .unwrap()
+        .id;
+        mail.2 -= 1;
+        let other = mail.add("help@harb0rbank.example", ME, &["INBOX"], 2);
+        assert_ne!(one, other);
+        let ids: i64 = mail
+            .0
+            .conn()
+            .query_row(
+                "SELECT COUNT(DISTINCT gmail_message_id) FROM messages WHERE id IN (?1, ?2)",
+                [one, other],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(ids, 1);
+        dismiss(&mail.0.conn(), one, true).unwrap();
+        assert_eq!((mail.check(one).len(), mail.check(other).len()), (0, 1));
+        dismiss(&mail.0.conn(), other, true).unwrap();
+        dismiss(&mail.0.conn(), one, false).unwrap();
+        assert_eq!((mail.check(one).len(), mail.check(other).len()), (1, 0));
+    }
+
+    #[test]
+    fn a_deleted_accounts_domains_are_forgotten() {
+        let mut mail = Mail::new();
+        mail.add(ME, "maya@harborbank.example", &["SENT"], 1);
+        let m = mail.add("help@harb0rbank.example", ME, &["INBOX"], 2);
+        let checker = Checker::default();
+        assert!(checker.find(&mail.0, m).unwrap().is_some());
+
+        crate::db::erase::erase_all(&mut mail.0.conn()).unwrap();
+        checker.forget();
+        let mut again = Mail::new();
+        std::mem::swap(&mut mail.0, &mut again.0);
+        mail.1 = again.1;
+        let m = mail.add("help@harb0rbank.example", ME, &["INBOX"], 2);
+        assert_eq!(checker.find(&mail.0, m).unwrap(), None);
+    }
+
+    #[test]
+    fn a_link_is_checked_in_a_body_marked_to_be_fetched_again() {
+        let mut mail = Mail::new();
+        let m = mail.add("desk@accounts.example", ME, &["INBOX"], 1);
+        let html = r#"<a href="https://signin-check.example/x">https://harborbank.example</a>"#;
+        mail.0
+            .conn()
+            .execute(
+                "INSERT OR REPLACE INTO message_bodies 
+                   (message_id, account_id, html, parts_version, fetched_at)
+                 VALUES (?1, ?2, ?3, 0, 0)",
+                rusqlite::params![m, mail.1, html],
+            )
+            .unwrap();
+        assert!(store::get_body(&mail.0.conn(), m).unwrap().is_none());
+        assert_eq!(mail.check(m).len(), 1);
     }
 
     #[test]

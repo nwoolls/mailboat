@@ -1,6 +1,7 @@
 import type { MessageId, Suspicion } from "../../../platform/tauri/bindings";
 import { useDismissSuspicion, useSuspicion } from "../../../shared/lib/queries";
 import { showToast } from "../../../shared/lib/toast";
+import { EMAIL_LOADING_ATTR } from "../model/emailLoading";
 import { WarningIcon } from "../../../shared/ui/icons";
 
 /**
@@ -16,13 +17,17 @@ export function SuspicionBanner({
   messageId: MessageId;
   /** Until its mailing-list headers are read, an email's links aren't judged. */
   headersKnown: boolean;
-  onReportSpam: () => void;
+  /** None while the next conversation loads and this one is on its way out. */
+  onReportSpam?: () => void;
 }) {
-  const suspicion = useSuspicion(messageId, headersKnown).data;
+  const { data: suspicion, isLoading } = useSuspicion(messageId, headersKnown);
   const dismiss = useDismissSuspicion(messageId);
+  // The line makes the email taller, so the reader waits for the answer
+  // before it stops landing on the first unread email (`useLandOn`).
+  if (isLoading) return <span hidden {...{ [EMAIL_LOADING_ATTR]: "" }} />;
   if (!suspicion) return null;
   const set = (dismissed: boolean) =>
-    dismiss(suspicion, dismissed).catch((e: unknown) => {
+    dismiss(dismissed).catch((e: unknown) => {
       showToast({
         tone: "error",
         message: `Couldn’t save: ${e instanceof Error ? e.message : String(e)}`,
@@ -40,7 +45,12 @@ export function SuspicionBanner({
       <span className="selectable min-w-0 flex-1 [overflow-wrap:anywhere]">
         <Words suspicion={suspicion} />
       </span>
-      <button type="button" className="shrink-0 text-accent hover:underline" onClick={onReportSpam}>
+      <button
+        type="button"
+        className="shrink-0 text-accent hover:underline"
+        disabled={!onReportSpam}
+        onClick={onReportSpam}
+      >
         Report spam
       </button>
       <button

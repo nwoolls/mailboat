@@ -14717,6 +14717,10 @@ Releasing).*
         window, so nothing new leaves the computer. For a picture, reply to
         someone in demo mode and close the window: their answer shows a real
         notification.
+      - Suspicious mail: a feature card and a `docs/FEATURES.md` line saying
+        it's worked out on the computer, with no lookup service. The policy's
+        list of what stays on the computer gains the dismissed warnings. The
+        demo has an email for each kind, for a picture.
       - Emoji reactions: a `docs/FEATURES.md` line, and a line on a reader
         card if one fits, covering sending one too. A reaction you send
         goes out like any email from that address. The demo's Fernhill feedback

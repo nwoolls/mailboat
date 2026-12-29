@@ -68,6 +68,90 @@ test("Dismiss takes the warning away, and Undo brings it back", async ({ page })
   ]);
 });
 
+type Hooks = {
+  __holdSuspicion: boolean;
+  __releaseSuspicion?: () => void;
+  __knownSender: boolean;
+  __mailMoved: () => Promise<void>;
+  __holdThreads: boolean;
+  __releaseThreads?: () => void;
+  __fetching: () => number;
+};
+/** Every read is answered, and what it said is drawn. */
+async function settled(page: Page) {
+  await expect.poll(() => page.evaluate(() => (window as unknown as Hooks).__fetching())).toBe(0);
+  await page.evaluate(
+    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+  );
+}
+
+test("an answer from before Dismiss doesn't bring the warning back", async ({ page }) => {
+  await open(page, "&suspicion=imitates&syncEvents=1");
+  await expect(warning(page)).toHaveCount(1);
+  await page.evaluate(() => {
+    const w = window as unknown as Hooks;
+    w.__holdSuspicion = true;
+    return w.__mailMoved();
+  });
+  await page.waitForFunction(() => !!(window as unknown as Hooks).__releaseSuspicion);
+  await warning(page).getByRole("button", { name: "Dismiss" }).click();
+  await expect(page.getByText("Warning dismissed")).toBeVisible();
+  await page.evaluate(() => (window as unknown as Hooks).__releaseSuspicion!());
+  await settled(page);
+  await expect(warning(page)).toHaveCount(0);
+});
+
+test("writing to the sender takes the open warning away", async ({ page }) => {
+  await open(page, "&suspicion=imitates&syncEvents=1");
+  await expect(warning(page)).toHaveCount(1);
+  await page.evaluate(() => {
+    const w = window as unknown as Hooks;
+    w.__knownSender = true;
+    return w.__mailMoved();
+  });
+  await expect(warning(page)).toHaveCount(0);
+});
+
+test("Undo asks again, so a warning that no longer holds stays away", async ({ page }) => {
+  const newest = await open(page, "&suspicion=imitates");
+  const id = await newest.getAttribute("data-message-id");
+  await warning(page).getByRole("button", { name: "Dismiss" }).click();
+  const toast = page.getByRole("status").filter({ hasText: "Warning dismissed" });
+  await page.evaluate(() => {
+    (window as unknown as Hooks).__knownSender = true;
+  });
+  await toast.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect.poll(() => order(page)).toContain(`message_suspicion_dismiss:${id}:false`);
+  await settled(page);
+  await expect(warning(page)).toHaveCount(0);
+});
+
+test("Report spam is off while the next conversation loads", async ({ page }) => {
+  await open(page, "&suspicion=imitates");
+  const report = warning(page).getByRole("button", { name: "Report spam" });
+  await expect(report).toBeEnabled();
+  await page.evaluate(() => {
+    (window as unknown as Hooks).__holdThreads = true;
+  });
+  await page.getByRole("option").nth(1).click();
+  await page.waitForFunction(() => !!(window as unknown as Hooks).__releaseThreads);
+  await expect(report).toBeDisabled();
+  await page.evaluate(() => (window as unknown as Hooks).__releaseThreads!());
+});
+
+test("the reader keeps landing until it knows whether there's a warning", async ({ page }) => {
+  await page.addInitScript(() => {
+    (window as unknown as Hooks).__holdSuspicion = true;
+  });
+  await open(page, "&suspicion=imitates");
+  await page.waitForFunction(() => !!(window as unknown as Hooks).__releaseSuspicion);
+  // The reader is still landing: it waits for the answer.
+  await expect(page.locator(".reader-scroll [data-email-loading]")).toHaveCount(1);
+  await page.evaluate(() => (window as unknown as Hooks).__releaseSuspicion!());
+  await expect(warning(page)).toHaveCount(1);
+  await expect(page.locator(".reader-scroll [data-email-loading]")).toHaveCount(0);
+});
+
 test("a dismissal that isn't saved says so and keeps the warning", async ({ page }) => {
   await open(page, "&suspicion=imitates");
   await page.evaluate(() => {
@@ -85,6 +169,10 @@ test("Report spam reports the conversation, with Undo", async ({ page }) => {
   const toast = page.getByRole("status").filter({ hasText: "Reported as spam" });
   await expect(toast.getByRole("button", { name: "Undo", exact: true })).toBeVisible();
   await expect(page.getByRole("option")).toHaveCount(rows - 1);
+  await toast.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(page.getByRole("option")).toHaveCount(rows);
+  await page.getByRole("option").first().click();
+  await expect(warning(page)).toHaveCount(1);
 });
 
 test("long addresses wrap in a narrow window, never cut off", async ({ page }) => {

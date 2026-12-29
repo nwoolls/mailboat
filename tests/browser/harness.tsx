@@ -125,7 +125,11 @@
  *                                 `=long`: one with long addresses,
  *                                 `=none`: asked, and nothing found.
  *                                 `window.__refuseSuspicion = true`: the
- *                                 next Dismiss or Undo isn't saved
+ *                                 next Dismiss or Undo isn't saved;
+ *                                 `__knownSender = true`: you've written
+ *                                 to the sender since;
+ *                                 `__holdSuspicion = true`: its answers
+ *                                 wait for `__releaseSuspicion()`
  *   &from=alias                   (shell, with `&rows=1&alias=1`) you wrote
  *                                 the first row's email, and every one in
  *                                 the reader, from your second address
@@ -1565,6 +1569,26 @@ const answer = (cmd: string, args: unknown): unknown => {
       const kind = new URLSearchParams(location.search).get("suspicion");
       if (!kind) return null;
       record(`message_suspicion:${id}`);
+      const w = window as unknown as {
+        __knownSender?: boolean;
+        __holdSuspicion?: boolean;
+        __releaseSuspicion?: () => void;
+      };
+      if (w.__holdSuspicion && id === detail.messages.at(-1)!.id) {
+        // What it was when asked, as a slow answer would be.
+        w.__holdSuspicion = false;
+        const old = answer(cmd, args);
+        w.__holdSuspicion = true;
+        const before = w.__releaseSuspicion;
+        return new Promise((done) => {
+          w.__releaseSuspicion = () => {
+            w.__holdSuspicion = false;
+            before?.();
+            done(old);
+          };
+        });
+      }
+      if (w.__knownSender) return null;
       if (kind === "none" || id !== detail.messages.at(-1)!.id || suspicionsDismissed.has(id))
         return null;
       if (kind === "imitates")
