@@ -14451,6 +14451,13 @@ Releasing).*
       Send and archive. To decide: keep Undo send's toast apart from the
       others, or hold the others back until its wait is over.
 
+- [ ] A message that went out can say it couldn't be sent *(code review of
+      reactions, 2026-12-29)*. If Gmail takes a message and its answer is cut
+      off, or the connection times out, the app reports an ordinary network
+      error, so the person may send it again. A send through an address's
+      own server already says "may have been sent" then. Do the same for
+      `messages.send`, for emails and reactions alike.
+
 ### If there's room
 
 - [x] Contact photos next to people. The People API returns contacts'

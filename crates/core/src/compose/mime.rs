@@ -127,9 +127,14 @@ pub fn build(msg: &MimeMessage) -> Result<Vec<u8>> {
         .map_err(|e| CoreError::Other(format!("could not build the message: {e}")))
 }
 
-/// Whether a Message-ID header is one good ID, which a reply can name.
+/// Whether a Message-ID header is one good ID (`<left@right>`), which a
+/// reply can name.
 pub(crate) fn is_message_id(header: &str) -> bool {
-    matches!(&message_ids(header)[..], [id] if id == header.trim())
+    let id = bare_id(header);
+    let sides = id.split_once('@');
+    matches!(&message_ids(header)[..], [one] if one == header.trim())
+        && !id.contains(['<', '>'])
+        && sides.is_some_and(|(left, right)| !left.is_empty() && !right.is_empty())
 }
 
 /// The Message-IDs in a References or In-Reply-To header, in order.

@@ -24,7 +24,12 @@ import { useTextZoom } from "../../settings/ui/textSize";
 import { EmailContextMenu } from "./EmailContextMenu";
 import { EMAIL_MORE_ATTR, EMAIL_REACT_ATTR, EmailButtons, EmailMenu } from "./EmailActions";
 import { ReactionPicker } from "./ReactionPicker";
-import { useLeavingReactions, useSendReaction } from "../../compose/ui/reacting";
+import {
+  forgetLeaving,
+  type LeavingReaction,
+  useLeavingReactions,
+  useSendReaction,
+} from "../../compose/ui/reacting";
 import type { EmailAction } from "../model/emailActions";
 import { foldedEmails, foldedLine, readerItems } from "../model/emailChanges";
 import { anchorBelow, type MenuAnchor } from "../../../shared/ui/Menu";
@@ -475,15 +480,18 @@ function ThreadBody({
   }, [threadId]);
   const isMe = (a: Address) => isSelf(a, selfEmails);
   const onItsWay = useLeavingReactions();
+  const hasArrived = (r: LeavingReaction) =>
+    (reactions.get(r.on) ?? []).some((h) => h.reaction?.emoji === r.emoji && isMe(h.from));
+  const nowHere = onItsWay.filter(hasArrived);
+  // Dropped, not only hidden: deleting the real one mustn't bring it back.
+  useEffect(() => forgetLeaving(nowHere));
   /** An email's reactions, with yours still on their way. */
   const reactionsOn = (id: MessageId): Reacted[] => {
     const here = reactions.get(id) ?? [];
     return [
       ...here,
       ...onItsWay
-        .filter(
-          (r) => r.on === id && !here.some((h) => h.reaction?.emoji === r.emoji && isMe(h.from)),
-        )
+        .filter((r) => r.on === id && !nowHere.includes(r))
         .map((r) => ({
           from: { name: null, email: account?.email ?? "" },
           reaction: { emoji: r.emoji },

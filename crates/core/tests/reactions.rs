@@ -520,6 +520,8 @@ fn not_offered_without_one_good_message_id() {
         (Some("<m1@x.example>"), true),
         (Some(""), false),
         (Some("<>"), false),
+        (Some("<no-at>"), false),
+        (Some("<@x.example>"), false),
         (Some("<a@x.example> <b@x.example>"), false),
         (None, false),
     ] {
@@ -528,4 +530,32 @@ fn not_offered_without_one_good_message_id() {
         let detail = query::thread_detail(&db.conn(), thread).unwrap();
         assert_eq!(detail.messages[0].can_react, offered, "{id:?}");
     }
+}
+
+/// One you sent from Gmail counts, though only its headers are here so far.
+#[tokio::test]
+async fn one_sent_from_elsewhere_is_not_sent_again() {
+    let server = MockServer::start().await;
+    mount_send(&server).await;
+    Mock::given(path("/gmail/v1/users/me/messages/m2"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "id": "m2", "threadId": "t", "payload": reaction("🎉") })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let db = Db::open_in_memory().unwrap();
+    let (thread, message) = from_maya(&db, |_| {});
+    let detail = query::thread_detail(&db.conn(), thread).unwrap();
+    let mut email = incoming("m1", "maya@x.example", None, &["INBOX"]);
+    email.to = detail.messages[0].to.clone();
+    email.list = Some(Default::default());
+    let both = store::IncomingThread {
+        gmail_thread_id: "t".into(),
+        messages: vec![email, incoming("m2", "me@x.example", Some("m1"), &["SENT"])],
+    };
+    store::upsert_thread(&mut db.conn(), detail.thread.account_id, &both).unwrap();
+    let gmail = client(&server.uri()).0;
+    let secrets = MemoryStore::default();
+    assert!(react(&db, &gmail, &secrets, message, "🎉").await.unwrap());
+    assert!(sent(&server).await.is_empty());
 }

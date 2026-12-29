@@ -2839,6 +2839,8 @@ const answer = (cmd: string, args: unknown): unknown => {
         const arrive = () => sentReactions.push({ on: messageId, emoji });
         if (late) (window as unknown as { __reactionSynced: () => void }).__reactionSynced = arrive;
         else arrive();
+        (window as unknown as { __reactionDeleted: () => void }).__reactionDeleted = () =>
+          void sentReactions.pop();
         // As Rust does.
         void emit("mail-changed-event", { accountId: 1, draftsOnly: false });
         return !late;

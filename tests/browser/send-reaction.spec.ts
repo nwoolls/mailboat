@@ -104,17 +104,19 @@ test("one Gmail took stays, and isn't sent again, until the conversation has it"
   await quick(page, "👍").click();
   await page.clock.fastForward(6000);
   expect(await sent(page)).toHaveLength(1);
-  // A sync brings it: still one.
-  await page.evaluate(async () => {
-    const w = window as unknown as {
-      __reactionSynced: () => void;
-      __mailMoved: () => Promise<void>;
-    };
-    w.__reactionSynced();
-    await w.__mailMoved();
-  });
+  // A sync brings it: still one. Deleting that email takes it away.
+  const change = (what: "__reactionSynced" | "__reactionDeleted") =>
+    page.evaluate(async (name) => {
+      const w = window as unknown as Record<string, () => unknown>;
+      w[name]!();
+      await w.__mailMoved!();
+    }, what);
+  await change("__reactionSynced");
   await page.clock.runFor(1000);
   await expect(chip).toHaveText("👍me");
+  await change("__reactionDeleted");
+  await page.clock.runFor(1000);
+  await expect(chip).toHaveCount(0);
 });
 
 test("a reaction leaves the conversation's summary on screen", async ({ page }) => {

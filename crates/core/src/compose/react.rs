@@ -104,6 +104,11 @@ pub async fn react(
     known_reply_to(db, gmail, message).await?;
     // Only its body says that an email is itself a reaction.
     crate::sync::fetch_body(db, gmail, message).await?;
+    // The same goes for ones you sent from somewhere else.
+    let unread = sent_unread(db, message)?;
+    for reply in unread {
+        crate::sync::fetch_body(db, gmail, reply).await?;
+    }
     let o = original(db, message)?;
     let sending: Sending = (o.account, o.gmail_message_id.clone(), emoji.clone());
     let identities = {
@@ -121,11 +126,13 @@ pub async fn react(
             .filter(|r| r.on == message)
             .map(|r| r.emoji.clone())
             .collect();
+        // Checked and claimed in one step, so of two at once one is sent.
+        let mut all = db.reacting();
+        // A sync brought these.
+        all.retain(|s| s.0 != sending.0 || s.1 != sending.1 || !yours.contains(&s.2));
         if yours.contains(&emoji) {
             return Ok(true);
         }
-        // Checked and claimed in one step, so of two at once one is sent.
-        let mut all = db.reacting();
         if all.contains(&sending) {
             return Ok(false);
         }
@@ -147,6 +154,31 @@ pub async fn react(
         db.reacting().remove(&sending);
     }
     sent
+}
+
+/// The replies you sent to `message` whose body hasn't been read, so that
+/// one could be a reaction.
+fn sent_unread(db: &Db, message: MessageId) -> Result<Vec<MessageId>> {
+    let conn = db.conn();
+    let mut stmt = conn.prepare(&format!(
+        "SELECT m.id, m.in_reply_to, o.rfc822_message_id
+         FROM messages o JOIN messages m ON m.thread_id = o.thread_id
+         WHERE o.id = ?1 AND m.reaction IS NULL AND m.in_reply_to IS NOT NULL
+           AND o.rfc822_message_id IS NOT NULL AND {}
+           AND NOT EXISTS (SELECT 1 FROM message_bodies b WHERE b.message_id = m.id)",
+        query::SENT_NOT_DRAFT
+    ))?;
+    let rows = stmt.query_map([message], |r| {
+        Ok((r.get(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?))
+    })?;
+    let mut out = Vec::new();
+    for row in rows {
+        let (id, answers, name) = row?;
+        if crate::mail::reaction::answers(&answers, &name) {
+            out.push(id);
+        }
+    }
+    Ok(out)
 }
 
 fn refused() -> CoreError {

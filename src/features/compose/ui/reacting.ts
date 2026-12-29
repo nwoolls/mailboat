@@ -28,6 +28,11 @@ export function useLeavingReactions(): readonly LeavingReaction[] {
   );
 }
 
+/** Stops showing the ones the conversation has by now. */
+export function forgetLeaving(arrived: readonly LeavingReaction[]) {
+  if (arrived.length > 0) setLeaving(leaving.filter((r) => !arrived.includes(r)));
+}
+
 /**
  * Sends an emoji reaction. It can't be taken back once it has gone out as an
  * email, so nothing goes to Google while Undo is offered, for as long as
