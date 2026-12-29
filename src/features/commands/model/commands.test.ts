@@ -8,6 +8,7 @@ import {
   MENU_BAR,
   menuBarSpecs,
   menuStates,
+  moreMenu,
 } from "./commands";
 
 const row = (over: Partial<Parameters<typeof conversationCommands>[0][number]> = {}) => ({
@@ -259,6 +260,38 @@ describe("menu bar", () => {
       ...appCommands({ sidebarOpen: true, readerOpen: true, hasConversation: true }),
     ].flatMap((c) => (c.accel ? [c.accel] : []));
     expect(new Set(accels).size).toBe(accels.length);
+  });
+});
+
+describe("the toolbar's More menu", () => {
+  const ids = (rows: Parameters<typeof conversationCommands>[0], tasks: boolean, moved = 0) =>
+    moreMenu(
+      conversationCommands(rows, { ...none, tasks }),
+      (["labels", "move"] as const).slice(0, moved),
+    ).map((group) => group.map((c) => c.id));
+  const rest = ["filterLike", "block", "original", "print"];
+
+  it("holds what has no button, after the toolbar's that didn't fit", () => {
+    expect(ids([row()], true, 2)).toEqual([
+      ["labels", "move"],
+      ["createTask", "createEvent"],
+      ["important", "mute"],
+      rest,
+    ]);
+  });
+
+  it("offers Send again and Save as template only for an email you sent", () => {
+    expect(ids([row({ inSent: true })], true)).toEqual([
+      ["sendAgain", "createTask", "createEvent"],
+      ["important", "mute"],
+      ["filterLike", "saveAsTemplate", "block", "original", "print"],
+    ]);
+  });
+
+  it("has no task before a task app is connected, and neither for several or a draft", () => {
+    expect(ids([row()], false)[0]).toEqual(["createEvent"]);
+    expect(ids([row(), row()], true)).toEqual([["important", "mute"], rest]);
+    expect(ids([row({ onlyDraft: true })], true)).toEqual([["important", "mute"], rest]);
   });
 });
 
