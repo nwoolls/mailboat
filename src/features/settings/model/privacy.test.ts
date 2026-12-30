@@ -9,8 +9,8 @@ import {
   isCloudProvider,
   leavesRows,
   notificationsLine,
-  polarUse,
-  type PolarUse,
+  storeUse,
+  type StoreUse,
   staysOnThisComputer,
 } from "./privacy";
 
@@ -41,11 +41,11 @@ const row = (s: AppSettings, id: string, accounts = 2) =>
 /** Each text on the page (a row's description, or its current choice), in every wording. */
 function everyText(): string[] {
   const texts: string[] = [];
-  const add = (s: AppSettings, servers: number | null, polar: PolarUse) => {
-    for (const r of leavesRows(s, ids(12), servers, polar, true)) {
+  const add = (s: AppSettings, servers: number | null, store: StoreUse) => {
+    for (const r of leavesRows(s, ids(12), servers, store, true)) {
       texts.push(r.gets, ...(r.now ? [r.now] : []));
     }
-    for (const l of staysOnThisComputer(s, polar)) texts.push(l.text);
+    for (const l of staysOnThisComputer(s, store)) texts.push(l.text);
   };
   for (const remoteImages of ["load", "correspondents", "block"] as const) {
     add(settings({ remoteImages }), 0, "none");
@@ -245,53 +245,53 @@ describe("what leaves the computer", () => {
   });
 });
 
-describe("Polar, on the paid route", () => {
+describe("Freemius, on the paid route", () => {
   const license = (over: Partial<LicenseInfo>) =>
     ({ available: true, state: "none", ...over }) as LicenseInfo;
   const own = [{ oauthClient: "default" }];
   const paid = [{ oauthClient: "paid" }];
 
   it("is in touch with the app only on that route, or with a license here", () => {
-    expect(polarUse(license({}), [], false)).toBe("none");
-    expect(polarUse(license({}), own, false)).toBe("none");
-    expect(polarUse(license({}), paid, false)).toBe("used");
-    // A key entered, the switch left undone: Polar is still asked daily.
-    expect(polarUse(license({ state: "active" }), own, false)).toBe("used");
-    expect(polarUse(license({ state: "endedRefused" }), paid, false)).toBe("used");
+    expect(storeUse(license({}), [], false)).toBe("none");
+    expect(storeUse(license({}), own, false)).toBe("none");
+    expect(storeUse(license({}), paid, false)).toBe("used");
+    // A key entered, the switch left undone: Freemius is still asked daily.
+    expect(storeUse(license({ state: "active" }), own, false)).toBe("used");
+    expect(storeUse(license({ state: "endedRefused" }), paid, false)).toBe("used");
     // A build without the paid option never asks, whatever the accounts say.
-    expect(polarUse(license({ available: false }), paid, false)).toBe("none");
+    expect(storeUse(license({ available: false }), paid, false)).toBe("none");
   });
 
   it("isn't left out when the license can't be read", () => {
-    expect(polarUse(undefined, own, true)).toBe("unread");
-    expect(polarUse(undefined, paid, false)).toBe("unread");
-    expect(polarUse(undefined, own, false)).toBe("none");
+    expect(storeUse(undefined, own, true)).toBe("unread");
+    expect(storeUse(undefined, paid, false)).toBe("unread");
+    expect(storeUse(undefined, own, false)).toBe("none");
     // Read before, then a later read failed: what was read still counts.
-    expect(polarUse(license({}), own, true)).toBe("none");
-    const polar = leavesRows(settings(), ids(1), 0, "unread").find((r) => r.id === "polar")!;
-    expect(polar.now).toContain("couldn't be read");
+    expect(storeUse(license({}), own, true)).toBe("none");
+    const store = leavesRows(settings(), ids(1), 0, "unread").find((r) => r.id === "store")!;
+    expect(store.now).toContain("couldn't be read");
     // Subscription isn't listed then, so there's nowhere to go.
-    expect(polar.change).toBeNull();
+    expect(store.change).toBeNull();
   });
 
   it("adds its row, and the license key to what the keychain keeps", () => {
     const without = leavesRows(settings(), ids(1), 0, "none");
     const rows = leavesRows(settings(), ids(1), 0, "used");
-    expect(JSON.stringify(without)).not.toContain("Polar");
+    expect(JSON.stringify(without)).not.toContain("Freemius");
     expect(rows.map((r) => r.id)).toEqual([
       "google",
-      "polar",
+      "store",
       ...without.slice(1).map((r) => r.id),
     ]);
-    const polar = rows[1]!;
-    expect(polar.gets).toBe(
+    const store = rows[1]!;
+    expect(store.gets).toBe(
       "Your license key and type of computer, to check your subscription. Nothing from your Google accounts.",
     );
-    expect(polar.now).toBeNull();
-    expect(polar.change?.section).toBe("subscription");
+    expect(store.now).toBeNull();
+    expect(store.change?.section).toBe("subscription");
 
-    const kept = (onPolar: PolarUse) =>
-      staysOnThisComputer(settings(), onPolar).find((l) => l.text.includes("keychain"))?.title;
+    const kept = (use: StoreUse) =>
+      staysOnThisComputer(settings(), use).find((l) => l.text.includes("keychain"))?.title;
     expect(kept("used")).toBe("Passwords, sign-ins and license key");
     expect(kept("none")).toBe("Passwords and sign-ins");
   });

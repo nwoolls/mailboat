@@ -105,7 +105,7 @@ import { defaultMailAppRow } from "../model/mailApp";
 import { openAtLoginRow } from "../model/openAtLogin";
 import { describeImageCache, IMAGE_CACHE_SIZES } from "../model/imageCache";
 import { APP_NAME } from "../../../shared/lib/brand";
-import { leavesRows, polarUse, staysOnThisComputer } from "../model/privacy";
+import { leavesRows, storeUse, staysOnThisComputer } from "../model/privacy";
 import type { SettingsSectionId } from "../model/sections";
 import { canCheck, describeUpdate, pageVersion } from "../../updates/model/update";
 import { checkForUpdates, installUpdate, useUpdateState } from "../../updates/ui/updateStore";
@@ -235,9 +235,9 @@ export function PrivacySection({ onSelect }: { onSelect: (section: SettingsSecti
   // retry waits, would be wrong for anyone who has added one. A query that
   // isn't running at all (outside the app) counts as none.
   if (!settings || (smtp.isPending && smtp.fetchStatus !== "idle")) return null;
-  // Nor until it's known whether the app talks to Polar.
+  // Nor until it's known whether the app talks to the store.
   if (license.isPending && license.fetchStatus !== "idle") return null;
-  const polar = polarUse(license.data, accounts, license.isError);
+  const store = storeUse(license.data, accounts, license.isError);
   const mailServers = smtp.data ? smtp.data.length : smtp.isError ? null : 0;
   return (
     <>
@@ -246,7 +246,7 @@ export function PrivacySection({ onSelect }: { onSelect: (section: SettingsSecti
           settings,
           inUse.map((a) => a.id),
           mailServers,
-          polar,
+          store,
           inUse.length < accounts.length,
         ).map((r) => (
           <Row
@@ -271,7 +271,7 @@ export function PrivacySection({ onSelect }: { onSelect: (section: SettingsSecti
         ))}
       </Group>
       <Group title="Stays on this computer">
-        {staysOnThisComputer(settings, polar).map((line) => (
+        {staysOnThisComputer(settings, store).map((line) => (
           <Row key={line.title} label={line.title} description={line.text} />
         ))}
       </Group>

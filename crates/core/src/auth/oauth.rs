@@ -916,7 +916,7 @@ mod tests {
 
     /// Only the paid route says the network is to blame: another client
     /// stopped at a certificate the computer doesn't trust is a plain
-    /// network error, as before. Polar's requests, on the paid route's
+    /// network error, as before. The store's requests, on the paid route's
     /// connection, say why too.
     #[tokio::test]
     async fn an_untrusted_certificate_names_the_network_only_on_the_paid_route() {
@@ -928,13 +928,13 @@ mod tests {
         let err = refresh(&http, &own, "rt").await.unwrap_err();
         assert_eq!(err.kind(), "network");
 
-        // Polar's requests go through the same mapping.
+        // The store's requests go through the same mapping.
         let pinned = super::super::pinned::client().unwrap();
-        let polar = crate::license::Endpoint {
+        let store = crate::license::Endpoint {
             api: format!("https://localhost:{}", server.port),
-            organization_id: "00000000-0000-4000-8000-000000000000".into(),
+            organization_id: "1000".into(),
         };
-        let err = crate::license::store::activate(&pinned, &polar, "KEY", "Mac")
+        let err = crate::license::store::activate(&pinned, &store, "KEY", "Mac")
             .await
             .unwrap_err();
         assert_eq!(err.kind(), "paid_route");

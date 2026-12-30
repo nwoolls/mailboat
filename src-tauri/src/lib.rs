@@ -570,9 +570,9 @@ pub fn run() {
                 }),
             );
             let state = if mode == mode::Mode::Demo {
-                // The demo's Polar is always a stand-in
+                // The demo's store is always a stand-in
                 // (`license::DemoLicense`), so a demo of a build with the
-                // paid option never asks Polar or opens its pages.
+                // paid option never asks the store or opens its pages.
                 // `<prefix>_DEMO_PAID=first-run`: the demo starts as a first
                 // launch would, with no accounts and the paid option to try.
                 // `=ended`: its accounts are on the paid route and the
@@ -646,7 +646,7 @@ pub fn run() {
             ai::run_line_queue(app.handle().clone());
             watch_other_copies(app.handle().clone(), db.clone());
             // In a clean start too, to try the paid route: it has a license
-            // of its own. The demo's Polar is a stand-in.
+            // of its own. The demo's store is a stand-in.
             if mode != mode::Mode::Demo {
                 license::watch(app.handle().clone(), db.clone(), secrets_for_license.clone());
             }

@@ -234,7 +234,7 @@ test("a build that knows the price shows it at the top of each card", async ({ p
   await expect(own.getByText("No subscription", { exact: true })).toBeVisible();
   // The card's row says it, so the note under the cards doesn't.
   await expect(page.getByText(/trial needs no card/)).toHaveCount(0);
-  await expect(page.getByText(/Polar sells the subscription/)).toBeVisible();
+  await expect(page.getByText(/Freemius sells the subscription/)).toBeVisible();
 });
 
 test("a build that doesn't know the price says there's a subscription", async ({ page }) => {
@@ -245,14 +245,16 @@ test("a build that doesn't know the price says there's a subscription", async ({
   await expect(page.getByText(/trial needs no card/)).toBeVisible();
 });
 
-test("the trial opens Polar's checkout and waits for the key", async ({ page }) => {
+test("the trial opens Freemius's checkout and waits for the key", async ({ page }) => {
   await open(page, "stage=route&paid");
   await page.getByRole("button", { name: "Start free trial" }).click();
   await expect(page.getByLabel("License key")).toBeFocused();
   expect(await order(page)).toEqual(["license_open:checkout"]);
   // The key screen says to finish the checkout, and can open it again.
   await expect(page.getByRole("status")).toContainText("Finish the checkout in your browser");
-  await expect(page.getByRole("status")).toContainText("copy the license key shown there");
+  await expect(page.getByRole("status")).toContainText(
+    "copy the license key from Freemius’s email",
+  );
   await page.getByRole("button", { name: "Open the checkout again" }).click();
   expect(await order(page)).toEqual(["license_open:checkout", "license_open:checkout"]);
 });
@@ -277,7 +279,7 @@ test("if the browser can't open the checkout, the key screen doesn't say it's op
   await expect(page.getByRole("heading", { name: "Paste your license key" })).toBeVisible();
   await expect.poll(() => order(page)).toEqual(["license_open:checkout"]);
   // Its own link to the checkout is there to try again.
-  await expect(page.getByRole("button", { name: "Open Polar’s checkout" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Open Freemius’s checkout" })).toBeVisible();
   await expect(page.getByText(/Finish the checkout/)).toHaveCount(0);
 });
 
@@ -290,17 +292,14 @@ test("without a checkout, the paid card only takes a key", async ({ page }) => {
   expect(await order(page)).toEqual([]);
 });
 
-test("the key screen sends people to Polar's page for the key, not to its email", async ({
-  page,
-}) => {
-  // Polar's email has no key in it, only a link to the page that shows it.
+test("the key screen sends people to the store's email for the key", async ({ page }) => {
+  // The store's page after the checkout doesn't show the key.
   await open(page, "stage=key&paid&route=paid");
-  await expect(page.getByText(/^Polar shows you a license key when/)).toBeVisible();
-  await expect(page.getByText(/^On Polar’s page, right after the checkout\./)).toBeVisible();
-  await expect(page.getByText(/emails you/)).toHaveCount(0);
+  await expect(page.getByText(/^Freemius emails you a license key when/)).toBeVisible();
+  await expect(page.getByText(/^In the email Freemius sends right after/)).toBeVisible();
 });
 
-test("a key is checked with Polar, then Gmail accounts sign in the app's own way", async ({
+test("a key is checked with Freemius, then Gmail accounts sign in the app's own way", async ({
   page,
 }) => {
   await open(page, "stage=key&paid&route=paid");
@@ -312,7 +311,7 @@ test("a key is checked with Polar, then Gmail accounts sign in the app's own way
   for (const [typed, says] of [
     ["UNKNOWN-0000", "wasn't recognized"],
     ["LIMIT-0000", "as many computers as it allows"],
-    ["OFFLINE-0000", "Can’t reach Polar right now"],
+    ["OFFLINE-0000", "Can’t reach Freemius right now"],
   ] as const) {
     await key.fill(typed);
     // Clicked, so focus has left the field and must come back to it.

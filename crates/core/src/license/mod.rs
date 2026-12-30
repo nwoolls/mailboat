@@ -1,24 +1,28 @@
 //! The paid option's license (docs/PAID.md → The license): a license key, kept
-//! in the keychain, activated on this device and checked with the store about
-//! once a day. The paid client is used while the store's last yes is less than
+//! in the keychain (`places`), activated on this device and checked with the
+//! store about once a day. The paid client is used while the store's last yes is less than
 //! 7 days old (`GRACE`): through a day without a connection, and through the
 //! days after the store starts saying no (a subscription that ended, a trial
 //! that ran out, this device removed), which then takes the same path once the
 //! 7 days are over.
 //!
-//! Only a build with the paid client and the store's organization
+//! Only a build with the paid client and the seller's ID at the store
 //! (`store::BUILD`) has an `Endpoint`, and nothing here contacts the store
 //! before someone activates a key: the free route makes no request it didn't
 //! make before.
 
-mod polar;
+mod freemius;
+mod places;
 pub mod store;
+
+use std::time::Duration;
 
 use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::auth::tokens::SecretStore;
 use crate::db::{now_millis, Db};
 use crate::error::{CoreError, Result};
+use places::Place;
 use store::{looks_like_key, KEY_SECRET};
 
 const DAY: i64 = 24 * 60 * 60 * 1000;
@@ -40,41 +44,26 @@ pub const BACK_FROM_STORE_EVERY: i64 = 5 * 1000;
 /// The store, as this build talks to it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Endpoint {
-    /// The API's address: the store's own, or its sandbox for a test build.
+    /// The API's address.
     pub api: String,
-    /// Which of the store's sellers this is (Polar's organization ID).
+    /// Which of the store's sellers this is (Freemius's product ID).
     pub organization_id: String,
 }
 
 impl Endpoint {
     /// The build's, set while building (`store::BUILD`).
-    /// None in a build without the paid client, or without an organization.
+    /// None in a build without the paid client, or without a seller.
     /// It can't be changed when the app runs: a license from a store of
     /// someone's own would otherwise pass.
     pub fn built_in() -> Option<Endpoint> {
-        Self::from_parts(
-            crate::auth::paid::available(),
-            store::BUILD.api,
-            store::BUILD.organization,
-        )
+        Self::from_parts(crate::auth::paid::available(), store::BUILD.seller)
     }
 
-    fn from_parts(
-        paid_client: bool,
-        api: Option<&str>,
-        organization: Option<&str>,
-    ) -> Option<Endpoint> {
-        if !paid_client {
-            return None;
-        }
-        let organization = organization.map(str::trim).filter(|o| !o.is_empty())?;
-        let api = api
-            .map(str::trim)
-            .filter(|a| !a.is_empty())
-            .unwrap_or(store::API);
-        api.starts_with("https://").then(|| Endpoint {
-            api: api.to_string(),
-            organization_id: organization.to_string(),
+    fn from_parts(paid_client: bool, seller: Option<&str>) -> Option<Endpoint> {
+        let seller = seller.map(str::trim).filter(|s| !s.is_empty())?;
+        paid_client.then(|| Endpoint {
+            api: store::API.to_string(),
+            organization_id: seller.to_string(),
         })
     }
 }
@@ -145,8 +134,7 @@ pub fn not_one_key() -> String {
 /// The license key in `text`. A paste that is one word is the key, as typed,
 /// whatever its shape. In a longer paste (a line from an email), it's the one
 /// word shaped like the store's keys (`store::looks_like_key`). A word is taken
-/// as it is when it has that shape, and otherwise without what wraps it (see
-/// `bare`). None when it can't tell: two different key-shaped words, or none.
+/// without what wraps it (`key_shaped`). None when it can't tell: two different key-shaped words, or none.
 /// Nothing else in a paste is sent.
 pub fn key_in(text: &str) -> Option<&str> {
     let text = text.trim();
@@ -165,21 +153,11 @@ pub fn key_in(text: &str) -> Option<&str> {
     keys.all(|other| other == key).then_some(key)
 }
 
-/// `word` itself when it's shaped like a key, or else without what wraps it.
+/// `word` without what wraps it, taken off one mark at a time until it's shaped
+/// like a key, which can itself end in punctuation: quotes and brackets only
+/// in matching pairs, and punctuation after it. A key may start with
+/// punctuation too, so nothing in front is dropped without its partner after.
 fn key_shaped(word: &str) -> &str {
-    if looks_like_key(word) {
-        word
-    } else {
-        bare(word)
-    }
-}
-
-/// `word` without what wraps it: punctuation after it (this assumes that no key
-/// of the store's ends in punctuation; Polar's end in a UUID), then quotes and
-/// brackets only in matching pairs, from the outside in. A prefix may itself
-/// start with punctuation, so nothing in front is dropped without its partner
-/// after.
-fn bare(word: &str) -> &str {
     const PAIRS: [(char, char); 7] = [
         ('(', ')'),
         ('[', ']'),
@@ -189,18 +167,18 @@ fn bare(word: &str) -> &str {
         ('\'', '\''),
         ('\u{201C}', '\u{201D}'),
     ];
-    let mut word = word.trim_end_matches(['.', ',', ';', ':', '!', '?']);
-    loop {
-        let unwrapped = PAIRS.iter().find_map(|&(open, close)| {
-            word.strip_prefix(open)?
-                .strip_suffix(close)
-                .map(|inner| inner.trim_end_matches(['.', ',', ';', ':', '!', '?']))
-        });
-        match unwrapped {
+    let mut word = word;
+    while !looks_like_key(word) {
+        let inner = PAIRS
+            .iter()
+            .find_map(|&(open, close)| word.strip_prefix(open)?.strip_suffix(close))
+            .or_else(|| word.strip_suffix(['.', ',', ';', ':', '!', '?']));
+        match inner {
             Some(inner) => word = inner,
-            None => return word,
+            None => break,
         }
     }
+    word
 }
 
 /// The store's last answer, as recorded.
@@ -432,9 +410,12 @@ pub fn allows_paid_client(db: &Db, endpoint: Option<&Endpoint>) -> bool {
     allowed
 }
 
-fn key(secrets: &dyn SecretStore) -> Result<String> {
-    secrets
-        .get(KEY_SECRET)?
+/// The key of the license `r`.
+fn key_of(secrets: &dyn SecretStore, r: &Record) -> Result<String> {
+    places::all(secrets)?
+        .into_iter()
+        .find(|p| p.activation_id == r.activation_id)
+        .map(|p| p.key)
         .ok_or_else(|| CoreError::License("No license key is saved on this computer.".into()))
 }
 
@@ -444,16 +425,18 @@ fn key(secrets: &dyn SecretStore) -> Result<String> {
 /// removed. (Two copies on one database is a developer's setup only.)
 static CHANGING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
-/// Activates `key` on this device: the store counts the device against the
-/// license, then the key goes in the keychain and the activation in the
-/// database. A license already here stays until the new one is saved; then its
-/// place with the store is freed (if that fails, it can be removed in the
-/// store's customer portal). The same key again is checked, not counted twice,
-/// unless the store refuses it (this device removed in the portal, say): then
-/// it's activated again, and unless the store couldn't be reached and the
-/// license no longer allows the paid client: then it fails as a network error,
-/// as a new key would. If saving fails after the store counted the device, the
-/// place is given back.
+/// Activates `key` on this device. The store counts the device against the
+/// license, the place it took is saved in the keychain (`places`), and only
+/// then is the store asked whether the license is good. After a yes, the
+/// place becomes the license here and the one before it is given back. After
+/// anything else, the new place is given back and the license already here
+/// stays. A place that can't be given back stays on the list for
+/// `give_back`, and the same key again gives it back before taking another.
+///
+/// The license's own key is checked, not counted twice, unless the store
+/// refuses it (this device removed in the portal, say): then it's activated
+/// again. If the store couldn't be reached and the license no longer allows the
+/// paid client, that fails as a network error, as a new key would.
 pub async fn activate(
     db: &Db,
     secrets: &dyn SecretStore,
@@ -466,9 +449,13 @@ pub async fn activate(
         return Err(CoreError::Invalid("Enter a license key.".into()));
     }
     let _one = CHANGING.lock().await;
-    let old = record_for(&db.conn(), endpoint)?;
-    let old_key = secrets.get(KEY_SECRET)?;
-    if old.is_some() && old_key.as_deref() == Some(key) {
+    let here = record_for(&db.conn(), endpoint)?.map(|r| r.activation_id);
+    let mut with_key = places::all(secrets)?;
+    with_key.retain(|p| p.key == key && p.belongs_to(endpoint));
+    if with_key
+        .iter()
+        .any(|p| Some(&p.activation_id) == here.as_ref())
+    {
         let status = check_now(db, secrets, http, endpoint).await?;
         let answer = record_for(&db.conn(), endpoint)?.map(|r| r.answer);
         if answer == Some(LastAnswer::Unreachable) && !status.allows_paid_client() {
@@ -481,73 +468,142 @@ pub async fn activate(
             return Ok(status);
         }
     }
-    let activated = store::activate(http, endpoint, key, store::device_label()).await?;
-    let now = now_millis();
-    let saved = save_activation(
-        db,
-        secrets,
-        endpoint,
-        key,
-        old_key.as_deref(),
-        activated,
-        now,
-    );
+    for left in with_key {
+        if Some(&left.activation_id) == here.as_ref() {
+            continue;
+        }
+        // Never made the license, even if the store would say yes: an earlier
+        // try at giving it back may still be on its way there. Without an
+        // answer nothing more is taken. A refusal doesn't stop someone from
+        // using their key.
+        match free(secrets, http, endpoint, &left).await {
+            Ok(()) | Err(CoreError::License(_)) => {}
+            Err(e) => return Err(e),
+        }
+    }
+    let activation_id = store::activate(http, endpoint, key, store::device_label()).await?;
+    let new = Place::new(endpoint, &activation_id, key);
+    if let Err(e) = places::add(secrets, new.clone()) {
+        let _ = store::deactivate(http, endpoint, key, &activation_id).await;
+        return Err(e);
+    }
+    let failed = match store::validate(http, endpoint, key, &activation_id).await {
+        Ok(store::Answer::Granted(g)) => {
+            return adopt(db, secrets, http, endpoint, &new, g).await;
+        }
+        Ok(store::Answer::Refused) => CoreError::License(store::CANT_USE_HERE.into()),
+        Err(e) => e,
+    };
+    let _ = free(secrets, http, endpoint, &new).await;
+    Err(failed)
+}
+
+/// Makes `place` the license here, after the store's yes. The one before it is
+/// then given back, best effort. If it can't be saved, the license already
+/// here stays and `place` is the one given back.
+async fn adopt(
+    db: &Db,
+    secrets: &dyn SecretStore,
+    http: &reqwest::Client,
+    endpoint: &Endpoint,
+    place: &Place,
+    granted: store::Granted,
+) -> Result<Status> {
+    let saved = save_granted(&db.conn(), endpoint, place, granted);
     let new = match saved {
         Ok(new) => new,
-        Err((e, activation_id)) => {
-            let _ = store::deactivate(http, endpoint, key, &activation_id).await;
+        Err(e) => {
+            let _ = free(secrets, http, endpoint, place).await;
             return Err(e);
         }
     };
-    if let (Some(old), Some(old_key)) = (old, old_key) {
-        if old.activation_id != new.activation_id {
-            let _ = store::deactivate(http, endpoint, &old_key, &old.activation_id).await;
-        }
-    }
+    let _ = give_back_now(db, secrets, http, endpoint).await;
     Ok(status(Some(&new), new.seen_at))
 }
 
-/// Saves a new activation: the key in the keychain, then the record. On a
-/// failure the keychain gets back `old_key`, and the activation's ID comes
-/// back with the error so its place can be freed.
-fn save_activation(
-    db: &Db,
-    secrets: &dyn SecretStore,
+/// Reads the latest time seen and writes the license under one hold of the
+/// database, so a time recorded meanwhile isn't undone.
+fn save_granted(
+    conn: &Connection,
     endpoint: &Endpoint,
-    key: &str,
-    old_key: Option<&str>,
-    activated: store::Activated,
-    now: i64,
-) -> std::result::Result<Record, (CoreError, String)> {
-    let before = record(&db.conn());
-    let seen = match before {
-        Ok(r) => r.map_or(now, |r| r.seen_at.max(now)),
-        Err(e) => return Err((e, activated.activation_id)),
-    };
+    place: &Place,
+    granted: store::Granted,
+) -> Result<Record> {
+    let now = now_millis();
+    let seen = record(conn)?.map_or(now, |r| r.seen_at.max(now));
     let new = Record {
         api: endpoint.api.clone(),
         organization_id: endpoint.organization_id.clone(),
-        activation_id: activated.activation_id,
-        display_key: activated.key.display_key,
-        email: activated.key.email,
-        device_limit: activated.key.device_limit,
+        activation_id: place.activation_id.clone(),
+        display_key: granted.display_key,
+        email: granted.email,
+        device_limit: granted.device_limit,
         granted_at: seen,
         checked_at: now,
         answer: LastAnswer::Granted,
         seen_at: seen,
     };
-    if let Err(e) = secrets.set(KEY_SECRET, key) {
-        return Err((e, new.activation_id));
-    }
-    let written = save(&db.conn(), &new);
-    if let Err(e) = written {
-        let _ = match old_key {
-            Some(k) => secrets.set(KEY_SECRET, k),
-            None => secrets.delete(KEY_SECRET),
-        };
-        return Err((e, new.activation_id));
-    }
+    save(conn, &new)?;
     Ok(new)
+}
+
+/// Gives `place` back to the store, then takes it off the list. If the list
+/// can't be saved, the store says next time that the place is gone.
+async fn free(
+    secrets: &dyn SecretStore,
+    http: &reqwest::Client,
+    endpoint: &Endpoint,
+    place: &Place,
+) -> Result<()> {
+    store::deactivate(http, endpoint, &place.key, &place.activation_id).await?;
+    let _ = places::remove(secrets, &place.activation_id);
+    Ok(())
+}
+
+/// How long giving places back may take, in the background too, since an
+/// activation or a removal waits for it. What is left by then is tried again
+/// later.
+const GIVE_BACK_WAIT: Duration = Duration::from_secs(if cfg!(test) { 2 } else { 10 });
+
+/// Gives back the places this device took and doesn't use (`places`). Returns
+/// whether any is still to be given back. It never touches the license here,
+/// nor makes a place into one: that takes someone entering the key. Without
+/// such a place the store isn't asked anything.
+pub async fn give_back(
+    db: &Db,
+    secrets: &dyn SecretStore,
+    http: &reqwest::Client,
+    endpoint: &Endpoint,
+) -> Result<bool> {
+    let _one = CHANGING.lock().await;
+    give_back_now(db, secrets, http, endpoint).await
+}
+
+async fn give_back_now(
+    db: &Db,
+    secrets: &dyn SecretStore,
+    http: &reqwest::Client,
+    endpoint: &Endpoint,
+) -> Result<bool> {
+    // A record that can't be read is an error, so the license in use is never
+    // taken for a place left over.
+    let used = record(&db.conn())?.map(|r| r.activation_id);
+    let mut unused = places::all(secrets)?;
+    unused.retain(|p| Some(&p.activation_id) != used.as_ref() && p.belongs_to(endpoint));
+    let freeing = async {
+        let mut left = false;
+        for place in &unused {
+            match free(secrets, http, endpoint, place).await {
+                Ok(()) => {}
+                // No answer for one means none for the rest.
+                Err(CoreError::Network(_)) => return true,
+                Err(_) => left = true,
+            }
+        }
+        left
+    };
+    let done = tokio::time::timeout(GIVE_BACK_WAIT, freeing).await;
+    Ok(done.unwrap_or(true))
 }
 
 /// Asks the store about this device's license and records the answer. Without
@@ -574,7 +630,7 @@ async fn check_now(
     let Some(r) = saved else {
         return Ok(Status::None);
     };
-    let key = key(secrets)?;
+    let key = key_of(secrets, &r)?;
     let answer = store::validate(http, endpoint, &key, &r.activation_id).await;
     let now = now_millis();
     let (answer, granted) = match answer {
@@ -652,11 +708,10 @@ async fn check_when(
     }
 }
 
-/// Frees this device's place on the license with the store, then forgets the
-/// key and the activation. If the store can't be reached, nothing is forgotten,
-/// so the place isn't left taken without a way to free it from here. A
-/// license from another store is only forgotten: its key isn't sent
-/// to this one.
+/// Stops using the license on this device, then gives its place back to the
+/// store. Leaving doesn't wait for the store: a place it can't free now stays
+/// on the list for `give_back`. A license from another store isn't sent to
+/// this one.
 pub async fn deactivate(
     db: &Db,
     secrets: &dyn SecretStore,
@@ -664,24 +719,13 @@ pub async fn deactivate(
     endpoint: &Endpoint,
 ) -> Result<()> {
     let _one = CHANGING.lock().await;
-    deactivate_now(db, secrets, http, endpoint).await
+    db.conn().execute("DELETE FROM license", [])?;
+    let _ = give_back_now(db, secrets, http, endpoint).await;
+    Ok(())
 }
 
-async fn deactivate_now(
-    db: &Db,
-    secrets: &dyn SecretStore,
-    http: &reqwest::Client,
-    endpoint: &Endpoint,
-) -> Result<()> {
-    let saved = record_for(&db.conn(), endpoint)?;
-    if let (Some(r), Some(key)) = (saved, secrets.get(KEY_SECRET)?) {
-        store::deactivate(http, endpoint, &key, &r.activation_id).await?;
-    }
-    forget(db, secrets)
-}
-
-/// Delete all data: frees this device's place with the store when `store` is
-/// given and can be reached, then forgets the license either way.
+/// Delete all data: gives this device's places back when `store` is given and
+/// can be reached, then forgets them and the license either way.
 pub async fn erase(
     db: &Db,
     secrets: &dyn SecretStore,
@@ -689,12 +733,19 @@ pub async fn erase(
 ) -> Result<()> {
     let _one = CHANGING.lock().await;
     if let Some((http, endpoint)) = store {
-        let _ = deactivate_now(db, secrets, http, endpoint).await;
+        for place in places::all(secrets).unwrap_or_default() {
+            if place.belongs_to(endpoint) {
+                let freed = free(secrets, http, endpoint, &place).await;
+                if matches!(freed, Err(CoreError::Network(_))) {
+                    break;
+                }
+            }
+        }
     }
     forget(db, secrets)
 }
 
-/// Forgets the license here without telling the store.
+/// Forgets the license here, and every place, without telling the store.
 pub fn forget(db: &Db, secrets: &dyn SecretStore) -> Result<()> {
     secrets.delete(KEY_SECRET)?;
     db.conn().execute("DELETE FROM license", [])?;

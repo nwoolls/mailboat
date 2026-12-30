@@ -27,19 +27,19 @@ people already using the free route.
 - While a build carries no paid client (`auth::paid::available()` is
   false), the app looks and works exactly as it did before the paid
   option: no route choice at first start, no paid section in Settings,
-  no license checks or other requests to Polar, and no new text. This
+  no license checks or other requests to Freemius, and no new text. This
   covers copies built from the public code, CI, and every beta or
   release made while the paid secrets for its channel aren't set, so
   betas and releases can ship during the paid work without changing for
   anyone. A local build with the secrets set is how the paid route is
   tried before then (owner, 2026-12-15).
-- Demo mode is the one exception: in any build, its Polar is a stand-in
+- Demo mode is the one exception: in any build, its Freemius is a stand-in
   that asks no one, so the paid screens can be pictured and recorded. With
   `MAILBOAT_DEMO_PAID=first-run`, the demo starts as a first launch, where
   the route and key screens are. Keeping the demo out of builds without
   the paid client would only complicate the code (owner, 2026-12-16).
 - Every paid screen can be reached two ways: in the demo, and in a local
-  build with the paid client against Polar's sandbox. Each pull request that
+  build with the paid client against Freemius's sandbox. Each pull request that
   adds a screen says how to see it, and `docs/DEVELOPMENT.md` keeps the
   steps (owner, 2026-12-16).
 
@@ -89,32 +89,34 @@ people already using the free route.
   license key, or the Google Cloud setup), then signs each account in on
   the new route. Canceling before that last step leaves the route as it
   was. A key accepted or a credentials file saved on the way is kept,
-  and the dialog can't be closed while Polar is checking a key.
+  and the dialog can't be closed while Freemius is checking a key.
 - The route changes for every account at once, as that last step starts
   (`route_switch`). An account not signed in on the new route yet keeps
   its mail, doesn't sync, and shows "Sign in to finish switching". When
   it signs in, the old client's refresh token is revoked (best effort, as
   when an account is removed).
-- Leaving the paid route takes this computer off the license first. If
-  Polar can't be reached or refuses, nothing changes. Polar treats an
-  activation it no longer knows as already freed. If the app stops after
-  the license is left but before the accounts move, they stay on the paid
-  route without a license, and switching again finishes the move. The
-  subscription itself carries on until it's canceled on Polar.
+- Leaving the paid route takes this computer off the license first. An
+  outage at Freemius doesn't stop the switch: the app gives the place back
+  later (see "Places on a license" below; before 2026-12-30 the switch
+  stopped with an error). If the app stops
+  after the license is left but before the accounts move, they stay on the
+  paid route without a license, and switching again finishes the move. The
+  subscription itself carries on until it's canceled on Freemius.
 
 ### The license
 
-- Polar sells the subscription, monthly or yearly, with a discount for
-  yearly. Polar is the merchant of record, so it handles sales tax. The
+- Freemius sells the subscription, monthly or yearly, with a discount for
+  yearly. Freemius is the merchant of record, so it handles sales tax. The
   owner has decided the price (2026-12-25), which is not written in this
   repository. One plan covers everything.
 - A license covers up to 3 devices. Settings shows the license, a "Remove
   this Mac" ("this computer" elsewhere) button that frees a slot, and a
-  link to Polar's customer portal, which shows the plan and manages the
+  link to Freemius's customer portal, which shows the plan and manages the
   subscription. *(Built 2026-12-17 as Settings →
   Subscription, which on the paid route shows the license's state, its
   key, a key to enter when it's ending or ended, Polar's customer portal,
-  and "Remove this Mac" (or "this computer"), which needs Polar to answer.
+  and "Remove this Mac" (or "this computer"), which needed Polar to answer
+  (it no longer waits for the store, since 2026-12-30).
   Also the email address the license was bought with, and how many
   computers it covers, from Polar's answer. The plan's name, price and
   renewal date aren't in that answer, and reading them needs a server of
@@ -123,33 +125,31 @@ people already using the free route.
 - Any number of Google accounts on a licensed device. A cap couldn't be
   enforced without a server, and Google's quota is per user anyway.
 - The license key is kept in the keychain, like Google's tokens.
-- The app checks the license with Polar's public license API (no server of
-  ours) about once a day. When it can't reach Polar, it keeps working on
+- The app checks the license with Freemius's public license API (no server of
+  ours) about once a day. When it can't reach Freemius, it keeps working on
   the paid client for 7 days from the last successful check. *(Built
   2026-12-16 in `mail_core::license`. The 7 days run from Polar's last
   yes, whatever came after it, so an ended subscription takes the same
   path as a week offline. A clock set back doesn't stretch
   them: the app keeps the latest time it has seen.)*
-- A 14-day free trial, with no card asked for. Polar supports trials
-  without a card; when one ends without a payment method, the
-  subscription moves to "trial ended" and the key stops validating, which
-  is the same path as an expired subscription.
-- Free licenses for the owner, friends and testers are 100% discount
-  codes on the normal checkout ("forever" for a subscription), so they get
-  the same kind of key as everyone else and the app needs no special path.
-  Codes can be limited to one use, a number of uses, or a date. In the
-  sandbox (2026-12-16), a 100% "forever" code on the monthly plan issued a
-  license key at checkout, during the trial and with no card asked for, and
-  the app's license code activated and checked it. Still to see: that the
-  key keeps validating once the trial turns into the $0 subscription.
-  In the real store, each person gets a code of their own that works once
-  (owner, 2026-12-25).
+- A 14-day free trial, with no card asked for. A trial's key ends when the
+  trial does. The app then stops accepting it, as with an expired
+  subscription. (Not seen on Freemius yet: see Moving to Freemius.)
+- Free licenses for the owner, friends and testers are 100% discount codes
+  on the normal checkout ("forever" for a subscription), so they get the
+  same kind of key as everyone else and the app needs no special path. In
+  Polar's sandbox (2026-12-16), a 100% "forever" code on the monthly plan
+  issued a license key at checkout, during the trial and with no card asked
+  for, and the app's license code activated and checked it. Still to see on
+  Freemius: that such a code gives a key that lasts. In the real store, each
+  person gets a code of their own that works once (owner, 2026-12-25).
 
 ### When a subscription ends
 
-- An ended subscription (canceled in the app or on Polar's site, a failed
-  payment, or a trial that ran out) takes the same path once the 7 days
-  are over: the app stops using the paid client for every account.
+- An ended subscription (canceled on Freemius's site, a failed payment, or a
+  trial that ran out) takes the same path once the 7 days are over: the app
+  stops using the paid client for every account. (What Freemius says in each
+  case is still to be tried: see Moving to Freemius.)
 - Mail already downloaded stays readable and searchable. Syncing and
   sending through Gmail pause; an account set to send through its own mail
   server (SMTP) still sends that way, since that doesn't use the paid
@@ -187,37 +187,38 @@ people already using the free route.
   that has opened the portal, a line under the buttons (and in Settings →
   Subscription) offers Subscribe again, which opens the checkout and the key
   field (owner's choice from a mockup, 2026-12-25).)*
-- One free trial per customer: the real store turns on Polar's **prevent
-  trial abuse** setting (owner, 2026-12-25). *(Tried in the sandbox the same
-  day. With the setting off, a new checkout with the same email address gave
+- One free trial per customer: the real store has to refuse a second one
+  (owner, 2026-12-25; how Freemius does it is still to see). *(Tried the
+  same day in Polar's sandbox, which has a **prevent trial abuse** setting.
+  With the setting off, a new checkout with the same email address gave
   another free trial. With it on, the checkout still offered the trial until
   Start trial was pressed, and then asked that customer to pay. It refuses
-  an address that already has a running trial or subscription.)* *(2026-12-26:
-  in the sandbox, an address that differed only in the part after a "+"
-  seemed to count as the same customer.)*
+  an address that already has a running trial or subscription.)*
+  *(2026-12-26: in the sandbox, an address that differed only in the part
+  after a "+" seemed to count as the same customer.)*
 
 ### Privacy
 
-- The free route makes no network request it doesn't make today. Polar is
+- The free route makes no network request it doesn't make today. Freemius is
   contacted only after someone chooses the paid route (to start a trial,
   check out, or check a key). A policy pin (`BEHAVIORS` in
-  `scripts/policy.ts`) backs this.
-- The app has no analytics. Polar's dashboard is the only view of trials
+  `scripts/policy.ts`) is still to be added for this.
+- The app has no analytics. Freemius's dashboard is the only view of trials
   and subscriptions, and that is enough.
-- For the paid route, the privacy policy and Settings → Privacy name Polar
-  and what it receives: the license key, the store's organization ID, the
-  activation ID Polar gave back, and a label that says only the kind of
-  computer ("Mac", "Windows PC", "Linux computer"), which Polar's customer
-  portal shows when someone
-  removes a device. No identifier of the computer or personal detail is
-  sent (owner, 2026-12-16). Of Polar's answer the app keeps, on the
-  computer only, the key as Polar shows it, the email address the license
-  was bought with, and how many computers it covers, for Settings →
-  Subscription (owner, 2026-12-17); the policy and Settings → Privacy
-  say so too. *(2026-12-24: Settings → Privacy says it, only while the app
-  is on the paid route or has a license. The policy follows in 1.0.0's
-  release docs. The content security policy doesn't name Polar: the window
-  never contacts it, only the Rust side does.)*
+- For the paid route, the privacy policy and Settings → Privacy name
+  Freemius and what it receives: the license key, the product's ID, the
+  number Freemius gave this computer and the random ID the app made for it,
+  the app's name and version, and a label that says only the kind of
+  computer ("Mac", "Windows PC", "Linux computer"), which Freemius's
+  customer portal shows when someone removes a device. No identifier of the
+  computer or personal detail is sent (owner, 2026-12-16). The app keeps, on
+  the computer only, the number and random ID above, and, for Settings →
+  Subscription (owner, 2026-12-17), the key's last four characters and how
+  many computers it covers; the policy and Settings → Privacy say so too.
+  *(2026-12-24: Settings → Privacy says it, only while the app is on the
+  paid route or has a license. The policy follows in 1.0.0's release docs.
+  The content security policy doesn't name Polar: the window never contacts
+  it, only the Rust side does.)*
 
 ### The paid client's credentials
 
@@ -304,50 +305,121 @@ people already using the free route.
   2026-12-25). It replaces the separate refund policy and the promises about
   closing the paid option that were planned:
 
-  > **Subscriptions.** Polar sells the subscription and handles payment, tax,
-  > cancellations and refunds under Polar's own terms. You can cancel at any
+  > **Subscriptions.** Freemius sells the subscription and handles payment, tax,
+  > cancellations and refunds under Freemius's own terms. You can cancel at any
   > time, and your subscription stays active until the end of the period you
-  > paid for. Payments aren't refundable, except where the law or Polar's
+  > paid for. Payments aren't refundable, except where the law or Freemius's
   > terms say otherwise. We may change or end the paid option at any time.
 
 - Editing the privacy policy and terms at the same addresses needs no new
   Google verification; changing the consent screen's links, name, logo or
   home page, or adding a permission, does.
 
+### Moving to Freemius
+
+Freemius replaced Polar as the store on 2026-12-30 (owner). Polar was built
+and tried first, and notes in this file dated before then tell what Polar
+did.
+
+What differs in the app:
+
+- A computer is an "install" with Freemius: a number Freemius gives, and a
+  random ID the app makes for each activation. The random ID isn't taken
+  from the computer.
+- Freemius gives the license's end date, and its docs leave it to the app to
+  check whether that date has passed. The app compares it with the time on
+  Freemius's answer, and uses the computer's clock only when it can't read a
+  time there.
+- The key comes by email. The page after the checkout doesn't show it.
+- Freemius's answer doesn't carry the buyer's email address, so Settings →
+  Subscription has no "Licensed to".
+- The sandbox uses the same address and product as the real store. Only the
+  checkout link differs.
+
+Tried in the sandbox on 2026-12-30, with a trial's key and a paid one: a
+trial starts with no card; activating, checking and removing a computer need
+no secret; a fourth computer is refused, and removing one frees its place; a
+wrong key and a removed computer get a clear no. When every place is taken,
+activating a computer already counted is refused too, so the app keeps its
+activation and checks it instead. With places left, activating again takes
+another one, even with the same random ID. With the install's number as well,
+the answer is the same install, but Freemius still counts a second place, and
+freeing the install frees only one of them. The app never sends that.
+
+#### Places on a license
+
+Freemius counts a computer as soon as it's activated, and only the number in
+its answer can check or free that place. So the app keeps a list of its places
+in the keychain, each with its key, and adds one before it asks whether the
+license is good (owner, 2026-12-30, after asking two independent agents).
+
+- The license in the database names the place in use. A place becomes the
+  license only after Freemius says yes to it, so a try that fails never
+  touches a license that works.
+- The other places are to be given back. The app tries right away, when it
+  starts, and every hour while any is left. In the background it only gives
+  places back; it never turns one into a license.
+- Before a new place is taken with a key, the unused ones with that key are
+  given back. If Freemius doesn't answer, no new one is taken.
+- "Remove this Mac" and the switch to the free route don't wait for Freemius.
+
+What remains:
+
+- If Freemius's answer to an activation is lost, or the app stops or can't
+  save it, a place is taken that the app can't find. Delete all data without
+  a connection, or never opening the app again, can also leave one taken.
+  Freemius's help says that customers can remove a computer in its
+  portal. How it names each computer there is still to be seen.
+- While Freemius can't be reached, someone new can't start on the paid route.
+  They can try again later or use the free one.
+
+Still to see in the sandbox:
+
+- what a key says after its subscription is canceled, refunded, or misses a
+  payment, and at the end of a trial and of a paid period
+- how someone pays once a trial has ended, and whether their key stays the
+  same (it decides whether the banner's Renew on Freemius leads anywhere)
+- whether a 100% discount code gives a key that lasts
+- whether a second trial is refused for the same customer
+- what the customer portal shows, how to cancel there, and whether someone can
+  tell their computers apart and remove one
+
+Before the first paid beta: give the store a support address of its own,
+since Freemius shows it to customers.
+
 ### Changing the store
 
-The app takes the store's name from one place, so that Polar can be replaced
+The app takes the store's name from one place, so that a store can be replaced
 if it can't be used (owner, 2026-12-28). One store is built in at a time.
 `mail_core::license::store` says what the app needs from it, and
-`mail_core::license::polar` is Polar's version: its requests, its name, what
-its keys look like, and the settings a build is given. The screens take the
-name from there (`STORE_NAME`).
+`mail_core::license::freemius` is Freemius's version: its requests, its name,
+what its keys look like, and the settings a build is given. The screens take
+the name from there (`STORE_NAME`).
 
 A store has to offer license checks that need no secret (there is no server
 to keep one on), an activation for each computer, an answer that tells "no"
 apart from an outage, and a customer portal.
 
 To move to another store, write its module and name it in `store.rs`, then
-change what is still Polar's:
+change what is still Freemius's:
 
-- the price lookup in `scripts/paid-client.sh`, the `PAID_POLAR_…` settings
-  in `.github/workflows/release.yml`, and their steps in `docs/DEVELOPMENT.md`
+- the price lookup in `scripts/paid-client.sh`, and the `PAID_STORE_…` steps in
+  `docs/DEVELOPMENT.md`
 - screen text that depends on the store: where the license key is shown, the
   trial without a card, prices in US dollars, renewing in the portal, and
   what the store receives (Settings → Privacy)
-- how a pasted key is cleaned up (`bare` in `license/mod.rs`), if the new
-  store's keys can end in punctuation
 - how soon the app asks again when someone comes back from paying
-- the keychain entry: if the new module uses another, deleting the app's data
-  must still delete Polar's
-- the tests that answer as Polar does, and the ones that expect its name
-- internal names and comments, such as `polarUse` in Settings → Privacy
-- this file, and the website's terms and privacy policy once they name Polar
+- the keychain entry: if the new module uses another, deleting the app's
+  data must still delete the old one, once a release has used it (`forget`
+  in `license/mod.rs`)
+- the tests that answer as Freemius does, and the ones that expect its name
+- this file, and the website's terms and privacy policy once they name the
+  store
 
 A license is saved with the API address and seller ID it was activated with,
 and a build with a different address or seller ID ignores it and doesn't send
-its key. The store's name isn't saved, so the new store must differ from Polar
-in one of the two.
+its key. The store's name isn't saved, so the new store must differ from the
+old one in one of the two.
 
 ### What's new
 
@@ -366,30 +438,30 @@ in one of the two.
 |---|---|---|
 | Where the secret lives | In the official app, obfuscated, used only with a valid license; rotation as the backstop | A server of ours doing the token exchange: every paid user's refresh token would pass through it, which breaks "only Google and your computer", likely changes the CASA assessment, and adds a service that must stay up |
 | Which client betas carry | A beta client in the same verified project, its secret rotated whenever wanted, up to every beta | The stable client: its secret would be public from the first paid beta, and rotating it per beta would mean rotating the stable secret, which paying users depend on, with every beta |
-| Offline grace | 7 days from the last check | 30 days (a lapsed or shared key works for a month); paid-through date only (strict, needs a check near renewal) |
+| Offline grace | 7 days from the last yes | 30 days (a lapsed or shared key works for a month); paid-through date only (strict, needs a check near renewal) |
 | When a subscription ends | Pause sync and sending, keep mail, offer Renew or own credentials | Sign accounts out: cleaner, but the cache feels lost until they choose |
 | Rotation overlap | 30 days | 7 days (more slow updaters hit the message); 90 days (a leaked secret works for a season) |
 | Rotation schedule | Every 6 months | Every 3 months (a rotation every other release); yearly with CASA (copies last longer) |
 | Old tokens on a switch | Revoke with Google | Forget locally only: the old client stays listed in the person's Google account |
 | Trial | 14 days, no card | A card up front converts by habit, which is the pushy pattern to avoid |
 | Devices per license | 3 | 2: tighter against sharing, more "out of activations" emails |
-| Free licenses | 100% discount codes | Keys granted by hand: depends on Polar allowing it, and a second path |
+| Free licenses | 100% discount codes | Keys granted by hand: depends on Freemius allowing it, and a second path |
+| An activation Freemius didn't confirm | A list of places in the keychain, apart from the license | Saved as the license, waiting for its first yes: one license can't hold a working one and a new try. In memory only: quitting loses the place. 7 days' access at once: someone could finish setting up on a key that turns out to have ended |
 | Accounts per app | All on one route | Mixed: flexible, but narrow uses and harder to explain |
 | Version | 1.0.0 | Another 0.x minor: taking money is when people expect stability |
 
 ## Open questions
 
 - Whether a fully discounted "forever" subscription keeps its license key
-  once the trial ends (the sandbox's trial ends 2026-12-30). It issues one.
+  once the trial ends. Polar's sandbox issued one (2026-12-16); this hasn't
+  been tried on Freemius yet.
 - What's new's own open questions (its roadmap item lists them).
 
 ## Sources
 
 - Google, [Setting up OAuth 2.0](https://support.google.com/cloud/answer/6158849):
   client secret rotation.
-- Polar, [Trials](https://polar.sh/docs/features/trials): trials without a
-  card and the "trial ended" state.
-- Polar, [License keys](https://polar.sh/docs/features/benefits/license-keys):
-  validation, activations, revoked when a subscription ends.
-- Polar, [Discounts](https://polar.sh/docs/features/discounts): the
-  "forever" duration.
+- Freemius, [Integrating license key activation](https://freemius.com/help/documentation/saas/integrating-license-key-activation/):
+  activating, checking and removing a computer without a secret.
+- Freemius, [Testing](https://freemius.com/help/documentation/checkout/integration/testing/):
+  the sandbox and its test cards.

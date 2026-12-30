@@ -715,7 +715,7 @@ CREATE TABLE IF NOT EXISTS license (
 );
 "#;
 
-/// What Settings → Subscription shows of the license, from Polar's last
+/// What Settings → Subscription shows of the license, from the store's last
 /// yes: the email address it was bought with, and how many computers it
 /// covers (NULL: not known, or no limit).
 pub const MIGRATION_V37: &str = r#"
