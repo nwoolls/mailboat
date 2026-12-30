@@ -14686,6 +14686,7 @@ Releasing).*
       20 seconds after it opened. One was the copy an update had just
       started, but two came after an ordinary start from the dock. Each time
       the app was already closing.
+      Fedora keeps a record of crashes too, and has none of this one.
       Not reproduced: 19 closes in demo mode (9 with an email open) and 9 of
       the real app, all started from a terminal, were clean.
       The one report still there says `SIGSEGV`, a bad memory access. It
@@ -14694,20 +14695,34 @@ Releasing).*
       memory" is probably about the size of the crash dump, since WebKit
       reserves about 71 GB of addresses and uses a small part of it. So the
       report has no dump, and nothing says where it crashed.
-      To do: get a stack trace (install `systemd-coredump` in the VM, then
-      use the app from the dock until it happens again), and look for the
+      To do: get a stack trace (`systemd-coredump` is in the VM since
+      2026-12-30, so `coredumpctl list` shows the next one), and look for the
       same crash in WebKitGTK's and Tauri's trackers. If it is WebKit
       crashing as the app's process goes away, closing the web view before
       the app exits may avoid it.
 
-- [ ] On Ubuntu, the app uses the processor while nobody touches it *(found
-      with 0.7.0-beta.7 in the Ubuntu VM, 2026-12-30)*. With a real account
-      it kept a good part of one core busy, mostly in the web view, half a
-      minute after it opened and for as long as it was watched. The demo, left
-      alone the same way, used almost none. The system's log shows high use
-      over some long runs too, and little over another.
-      To do: find what keeps drawing or running (an animation, a sync state
-      that changes all the time), and check the Mac and Windows for the same.
+- [ ] On Linux, the app uses the processor while nobody touches it *(found
+      with 0.7.0-beta.7 in the Ubuntu and Fedora VMs, 2026-12-30)*. With a
+      real account it kept a good part of one core busy, mostly in the web
+      view, for as long as it was watched. On Fedora it did so even with its
+      window fully covered. The demo's Inbox, left alone the same way on
+      Ubuntu, used almost none.
+      The likely cause is the glow behind an empty list, which was on screen
+      on Fedora. `PixelGlow.tsx` draws all of it again on every frame and
+      never stops, even when nothing in it moves. Not measured yet with the
+      glow on and off.
+      To do: measure that, on the Mac and Windows too. Then stop drawing once
+      the glow stands still, and look at the other animated styles
+      (`AsciiGlow.tsx`, the toys) for the same.
+
+- [ ] On KDE, the window's title bar shows Wayland's own icon instead of the
+      app's *(found with 0.7.0-beta.7 in the Fedora VM, 2026-12-30)*. The
+      taskbar and the notifications show the right one. It is the same
+      started from a terminal or through the menu entry. Probably the menu
+      entry's file name (`Mailboat.desktop`) doesn't match the name the
+      window gives itself, which looks to be `mailboat`; not confirmed.
+      To do: check the window's name in KDE, and make the two match without
+      breaking the taskbar pin or the default email app setting.
 
 ### If there's room
 
@@ -15210,7 +15225,7 @@ shouldn't wait for one, it moves out again, with a note.*
       here and with the app's own Reply (R).
       Demo mode shows it: the answer to a reply, and the sign-in code that
       arrives after 45 seconds, each bring a real notification.
-- [ ] Try the notification buttons on each system *(owner, from the item
+- [x] Try the notification buttons on each system *(owner, from the item
       above)*: on the Mac (also with the window closed, and with the network
       off), in the Windows VM (also from the notification center) and on
       Linux. Tests cover the Linux buttons against a stand-in service, and
@@ -15224,7 +15239,9 @@ shouldn't wait for one, it moves out again, with a note.*
       itself work from the notification list, and Reply works on the banner
       with the window minimized. Closing the window there quits the app, and
       its notifications go away with it.
-      Left: Fedora.
+      On Fedora (KDE) the three buttons and View, which is KDE's click on
+      the notification, work from the notification list, and a click on the
+      banner brings back a minimized window on the right conversation.
 
 - [x] Warn about a suspicious sender *(app survey, owner, 2026-12-28;
       "Phishing warnings" in the notes under "Later / unscheduled" → From

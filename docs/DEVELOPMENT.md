@@ -1303,6 +1303,10 @@ Rules:
 - Never open the real mail cache from another program while the app runs, not
   even read-only: it crashed 0.7.0-beta.7. Read a copy made while the app is
   closed.
+- While the real app is open, never type without a picture first that shows
+  another window in front. The tool only knows that the VM is in front, not
+  which window inside it. A command meant for the terminal once went into
+  the real app and saved a draft (2026-12-30).
 - Pictures of real mail stay in the session's temporary folder and are
   deleted after the check.
 
@@ -1366,10 +1370,22 @@ Center can be pressed, which is still to be tried from a script.
    opens the notification list, where the arrow on a notification unfolds the
    app's notifications and shows the buttons. The list stays open after a
    button is pressed, and a second click on the clock closes it.
-4. To see whether something crashed, look in `/var/crash` and
-   `/var/log/apport.log`. `journalctl` shows when the app started from the
-   dock and when it ended. Read only a crash report's first lines: a memory
-   dump can hold real mail.
+4. To see whether something crashed, run `coredumpctl list`. Crashes from
+   before 2026-12-30 are in `/var/log/apport.log`. `journalctl` shows when the
+   app started from the dock and when it ended. Read only the stack trace: a
+   memory dump can hold real mail.
+
+**In the Fedora VM** (KDE).
+
+1. Update from the app, or install the `aarch64.rpm` file with `dnf`, and
+   check it with `rpm -q mailboat`.
+2. Start the demo as on Ubuntu. The real app may open maximized, so its close
+   button isn't where the demo's is.
+3. A banner shows its buttons right away. The bell in the tray opens the
+   notification list, but hides when nothing is new; it's then under the
+   arrow beside the clock, as Notifications. View is KDE's name for a click
+   on the notification. Real mail's notifications from before are in the
+   same list, and it shows only a few until "Show more" is clicked.
 
 **What to check for notifications**, on each system: Archive, Mark as read
 and Reply, once with the window open and once with it closed; the same from
