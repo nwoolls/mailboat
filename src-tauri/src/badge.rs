@@ -33,6 +33,8 @@ pub fn watch(app: AppHandle, db: Arc<Db>) {
         let mut shown = None;
         loop {
             tick.tick().await;
+            #[cfg(windows)]
+            crate::tray::update(&app);
             let resend = RESEND.load(Ordering::Relaxed);
             let Ok(version) = write_version(&db) else {
                 continue;

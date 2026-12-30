@@ -6,8 +6,8 @@
 //! icon says there's unread mail, counted as the Dock's badge is (`badge`).
 //!
 //! The icon being there is what `keep_running` goes by, so if Windows
-//! refuses it, closing the window quits and the app is never left running
-//! out of reach.
+//! refuses it, closing the window quits. Should the icon go later (Explorer
+//! ended), starting the app again shows the window.
 
 // Off Windows only the tests use this module.
 #![cfg_attr(not(windows), allow(dead_code))]
@@ -44,11 +44,12 @@ fn with_dot(rgba: &[u8], size: u32) -> Vec<u8> {
 }
 
 #[cfg(windows)]
-pub use icon::{follow, is_shown, say_still_running, set_unread};
+pub use icon::{follow, is_there, say_still_running, set_unread, update};
 
 #[cfg(windows)]
 mod icon {
     use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Once;
 
     use mail_core::brand;
     use mail_core::mail::notify::Notice;
@@ -67,9 +68,12 @@ mod icon {
 
     /// Whether there's unread mail, for an icon that comes later.
     static UNREAD: AtomicBool = AtomicBool::new(false);
+    /// Whether the icon was last drawn with the dot. Windows can refuse a
+    /// change (while Explorer starts again, say), so the two can differ.
+    static DOTTED: AtomicBool = AtomicBool::new(false);
 
-    fn picture() -> Image<'static> {
-        if UNREAD.load(Ordering::Relaxed) {
+    fn picture(unread: bool) -> Image<'static> {
+        if unread {
             Image::new_owned(
                 super::with_dot(ICON.rgba(), ICON.width()),
                 ICON.width(),
@@ -80,9 +84,25 @@ mod icon {
         }
     }
 
-    /// Whether the icon is there, so the window can go.
-    pub fn is_shown(app: &AppHandle) -> bool {
-        app.tray_by_id(ID).is_some()
+    /// Draws the icon as it should be. False when Windows has no such icon:
+    /// Tauri's own stays even when Windows refused to add it, and changing
+    /// it is what tells. On the main thread.
+    fn draw(app: &AppHandle) -> bool {
+        let Some(tray) = app.tray_by_id(ID) else {
+            return false;
+        };
+        let unread = UNREAD.load(Ordering::Relaxed);
+        let drawn = tray.set_icon(Some(picture(unread))).is_ok();
+        if drawn {
+            DOTTED.store(unread, Ordering::Relaxed);
+        }
+        drawn
+    }
+
+    /// Whether Windows has the icon, so the window can go. On the main
+    /// thread.
+    pub fn is_there(app: &AppHandle) -> bool {
+        draw(app)
     }
 
     /// Shows the icon or takes it away, as the setting says. Best effort.
@@ -91,14 +111,14 @@ mod icon {
         let _ = app.run_on_main_thread(move || {
             if !on {
                 handle.remove_tray_by_id(ID);
-                // Turned off by a reset while the window was closed: nothing
-                // else would bring it back.
+                // Turned off by "Delete all data" after the window closed: the
+                // icon can't bring it back any more.
                 if let Some(window) = handle.get_webview_window("main") {
                     if !window.is_visible().unwrap_or(true) {
                         show_window(&handle);
                     }
                 }
-            } else if !is_shown(&handle) {
+            } else if handle.tray_by_id(ID).is_none() {
                 if let Err(e) = add(&handle) {
                     eprintln!("no icon in the notification area: {e}");
                 }
@@ -117,16 +137,21 @@ mod icon {
         let quit = MenuItem::with_id(app, QUIT, "Quit", true, None::<&str>)?;
         let menu = Menu::with_items(app, &[&open, &PredefinedMenuItem::separator(app)?, &quit])?;
         make_first_bold(&menu);
-        TrayIconBuilder::with_id(ID)
-            .icon(picture())
-            .tooltip(brand::NAME)
-            .menu(&menu)
-            .show_menu_on_left_click(false)
-            .on_menu_event(|app, event| match event.id().as_ref() {
+        // Once: Tauri keeps a menu's listener when its icon goes.
+        static LISTEN: Once = Once::new();
+        LISTEN.call_once(|| {
+            app.on_menu_event(|app, event| match event.id().as_ref() {
                 OPEN => show_window(app),
                 QUIT => app.exit(0),
                 _ => {}
-            })
+            });
+        });
+        let unread = UNREAD.load(Ordering::Relaxed);
+        TrayIconBuilder::with_id(ID)
+            .icon(picture(unread))
+            .tooltip(brand::NAME)
+            .menu(&menu)
+            .show_menu_on_left_click(false)
             .on_tray_icon_event(|tray, event| {
                 if let TrayIconEvent::Click {
                     button: MouseButton::Left,
@@ -138,6 +163,7 @@ mod icon {
                 }
             })
             .build(app)?;
+        DOTTED.store(unread, Ordering::Relaxed);
         Ok(())
     }
 
@@ -152,14 +178,21 @@ mod icon {
     }
 
     pub fn set_unread(app: &AppHandle, unread: bool) {
-        if UNREAD.swap(unread, Ordering::Relaxed) == unread {
+        UNREAD.store(unread, Ordering::Relaxed);
+        update(app);
+    }
+
+    /// Adds or takes away the dot if it isn't as it should be. Called every
+    /// second, so a change Windows refused is tried again.
+    pub fn update(app: &AppHandle) {
+        if UNREAD.load(Ordering::Relaxed) == DOTTED.load(Ordering::Relaxed)
+            || app.tray_by_id(ID).is_none()
+        {
             return;
         }
         let handle = app.clone();
         let _ = app.run_on_main_thread(move || {
-            if let Some(tray) = handle.tray_by_id(ID) {
-                let _ = tray.set_icon(Some(picture()));
-            }
+            draw(&handle);
         });
     }
 

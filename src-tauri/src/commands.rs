@@ -479,6 +479,13 @@ async fn delete_everything(
     crate::license::forget(&state.db, state.secrets.as_ref()).await?;
     state.todoist.disconnect().await?;
     erase::erase_all(&mut state.db.conn())?;
+    // What Rust shows of the settings it just lost: here, as a later step can
+    // fail.
+    let defaults = AppSettings::default();
+    crate::theme::apply(app, defaults.theme);
+    crate::dock::set_icon(app, crate::app_icon::png(defaults.app_icon.as_deref()));
+    #[cfg(windows)]
+    crate::tray::follow(app, defaults.keep_running);
     state.suspicious.forget();
     // A cache set aside after its key was lost goes too.
     tauri::Manager::state::<crate::startup::Startup>(app).forget_reset()?;
@@ -508,12 +515,6 @@ async fn delete_everything(
         .clear()
         .map_err(|e| CoreError::Other(format!("empty the sync log: {e}")))?;
     crate::notifications::clear_all();
-    // What Rust shows of the settings it just lost.
-    let defaults = AppSettings::default();
-    crate::theme::apply(app, defaults.theme);
-    crate::dock::set_icon(app, crate::app_icon::png(defaults.app_icon.as_deref()));
-    #[cfg(windows)]
-    crate::tray::follow(app, defaults.keep_running);
     Ok(())
 }
 

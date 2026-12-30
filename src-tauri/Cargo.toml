@@ -76,7 +76,8 @@ gtk = "0.19"
 [target.'cfg(windows)'.dependencies]
 # The app's icon in the notification area (src/tray.rs), Tauri's own. Only
 # here: on Linux the feature needs a system library the packages don't list.
-tauri = { version = "2", features = ["tray-icon"] }
+# Tauri's build tool copies the first feature here from the entry above.
+tauri = { version = "2", features = ["macos-private-api", "tray-icon"] }
 # New-mail notifications that report a click or a button, also from the
 # notification center (src/notifications.rs). Already in the build through
 # the notification plugin, at the same version.

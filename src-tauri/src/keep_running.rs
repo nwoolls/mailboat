@@ -113,7 +113,7 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
     #[cfg(windows)]
     if let WindowEvent::CloseRequested { api, .. } = event {
         let app = window.app_handle();
-        if window.label() != "main" || !crate::tray::is_shown(app) {
+        if window.label() != "main" || !crate::tray::is_there(app) {
             return;
         }
         api.prevent_close();

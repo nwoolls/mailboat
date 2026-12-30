@@ -801,36 +801,55 @@ export function NotificationsSection() {
           </Row>
         )}
       </Group>
-      <Group title={PLATFORM === "linux" ? "Dock or launcher" : "Dock"}>
-        <Row
-          label="Unread count"
-          description={
-            PLATFORM === "linux"
-              ? "The same count as the sidebar. Some desktops don’t show a count."
-              : "The same count as the sidebar."
-          }
-        >
-          <Segmented
-            label={PLATFORM === "linux" ? "Unread count" : "Unread count on the Dock"}
-            value={settings?.dockBadge ?? "inbox"}
-            options={DOCK_BADGES}
-            disabled={!settings}
-            onChange={(dockBadge) =>
-              settings &&
-              save.mutate(
-                { ...settings, dockBadge },
-                {
-                  onError: (e) =>
-                    showToast({ tone: "error", message: `Couldn’t save: ${errorText(e)}` }),
-                },
-              )
-            }
-          />
-        </Row>
-      </Group>
+      {/* On Windows it's the dot on the notification-area icon, which is only
+          there while the app keeps running. */}
+      {(PLATFORM !== "windows" || settings?.keepRunning) && (
+        <Group title={UNREAD_MARK.group}>
+          <Row label={UNREAD_MARK.row} description={UNREAD_MARK.description}>
+            <Segmented
+              label={UNREAD_MARK.control}
+              value={settings?.dockBadge ?? "inbox"}
+              options={DOCK_BADGES}
+              disabled={!settings}
+              onChange={(dockBadge) =>
+                settings &&
+                save.mutate(
+                  { ...settings, dockBadge },
+                  {
+                    onError: (e) =>
+                      showToast({ tone: "error", message: `Couldn’t save: ${errorText(e)}` }),
+                  },
+                )
+              }
+            />
+          </Row>
+        </Group>
+      )}
     </>
   );
 }
+
+/** The unread mark outside the window: a count, or on Windows a dot. */
+const UNREAD_MARK = {
+  mac: {
+    group: "Dock",
+    row: "Unread count",
+    description: "The same count as the sidebar.",
+    control: "Unread count on the Dock",
+  },
+  windows: {
+    group: "Notification area",
+    row: "Unread dot",
+    description: "Shows on the icon when there’s unread mail.",
+    control: "Unread dot in the notification area",
+  },
+  linux: {
+    group: "Dock or launcher",
+    row: "Unread count",
+    description: "The same count as the sidebar. Some desktops don’t show a count.",
+    control: "Unread count",
+  },
+}[PLATFORM];
 
 const NOTIFICATION_CONTENT: { value: NotificationContent; label: string }[] = [
   { value: "everything", label: "Everything" },
