@@ -14737,7 +14737,8 @@ Releasing).*
         Delete all data). The AI lines name filling in an event. The feature
         card and the `docs/FEATURES.md` line can cover tasks and events
         together. All of it shows in demo mode: right-click "Reminder: your
-        cleaning on Thursday" and choose Create an event….
+        cleaning on Thursday" and choose Create an event…. An event can be
+        over several days: "Your stay at Casa Azul" shows one.
       - To Reply and Waiting: a feature card and a `docs/FEATURES.md` line.
         Nothing new leaves the computer. The policy's list of what is stored
         may need the emails you dismissed (Gmail's ID of each, deleted with
@@ -14819,12 +14820,20 @@ shouldn't wait for one, it moves out again, with a note.*
       shows them. Items in More show their shortcut keys. Print is still
       only in More, not in the right-click menu.
 
-- [ ] Calendar events over several days *(owner, 2026-12-28; follows
+- [x] Calendar events over several days *(owner, 2026-12-28; follows
       0.7.0's "Create a calendar event from an email")*. The form has one
       day, so for "16–23 May" AI fills in only the first. It needs an end
       date in the form, in the saved event and on the email's line, and AI
       reading the last day of a range. Mockup first.
       *(moved from "Later / unscheduled", owner, 2026-12-28)*
+      Built on 2026-12-29, from the mockup the owner picked (a Starts and an
+      Ends row, always there). Moving the first day moves the last with it,
+      and moving the start time moves the end. An end earlier than the start
+      on the same day puts the last day on the next one, in place of the
+      "Ends the next day" note. The app reads the range from the email itself
+      ("16–23 May", "May 30 to June 2", "Friday 6 pm to Sunday 2 pm") when AI
+      fills in the form, in English only. Demo mode has one in "Your stay at
+      Casa Azul". Still to try on a real Google Calendar.
 
 - [x] Leave an account out of the unified folders *(owner, 2026-12-23)*:
       a setting per account in Settings → Accounts. The account keeps

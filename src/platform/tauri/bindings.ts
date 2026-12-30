@@ -1698,6 +1698,7 @@ export type EmailEvent = {
 	id: EmailEventId,
 	title: string,
 	date: string,
+	lastDate: string,
 	hours: Hours | null,
 	place: string,
 	/**
@@ -1751,11 +1752,16 @@ export type EventFields = {
 	title: string | null,
 	/**  `YYYY-MM-DD`. */
 	date: string | null,
+	/**  The day it ends, when it goes on over several: later than `date`. */
+	lastDate: string | null,
 	/**  `HH:MM`. Without a date, the email gives a time but no sure day. */
 	start: string | null,
 	/**  `HH:MM`, only with a start. */
 	end: string | null,
-	/**  The email names a day and no time at all. */
+	/**
+	 *  The email names a day and no time at all, or several days without the
+	 *  times they start and end.
+	 */
 	allDay: boolean,
 	place: string | null,
 	notes: string | null,
@@ -1811,8 +1817,8 @@ export type FillProgress = {
 };
 
 /**
- *  When in its day an event is, as `HH:MM` on this computer's clock. One
- *  that ends before it starts ends the next day.
+ *  When an event starts on its first day and ends on its last, as `HH:MM` on
+ *  this computer's clock.
  */
 export type Hours = {
 	start: string,
@@ -2417,8 +2423,10 @@ export type MovedEmail = {
 export type NewEmailEvent = {
 	messageId: MessageId,
 	title: string,
-	/**  `YYYY-MM-DD`. */
+	/**  The first day, `YYYY-MM-DD`. */
 	date: string,
+	/**  The last day, the same one for most. */
+	lastDate: string,
 	/**  `None`: all day. */
 	hours: Hours | null,
 	place: string,
