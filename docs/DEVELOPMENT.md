@@ -1116,8 +1116,11 @@ While beta mode is on, every pull request still adds a changeset, as always.
    says `"mode": "exit"` and the repository looks as if beta mode were off.
 3. Run `bun run version-packages`. It makes `0.2.0` from every changeset,
    betas included, and writes the `## 0.2.0` section of `CHANGELOG.md`. It
-   is the release notes: curate it (below), starting from the betas'
-   curated sections, since it lists every changeset again. Change the version in `README.md` (the notice near the top,
+   is the release notes: curate it (below) for people coming from the last
+   stable version, with the betas' curated sections as the source of the
+   wording, since it lists every changeset again. A feature improved over
+   several betas is one entry, and a bug that only betas had isn't listed.
+   Change the version in `README.md` (the notice near the top,
    `Version 0.2.1 is out, …`), and for a new major or minor version also the
    one on the home page (the chip at the top of `website/index.html`,
    `v0.2 · …`): `bun run check` fails until both match `package.json`.
@@ -1153,19 +1156,29 @@ notes for people:
   every line that describes a fix, however the changeset words it: read its
   roadmap entry and pull request for when the problem came in, and if they
   don't say, look at the code in the release before this one
-  (`git show "v<version>:<file>"`). For a beta, compare with the version
-  before it, beta or stable. For a stable release, compare with the last
-  stable one, so a problem that only betas had is left out too. If only part
+  (`git show "v<version>:<file>"`). For a beta, that is the version before
+  it, beta or stable. For a stable release, it is the last stable one (next
+  item). If only part
   of a fix was in an earlier release, describe only that part (owner,
   2026-12-30: 0.7.0-beta.7's draft listed a freeze that came in after beta.6
   and was fixed before beta.7).
-- For a stable release, roll each feature up across its betas: one entry
-  that describes it as it ships, not one per beta. If a feature came in
-  beta.0, was fixed in beta.1 and gained an option in beta.3, the stable
-  notes have one entry for it with the option in it, and the fix drops out
-  (people on the stable channel never saw the problem).
-  Roll up only what the changesets show to be the same feature; when that
-  isn't clear, keep the entries apart (owner, 2026-11-29).
+- Write a stable release's notes for someone who has only used the last
+  stable version and never saw a beta (owner, 2026-11-29 and 2026-12-30):
+  - One entry for each feature, describing it as it ships. A feature that
+    came in one beta and was improved in a later one is not two entries: if
+    it came in beta.0 and gained an option in beta.3, its one entry has the
+    option in it.
+  - No fix to a problem that only betas had. If a bug came in with beta.1
+    and was fixed in beta.2, it is left out, though beta.2's notes rightly
+    listed it, and even if it was in something older than the betas.
+  - The betas' curated sections are where the wording comes from, not a list
+    to join together. Before committing, go through the finished section
+    line by line: for a fix or an improvement, check that the last stable
+    version had the problem or the feature (`git show "v<version>:<file>"`).
+    If it didn't, drop the fix, or move the improvement into the feature's
+    entry.
+  - Roll up only what the changesets show to be the same feature; when that
+    isn't clear, keep the entries apart.
 - Keep every change people can see or rely on, with its facts: names of
   settings and menus, shortcuts, defaults, platforms. Add nothing the
   changesets don't say.

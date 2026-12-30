@@ -290,7 +290,10 @@ older sections of `CHANGELOG.md` by hand, except for the test releases
 0.0.1 and 0.0.2 (decided 2026-11-05), which have no generated bump. The
 section `version-packages` writes is curated on the release branch into
 notes for people (grouped, merged, and with every fix checked against the
-release before, so a problem no release had is left out): see
+release before, so a problem no release had is left out). A stable
+release's notes are for someone who never used a beta: one entry for a
+feature that several betas built up, and no fix to a problem that only betas
+had (owner, 2026-12-30). See
 `docs/DEVELOPMENT.md` → Releasing → Curating the release notes.
 
 ### Releases
