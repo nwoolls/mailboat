@@ -7414,6 +7414,32 @@ the way, and one bug in the app caused flaky failures; all three are in
         this file, and without the key two of its tests fail every time (8
         of 8). The file passed 45 of 45 (5 repeats) and 9 of 9 on the
         slowed page.
+      - 2026-12-30, CI on `main` after #638 (docs only), browser tests
+        part 3 of 3
+        ([run](https://github.com/nwoolls/mailboat/actions/runs/52817025328)):
+        "Undo takes it back, and a failed one goes with the reason" timed
+        out on the same click, with #637's fix in; the other 296 passed.
+        The call log has the same steps as #635's: "element is not
+        stable", the reply bar in the way, then "element is not visible"
+        until the end. The job wasn't run again.
+      - Fixed 2026-12-30 (branch `flaky-smiley-growing`), in the test. The
+        buttons come 80 ms after the hover and grow for 180 ms, in CSS,
+        and the test's 500 ms on the page's fake clock doesn't move CSS
+        on. On a busy page the click found the smiley still growing.
+        Playwright then tries again, and first scrolls the button to the
+        reader's bottom edge (from 2013 to 1607 in CI's trace). There the
+        reply bar covers it, and the header is no longer under the
+        pointer, so the smiley hides. #635's failure has the same steps,
+        so this was probably its cause too; the late scroll fixed in #637
+        was a second way to lose the smiley. The tests now wait for the
+        buttons to stop growing (`buttonsGrown`), and the buttons always
+        grow slowly in this file (600 ms): without the wait, 7 of its 9
+        tests fail with CI's error. With it, the file passed 45 of 45 (5
+        repeats, 4 workers) and 9 of 9 on the slowed page. "clicking ⋯
+        again closes its menu" (`email-actions.spec.ts`) also clicks
+        straight after a hover, but passed 4 of 4 with the slow growth,
+        so it wasn't changed.
+
 - [ ] `subscription-ended.spec.ts`: "without a checkout in this build,
       there's no subscribing again" (line 140).
       - 2026-12-30, local run on branch `freemius-store` with
