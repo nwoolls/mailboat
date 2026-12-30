@@ -14525,6 +14525,24 @@ Releasing).*
       every account shown in All accounts, scroll a folder there to its end
       and open another folder.
 
+- [x] The note above a conversation in To Reply or Waiting is narrower than
+      the emails below it *(owner, 2026-12-30)*. It lined up with the
+      subject above it, but it has a background, so it looked out of place
+      between the subject and the cards.
+      Fixed on 2026-12-30: it has the same edges, border and side padding as
+      the AI summary and the emails, and so does the note on a muted
+      conversation.
+- [x] In demo mode on a Mac, a notification's Archive says the conversation
+      is no longer in the app *(owner, 2026-12-30)*. A demo account's ID has
+      a colon in it, which the app took for the end of the ID when it read
+      the notification back. A click, Reply and Mark as read had the same
+      problem. Google's own account IDs are digits only, so real mail was
+      never affected.
+      Fixed on 2026-12-30: the app splits the two IDs at the last colon.
+      Conversation IDs in the demo also differ from one run to the next, so
+      a notification left from an earlier run can't open another
+      conversation.
+
 ### If there's room
 
 - [x] Contact photos next to people. The People API returns contacts'

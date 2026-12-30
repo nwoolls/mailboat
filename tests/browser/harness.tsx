@@ -2657,6 +2657,7 @@ const answer = (cmd: string, args: unknown): unknown => {
           id,
           unread,
           nudge: nudgeOf(id),
+          muted: shellChanges.get(id)?.muted ?? detail.thread.muted,
           inInbox: shellChanges.get(id)?.inInbox ?? row?.inInbox ?? detail.thread.inInbox,
           accountId,
         },

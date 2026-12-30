@@ -160,14 +160,12 @@ fn identifier(seq: u64, about: Option<&About>) -> String {
 
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn about_of(identifier: &str) -> Option<About> {
-    let mut parts = identifier.splitn(4, ':');
-    if parts.next() != Some("mail") {
-        return None;
-    }
-    parts.next()?;
+    let (_, about) = identifier.strip_prefix("mail:")?.split_once(':')?;
+    // From the end: a demo account's ID has a colon of its own.
+    let (google_sub, gmail_thread_id) = about.rsplit_once(':')?;
     Some(About {
-        google_sub: parts.next()?.to_string(),
-        gmail_thread_id: parts.next()?.to_string(),
+        google_sub: google_sub.to_string(),
+        gmail_thread_id: gmail_thread_id.to_string(),
     })
 }
 
@@ -2666,6 +2664,12 @@ mod tests {
     #[test]
     fn a_notification_remembers_its_conversation() {
         assert_eq!(about_of(&identifier(3, Some(&about(42)))), Some(about(42)));
+        // A demo account's ID.
+        let demo = About {
+            google_sub: "demo:alex@rivera.example".into(),
+            gmail_thread_id: "18f0a1".into(),
+        };
+        assert_eq!(about_of(&identifier(0, Some(&demo))), Some(demo));
         assert_eq!(about_of(&identifier(4, None)), None);
         assert_eq!(about_of("someone-else:1:1:42"), None);
         // From an earlier version, with a row number.

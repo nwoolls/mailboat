@@ -83,14 +83,16 @@ pub(crate) struct Mailbox {
 }
 
 impl Mailbox {
-    pub fn new(email: &str, name: &str, seed: u64) -> Self {
+    pub fn new(email: &str, name: &str, seed: u64, started_ms: u64) -> Self {
         Self {
             email: email.to_string(),
             name: name.to_string(),
             history_id: 1000,
             // Accounts get their own ID ranges, like real Gmail IDs that
             // just happen to differ (and could collide: the app copes).
-            next_id: 0x18f0_0000_0000_0000 + seed * 0x1_0000_0000,
+            // They start from the time, so a notification left from an earlier
+            // run of the demo never names one of this run's conversations.
+            next_id: 0x18f0_0000_0000_0000 + (seed << 44) + ((started_ms & 0xffff_ffff) << 12),
             ..Default::default()
         }
     }
@@ -673,4 +675,23 @@ fn escape(s: &str) -> String {
         .replace('>', "&gt;")
         .replace('"', "&quot;")
         .replace('\'', "&#39;")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ids_differ_between_accounts_and_from_one_run_to_the_next() {
+        let ids = |account, started_ms| {
+            let mut mailbox = Mailbox::new("alex@rivera.example", "Alex", account, started_ms);
+            (0..100).map(|_| mailbox.new_id()).collect::<BTreeSet<_>>()
+        };
+        let first = ids(0, 1_798_600_000_000);
+        for other in [ids(0, 1_798_600_000_001), ids(1, 1_798_600_000_000)] {
+            assert!(first.is_disjoint(&other));
+        }
+        // As long as Gmail's.
+        assert!(first.iter().all(|id| id.len() == 16));
+    }
 }
