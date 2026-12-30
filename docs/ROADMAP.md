@@ -14639,10 +14639,11 @@ Releasing).*
       app *(found with 0.7.0-beta.7 on the Mac, 2026-12-30)*. After opening
       the cache, `Db::open_at` sets the permissions of the database and its
       `-wal` and `-shm` files (`owner_only::file`), which opens and closes
-      each one. On macOS and Linux, closing any copy of a file drops every
+      each one. On macOS and Linux, closing a file once drops every
       lock the process holds on it, SQLite's included. The next program to
-      open the cache then takes itself for the only one and resets the
-      `-shm` file while the app is reading it (`SIGBUS`). A second program
+      open the cache then finds no locks, concludes that no other program
+      has it open, and resets the `-shm` file while the app is reading it
+      (`SIGBUS`). A second program
       that writes could also damage the cache. It has been there since
       0.3.0. Reproduced on the Mac with made-up data: it needs a cache that
       already exists, not a new one, and goes away without the permissions
@@ -14689,9 +14690,8 @@ Releasing).*
       2026-12-30)*. Ubuntu then says "WebKitWebProcess closed unexpectedly".
       Its logs hold five of these crashes since 2026-11-25. Each of the four
       that could be matched to a run of the app came as it was closed, 11 to
-      20 seconds after it opened. One was the copy an update had just
-      started, but two came after an ordinary start from the dock. Each time
-      the app was already closing.
+      20 seconds after it opened. One was in the copy an update had just
+      started, but two came after an ordinary start from the dock.
       Fedora keeps a record of crashes too, and has none of this one.
       Not reproduced: 19 closes in demo mode (9 with an email open) and 9 of
       the real app, all started from a terminal, were clean.
@@ -14724,11 +14724,12 @@ Releasing).*
 - [ ] On Linux, the window's title bar shows a generic icon instead of the
       app's *(found with 0.7.0-beta.7 in the Fedora VM, and by the owner in
       the Ubuntu VM, 2026-12-30)*: Wayland's own on KDE, a blank page on
-      GNOME. The taskbar or dock and the notifications show the right one. It is the same
-      started from a terminal or through the menu entry. Probably the menu
-      entry's file name (`Mailboat.desktop`) doesn't match the name the
-      window gives itself, which looks to be `mailboat`; not confirmed.
-      To do: check the window's name on both, and make the two match without
+      GNOME. The taskbar or dock and the notifications show the right one.
+      The title bar's icon is the same whether the app is started from a
+      terminal or through the menu entry. Probably the menu entry's file
+      name (`Mailboat.desktop`) doesn't match the name the window gives
+      itself, which looks to be `mailboat`; not confirmed.
+      To do: check the window's name on both KDE and GNOME, and make the two match without
       breaking the taskbar or dock pin or the default email app setting.
 
 - [ ] A failed translation shows some of the app's internal wording *(found

@@ -11,8 +11,9 @@
 //   shot:file.png[,x,y,w,h]            the whole screen, or a part of it
 //   change:x,y,w,h,seconds             waits until that part looks different
 //
-// It refuses to click or type unless the app is in front and, for a click,
-// is what's under the pointer: the person may be using the computer.
+// Before a click or a key it brings the app to the front. It stops if it
+// can't or, for a click, if another window is under the pointer: the person
+// may be using the computer. Pictures are taken whatever is in front.
 import AppKit
 
 func fail(_ why: String) -> Never { FileHandle.standardError.write(Data("drive: \(why)\n".utf8)); exit(3) }

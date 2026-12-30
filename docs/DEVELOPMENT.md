@@ -1286,66 +1286,73 @@ stable tag.
 
 ### Trying a release
 
-After a beta or a stable release is published, an agent tries it on the Mac,
-in the Windows VM and in a Linux VM (owner, 2026-12-30). It does what it can
-on the owner's screen and asks the owner for the rest. What to try is each
-roadmap item of the release that says it hasn't been tried, and the
-release's notes. Findings go to the release's Bugs in the roadmap.
+After a beta or a stable release is published, an agent tries it on the Mac
+and in the Windows, Ubuntu and Fedora VMs (owner, 2026-12-30). It does what
+it can on the owner's screen and asks the owner for the rest. What to try is
+each roadmap item of the release that says it hasn't been tried, and what the
+release's notes list. Findings go to the release's Bugs in the roadmap.
 
 Rules:
 
 - Ask before using the owner's screen, and say when it's free again.
 - Never send an email from a real account. That covers reactions and
-  calendar invitations, so the owner does those. Use demo mode for the rest:
-  it sends nothing.
+  calendar invitations, so the owner does those. Use demo mode for
+  anything else that sends: it sends nothing.
 - Ask before writing to a real account. A test calendar event is named as a
   test, has no guests, and is listed for the owner to delete.
 - Never open the real mail cache from another program while the app runs, not
   even read-only: it crashed 0.7.0-beta.7. Read a copy made while the app is
   closed.
-- While the real app is open, never type without a picture first that shows
-  another window in front. The tool only knows that the VM is in front, not
-  which window inside it. A command meant for the terminal once went into
-  the real app and saved a draft (2026-12-30).
+- While the real app is open in a VM, never type there without first taking a
+  picture that shows a window other than the real app's in front. The tool
+  (below) only knows that the VM is in front, not which window inside it. A
+  command meant for the terminal once went into the real app and saved a
+  draft (2026-12-30).
 - Pictures of real mail stay in the session's temporary folder and are
   deleted after the check.
 
 **The tool.** `scripts/drive/drive.sh <pid> <command>...` clicks, types and
 takes pictures (Mac only; the commands are listed at the top of
-`scripts/drive/drive.swift`). It refuses to act when the app isn't in front.
-The terminal needs Accessibility and Screen Recording in System Settings →
-Privacy & Security. Places are in screen points; a full picture on a Retina
-screen has two pixels for each. Take a picture before clicking, since lists
-move when mail arrives.
+`scripts/drive/drive.swift`). Before a click or a key it brings the app to the
+front, and it stops if it can't. It takes pictures whatever is in front. The
+terminal needs Accessibility and Screen Recording in System Settings →
+Privacy & Security. Places are in screen points. A full picture on a Retina
+screen has two pixels per point in each direction, so halve a position read
+from it. Take a picture before clicking, since lists move when mail arrives.
+In the examples, `$T` is the session's temporary folder.
 
 ```sh
-scripts/drive/drive.sh "$(pgrep -f 'mailboat --demo')" key:r wait:1200 'type:Sounds good' shot:/tmp/reply.png
-scripts/drive/drive.sh "$(pgrep -x 'VMware Fusion')" key:cmd+n wait:1000 shot:/tmp/windows.png
+scripts/drive/drive.sh "$(pgrep -f 'mailboat --demo')" key:r wait:1200 'type:Sounds good' "shot:$T/reply.png"
+scripts/drive/drive.sh "$(pgrep -x 'VMware Fusion')" key:cmd+n wait:1000 "shot:$T/windows.png"
 ```
 
-Things that cost time once:
+Known problems, and ways around them:
 
 - A date field takes one part at a time: click the month, type two digits,
   click the day, and so on, then click another field.
 - In the Windows VM, the tool's first click after sending with Ctrl+Enter is
   often ignored. It isn't the app: by hand it works (owner, 2026-12-30).
   Click twice, and check which conversation is open before typing.
+- In the Fedora VM, the tool's click on the app's taskbar icon did nothing.
+  By hand it works. Start the app from the terminal.
 - Before logging something odd as a bug, have the owner try it by hand.
 - The answer to a demo reply comes about 14 seconds after sending: Undo
-  send's wait, then 8 seconds. `change:x,y,w,h,25` on the corner where
-  banners appear waits for it.
+  send's wait, then 8 seconds. To wait for its banner, use
+  `change:x,y,w,h,25` on the corner where banners appear (it gives up after
+  25 seconds).
 
 **On the Mac.** Quit the real app before trying the demo's notifications: the
 two share an ID, and a button's press can reach the wrong one. Start the demo
 with `open -n -a /Applications/Mailboat.app --args --demo`. A script can't
-press the buttons on a banner. The owner says the ones in Notification
-Center can be pressed, which is still to be tried from a script.
+press the buttons on a banner. The owner says the buttons in Notification
+Center can be pressed; that is still to be tried from a script.
 
 **In the Windows VM.** The Mac's `cmd` is the Windows key.
 
 1. Install the `arm64-setup.exe` file of the release (the VM is ARM).
 2. Quit the real app from its icon by the clock (right-click, Quit).
-3. In PowerShell, which needs the `&`:
+3. In PowerShell, check the version, then start the demo (the `&` runs a
+   path):
 
    ```
    (gi $env:LOCALAPPDATA\Mailboat\mailboat.exe).VersionInfo.ProductVersion
@@ -1356,9 +1363,9 @@ Center can be pressed, which is still to be tried from a script.
    its window quits it. Turn it on in Settings → General to try anything with
    the window closed.
 5. `key:cmd+n` opens the notification center. "+N notifications" unfolds the
-   app's, and the arrow beside a notification's time shows its buttons. Real
-   mail's notifications from before are in the same list: use only the
-   demo's. Don't press one from a demo that has quit.
+   app's notifications, and the arrow beside a notification's time shows its
+   buttons. Earlier notifications of real mail are in the same list: use only
+   the demo's. Don't press one from a demo that has quit.
 
 **In the Ubuntu VM.**
 
@@ -1382,14 +1389,16 @@ Center can be pressed, which is still to be tried from a script.
 2. Start the demo as on Ubuntu. The real app may open maximized, so its close
    button isn't where the demo's is.
 3. A banner shows its buttons right away. The bell in the tray opens the
-   notification list, but hides when nothing is new; it's then under the
-   arrow beside the clock, as Notifications. View is KDE's name for a click
-   on the notification. Real mail's notifications from before are in the
-   same list, and it shows only a few until "Show more" is clicked.
+   notification list. When nothing is new the bell is hidden: click the arrow
+   beside the clock, then Notifications. The View button does what a click on
+   the notification does on other systems. Earlier notifications of real mail
+   are in the same list, and it shows only a few until "Show more" is
+   clicked.
 
 **What to check for notifications**, on each system: Archive, Mark as read
-and Reply, once with the window open and once with it closed; the same from
-the notification center; and a click on the notification itself, on the
+and Reply, once with the window open and, on the Mac and Windows, once with it
+closed (on Linux, closing it quits the app); the same from the notification
+center; and a click on the notification itself, on the
 banner and in the notification center, which can differ.
 
 ### What's new pages
