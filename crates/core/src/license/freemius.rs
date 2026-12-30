@@ -13,8 +13,9 @@
 //! Anything else (another code, a page from a proxy) isn't a no.
 //!
 //! What Freemius receives: the license key, the product's ID, the kind of
-//! computer (`device_label`), and the install's number and random ID. Nothing
-//! about the person's mail or Google accounts. Of its answers the app keeps
+//! computer (`device_label`), the install's number and random ID, and the
+//! app's name and version (its `User-Agent`). Nothing about the person's mail
+//! or Google accounts. Of its answers the app keeps
 //! only the install's number, the end of the key and how many computers it
 //! covers. Answers also carry keys to the customer's Freemius account and the
 //! license key itself, which are dropped unread.
@@ -109,14 +110,26 @@ struct FailureCode {
     code: String,
 }
 
-/// The codes that say the key isn't accepted on this computer. A computer
-/// removed from the license is told that its key is invalid.
-const NO: [&str; 4] = [
+/// The codes that say a check's key isn't accepted on this computer. A
+/// computer removed from the license is told that its key is invalid.
+const NO: [&str; 5] = [
     "invalid_license_key",
     "license_not_found",
     "install_not_found",
     "invalid_uid",
+    ENDED,
 ];
+
+/// The codes that say Freemius doesn't know the key being activated.
+const UNKNOWN: [&str; 2] = ["invalid_license_key", "license_not_found"];
+
+/// The codes that say there's no place left to give back: this install is
+/// gone, or the whole license is. A wrong random ID gets another one
+/// (`site_not_found`), and its place may still be counted.
+const GONE: [&str; 2] = ["install_not_found", "license_not_found"];
+
+/// The code when the license has ended.
+const ENDED: &str = "license_expired";
 
 /// The code when every computer the license allows is taken.
 const TAKEN: &str = "license_utilized";
@@ -130,10 +143,7 @@ fn url(endpoint: &Endpoint, path: &str) -> String {
 }
 
 fn unexpected(status: u16) -> CoreError {
-    CoreError::Api {
-        status,
-        message: format!("{NAME} didn't answer as expected"),
-    }
+    CoreError::Other(format!("{NAME} didn't answer as expected ({status})."))
 }
 
 /// The code Freemius gave with a refusal; none when the answer isn't its own
@@ -217,7 +227,10 @@ pub async fn validate(
 
 /// Counts this device against the license, then asks about the license, since
 /// Freemius's first answer doesn't say whether it has ended or how many
-/// computers it covers. Unless that's a yes, the place is given back.
+/// computers it covers. After a no, or no answer, the place is given back. If
+/// it can't be after no answer, the activation is returned unconfirmed: the
+/// same random ID would get a second place, so its number is the only way to
+/// use or free this one.
 pub async fn activate(
     http: &reqwest::Client,
     endpoint: &Endpoint,
@@ -239,8 +252,8 @@ pub async fn activate(
     let status = response.status().as_u16();
     if status != 200 {
         return Err(match refusal(response).await.as_deref() {
-            Some(TAKEN) => CoreError::License(CANT_USE_HERE.into()),
-            Some(code) if NO.contains(&code) => CoreError::License(NOT_RECOGNIZED.into()),
+            Some(TAKEN | ENDED) => CoreError::License(CANT_USE_HERE.into()),
+            Some(code) if UNKNOWN.contains(&code) => CoreError::License(NOT_RECOGNIZED.into()),
             _ => unexpected(status),
         });
     }
@@ -249,13 +262,28 @@ pub async fn activate(
         return Err(unexpected(200));
     }
     let activation_id = format!("{}/{uid}", new.install_id);
-    let refused = match validate(http, endpoint, key, &activation_id).await {
-        Ok(Answer::Granted(key)) => return Ok(Activated { activation_id, key }),
-        Ok(Answer::Refused) => CoreError::License(CANT_USE_HERE.into()),
-        Err(e) => e,
-    };
-    let _ = deactivate(http, endpoint, key, &activation_id).await;
-    Err(refused)
+    let answer = validate(http, endpoint, key, &activation_id).await;
+    if let Ok(Answer::Granted(key)) = answer {
+        return Ok(Activated {
+            activation_id,
+            key,
+            confirmed: true,
+        });
+    }
+    let freed = deactivate(http, endpoint, key, &activation_id).await;
+    match (answer, freed) {
+        (Err(_), Err(_)) => Ok(Activated {
+            activation_id,
+            key: Granted {
+                display_key: display_key(key),
+                email: None,
+                device_limit: None,
+            },
+            confirmed: false,
+        }),
+        (Err(e), Ok(())) => Err(e),
+        (Ok(_), _) => Err(CoreError::License(CANT_USE_HERE.into())),
+    }
 }
 
 /// Frees this device's place on the license. An install Freemius no longer
@@ -283,7 +311,7 @@ pub async fn deactivate(
         return Ok(());
     }
     match refusal(response).await {
-        Some(code) if NO.contains(&code.as_str()) => Ok(()),
+        Some(code) if GONE.contains(&code.as_str()) => Ok(()),
         _ => Err(unexpected(status)),
     }
 }

@@ -36,8 +36,8 @@ const checkoutPage = (pricing: unknown, currency = "usd") => {
     "</html>"
   );
 };
-const prices = (monthly: unknown, yearly: unknown) => ({
-  plan_id: "1",
+const prices = (monthly: unknown, yearly: unknown, plan: unknown = "1") => ({
+  plan_id: plan,
   licenses: 3,
   monthly_price: monthly,
   annual_price: yearly,
@@ -56,7 +56,9 @@ function pick(env: Record<string, string>, checkout: Page = {}, githubEnvPath?: 
   const asked = join(dir, "asked");
   const reply = join(dir, "reply");
   writeFileSync(asked, "");
-  const usual = checkoutPage(prices(3, 30.5));
+  // The page of whichever plan the build's channel links to.
+  const plan = env.GITHUB_REF_NAME === "v1.0.0" && env.GITHUB_EVENT_NAME === "push" ? "1" : "2";
+  const usual = checkoutPage(prices(3, 30.5, plan));
   if (checkout.answer !== null) writeFileSync(reply, checkout.answer ?? usual);
   writeFileSync(
     join(dir, "curl"),
@@ -177,6 +179,8 @@ describe("paid-client.sh pick", () => {
       ["another page", { answer: "<html>Sign in</html>" }],
       ["two plans", { answer: usual + usual }],
       ["not US dollars", { answer: checkoutPage(prices(3, 30), "eur") }],
+      ["another plan's price", { answer: checkoutPage(prices(3, 30, "2")) }],
+      ["no plan with the price", { answer: checkoutPage(prices(3, 30, null)) }],
       ["no yearly price", { answer: checkoutPage(prices(3, null)) }],
       ...[-3, 3.005, 0, "3", null].map((price): [string, Page] => [
         `a price of ${JSON.stringify(price)}`,
@@ -196,6 +200,7 @@ describe("paid-client.sh pick", () => {
       `${CHECKOUT}&sandbox=true`,
       "https://checkout.freemius.com.example/app/1000/plan/1/",
       "https://checkout.freemius.com/app/1000/",
+      "https://checkout.freemius.com/app/1000/plan/1/other",
     ]) {
       const r = pick({ ...stableTag, ...store, PAID_STORE_CHECKOUT: checkout });
       expect(r.status, checkout).toBe(1);

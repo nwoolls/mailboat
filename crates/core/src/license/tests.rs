@@ -258,6 +258,7 @@ async fn activating_saves_the_key_in_the_keychain_and_the_activation_in_the_data
 async fn a_refused_activation_saves_nothing_and_never_shows_the_key() {
     for (code, says) in [
         ("license_utilized", "as many computers"),
+        ("license_expired", "no longer be active"),
         ("invalid_license_key", "recognized"),
     ] {
         let server = MockServer::start().await;
@@ -1046,6 +1047,16 @@ fn the_key_is_found_in_a_pasted_line() {
         let key = format!("{}{end}", &SHAPED[..31]);
         assert_eq!(key_in(&key), Some(key.as_str()));
         assert_eq!(key_in(&format!("Key: {key}")), Some(key.as_str()));
+        // Nor is it cut short by what wraps it.
+        for (open, close) in [
+            ("", "."),
+            ("\"", "\""),
+            ("(", ")."),
+            ("\u{201C}", ".\u{201D}"),
+        ] {
+            let line = format!("Key: {open}{key}{close}");
+            assert_eq!(key_in(&line), Some(key.as_str()), "{line}");
+        }
     }
 }
 
@@ -1211,6 +1222,34 @@ async fn an_ended_license_is_refused_by_its_end_and_not_activated() {
 }
 
 #[tokio::test]
+async fn an_answer_whose_time_cant_be_read_is_compared_with_the_computers_clock() {
+    for (end, granted) in [
+        ("2999-12-31 23:59:59", true),
+        ("2001-01-01 00:00:00", false),
+    ] {
+        let mut body = granted_body();
+        body["expiration"] = end.into();
+        let server = MockServer::start().await;
+        let e = endpoint(&server);
+        Mock::given(method("GET"))
+            .and(path(VALIDATE))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .insert_header("Date", "soon")
+                    .set_body_json(body),
+            )
+            .mount(&server)
+            .await;
+        let (db, secrets) = licensed(&e, DAY, LastAnswer::Granted);
+        let s = check(&db, &secrets, &reqwest::Client::new(), &e)
+            .await
+            .unwrap();
+        assert_eq!(matches!(s, Status::Active { .. }), granted, "{s:?}");
+        assert_eq!(matches!(s, Status::Refused { .. }), !granted, "{s:?}");
+    }
+}
+
+#[tokio::test]
 async fn the_end_is_compared_with_the_stores_clock_not_the_computers() {
     // The license ended in 2999. By the store's clock, that has passed.
     let server = MockServer::start().await;
@@ -1222,6 +1261,22 @@ async fn the_end_is_compared_with_the_stores_clock_not_the_computers() {
                 .insert_header("Date", "Wed, 01 Jan 3000 00:00:00 GMT")
                 .set_body_json(granted_body()),
         )
+        .mount(&server)
+        .await;
+    let (db, secrets) = licensed(&e, DAY, LastAnswer::Granted);
+    let s = check(&db, &secrets, &reqwest::Client::new(), &e)
+        .await
+        .unwrap();
+    assert!(matches!(s, Status::Refused { .. }), "{s:?}");
+}
+
+#[tokio::test]
+async fn a_check_told_the_license_expired_is_a_no() {
+    let server = MockServer::start().await;
+    let e = endpoint(&server);
+    Mock::given(method("GET"))
+        .and(path(VALIDATE))
+        .respond_with(no(400, "license_expired"))
         .mount(&server)
         .await;
     let (db, secrets) = licensed(&e, DAY, LastAnswer::Granted);
@@ -1267,4 +1322,155 @@ async fn no_error_carries_the_key() {
         .unwrap_err();
     assert_eq!(err.kind(), "network");
     assert!(!format!("{err} {err:?}").contains(KEY), "{err:?}");
+}
+
+/// The store counts the device, then answers nothing more it's asked.
+async fn counts_then_goes_away(server: &MockServer) {
+    Mock::given(method("POST"))
+        .and(path(ACTIVATE))
+        .respond_with(ResponseTemplate::new(200).set_body_json(activated_body()))
+        .expect(1)
+        .mount(server)
+        .await;
+    for (verb, at) in [("GET", VALIDATE_NEW), ("POST", DEACTIVATE)] {
+        Mock::given(method(verb))
+            .and(path(at))
+            .respond_with(ResponseTemplate::new(503))
+            .up_to_n_times(1)
+            .expect(1)
+            .mount(server)
+            .await;
+    }
+}
+
+#[tokio::test]
+async fn a_place_that_cant_be_checked_or_given_back_is_kept_and_asked_about_again() {
+    let server = MockServer::start().await;
+    let e = endpoint(&server);
+    counts_then_goes_away(&server).await;
+    let db = Db::open_in_memory().unwrap();
+    let secrets = MemoryStore::default();
+    let http = reqwest::Client::new();
+
+    let err = activate(&db, &secrets, &http, &e, KEY).await.unwrap_err();
+    assert_eq!(err.kind(), "network");
+    // Kept, but it's no yes.
+    let kept = record(&db.conn()).unwrap().unwrap();
+    assert!(is_new(&kept.activation_id));
+    assert_eq!(kept.answer, LastAnswer::Unreachable);
+    assert!(!allows_paid_client(&db, Some(&e)));
+
+    // The same key again asks about that place; another isn't taken.
+    new_install_is_granted(&server).await;
+    let s = activate(&db, &secrets, &http, &e, KEY).await.unwrap();
+    assert!(matches!(s, Status::Active { .. }), "{s:?}");
+    let r = record(&db.conn()).unwrap().unwrap();
+    assert_eq!(r.activation_id, kept.activation_id);
+    assert!(allows_paid_client(&db, Some(&e)));
+}
+
+#[tokio::test]
+async fn a_new_key_that_cant_be_checked_doesnt_replace_the_license_already_here() {
+    let server = MockServer::start().await;
+    let e = endpoint(&server);
+    counts_then_goes_away(&server).await;
+    let (db, secrets) = licensed(&e, DAY, LastAnswer::Granted);
+    let before = record(&db.conn()).unwrap();
+    let err = activate(&db, &secrets, &reqwest::Client::new(), &e, "MADEUP-NEW")
+        .await
+        .unwrap_err();
+    assert_eq!(err.kind(), "network");
+    assert_eq!(record(&db.conn()).unwrap(), before);
+    assert_eq!(secrets.get(KEY_SECRET).unwrap().as_deref(), Some(KEY));
+}
+
+#[tokio::test]
+async fn a_place_that_cant_be_checked_is_given_back_and_nothing_is_saved() {
+    let server = MockServer::start().await;
+    let e = endpoint(&server);
+    Mock::given(method("POST"))
+        .and(path(ACTIVATE))
+        .respond_with(ResponseTemplate::new(200).set_body_json(activated_body()))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(503))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path(DEACTIVATE))
+        .respond_with(ResponseTemplate::new(200))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let db = Db::open_in_memory().unwrap();
+    let secrets = MemoryStore::default();
+    let err = activate(&db, &secrets, &reqwest::Client::new(), &e, KEY)
+        .await
+        .unwrap_err();
+    assert!(!err.to_string().contains("Google"), "{err}");
+    assert_eq!(record(&db.conn()).unwrap(), None);
+    assert_eq!(secrets.get(KEY_SECRET).unwrap(), None);
+}
+
+#[tokio::test]
+async fn only_a_missing_install_or_license_counts_as_freed() {
+    // A wrong random ID or key: Freemius may still count this computer.
+    for code in ["site_not_found", "invalid_uid", "invalid_license_key"] {
+        let server = MockServer::start().await;
+        let e = endpoint(&server);
+        Mock::given(method("POST"))
+            .and(path(DEACTIVATE))
+            .respond_with(no(403, code))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let (db, secrets) = licensed(&e, DAY, LastAnswer::Granted);
+        deactivate(&db, &secrets, &reqwest::Client::new(), &e)
+            .await
+            .unwrap_err();
+        assert!(record(&db.conn()).unwrap().is_some(), "{code}");
+        assert!(secrets.get(KEY_SECRET).unwrap().is_some(), "{code}");
+    }
+}
+
+#[tokio::test]
+async fn each_activation_has_a_random_id_of_its_own_that_later_requests_repeat() {
+    let mut seen = Vec::new();
+    for _ in 0..2 {
+        let server = MockServer::start().await;
+        let e = endpoint(&server);
+        for at in [ACTIVATE, DEACTIVATE] {
+            Mock::given(method("POST"))
+                .and(path(at))
+                .respond_with(ResponseTemplate::new(200).set_body_json(activated_body()))
+                .mount(&server)
+                .await;
+        }
+        new_install_is_granted(&server).await;
+        let db = Db::open_in_memory().unwrap();
+        let secrets = MemoryStore::default();
+        let http = reqwest::Client::new();
+        activate(&db, &secrets, &http, &e, SHAPED).await.unwrap();
+        deactivate(&db, &secrets, &http, &e).await.unwrap();
+        let sent = server.received_requests().await.unwrap();
+        assert_eq!(sent.len(), 3);
+        let body = |i: usize| serde_json::from_slice::<serde_json::Value>(&sent[i].body).unwrap();
+        let asked = |name: &str| {
+            let mut pairs = sent[1].url.query_pairs();
+            pairs.find(|(k, _)| k == name).unwrap().1.into_owned()
+        };
+        let uid = body(0)["uid"].as_str().unwrap().to_string();
+        assert_eq!(asked("uid"), uid);
+        assert_eq!(body(2)["uid"], uid.as_str());
+        for key in [
+            body(0)["license_key"].as_str().unwrap(),
+            &asked("license_key"),
+            body(2)["license_key"].as_str().unwrap(),
+        ] {
+            assert_eq!(key, SHAPED);
+        }
+        seen.push(uid);
+    }
+    assert_ne!(seen[0], seen[1]);
 }

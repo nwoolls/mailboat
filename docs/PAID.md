@@ -144,9 +144,9 @@ people already using the free route.
 
 ### When a subscription ends
 
-- An ended subscription (canceled in the app or on Freemius's site, a failed
-  payment, or a trial that ran out) takes the same path once the 7 days
-  are over: the app stops using the paid client for every account.
+- An ended subscription (canceled on Freemius's site, a failed payment, or a
+  trial that ran out) takes the same path once the 7 days are over: the app
+  stops using the paid client for every account.
 - Mail already downloaded stays readable and searchable. Syncing and
   sending through Gmail pause; an account set to send through its own mail
   server (SMTP) still sends that way, since that doesn't use the paid
@@ -199,22 +199,23 @@ people already using the free route.
 - The free route makes no network request it doesn't make today. Freemius is
   contacted only after someone chooses the paid route (to start a trial,
   check out, or check a key). A policy pin (`BEHAVIORS` in
-  `scripts/policy.ts`) backs this.
+  `scripts/policy.ts`) is still to be added for this.
 - The app has no analytics. Freemius's dashboard is the only view of trials
   and subscriptions, and that is enough.
 - For the paid route, the privacy policy and Settings → Privacy name
   Freemius and what it receives: the license key, the product's ID, the
   number Freemius gave this computer and the random ID the app made for it,
-  and a label that says only the kind of computer ("Mac", "Windows PC",
-  "Linux computer"), which Freemius's customer portal shows when someone
-  removes a device. No identifier of the computer or personal detail is sent
-  (owner, 2026-12-16). The app keeps, on the computer only, the number and
-  random ID above, and, for Settings → Subscription (owner, 2026-12-17), the
-  key's last four characters and how many computers it covers; the policy
-  and Settings → Privacy say so too. *(2026-12-24: Settings → Privacy says
-  it, only while the app is on the paid route or has a license. The policy
-  follows in 1.0.0's release docs. The content security policy doesn't name
-  Polar: the window never contacts it, only the Rust side does.)*
+  the app's name and version, and a label that says only the kind of
+  computer ("Mac", "Windows PC", "Linux computer"), which Freemius's
+  customer portal shows when someone removes a device. No identifier of the
+  computer or personal detail is sent (owner, 2026-12-16). The app keeps, on
+  the computer only, the number and random ID above, and, for Settings →
+  Subscription (owner, 2026-12-17), the key's last four characters and how
+  many computers it covers; the policy and Settings → Privacy say so too.
+  *(2026-12-24: Settings → Privacy says it, only while the app is on the
+  paid route or has a license. The policy follows in 1.0.0's release docs.
+  The content security policy doesn't name Polar: the window never contacts
+  it, only the Rust side does.)*
 
 ### The paid client's credentials
 
@@ -324,20 +325,23 @@ What differs in the app:
   from the computer.
 - Freemius gives the license's end date, and its docs leave it to the app to
   check whether that date has passed. The app compares it with the time on
-  Freemius's answer, and uses the computer's clock only when the answer has
-  no time.
+  Freemius's answer, and uses the computer's clock only when it can't read a
+  time there.
 - The key comes by email. The page after the checkout doesn't show it.
 - Freemius's answer doesn't carry the buyer's email address, so Settings →
   Subscription has no "Licensed to".
 - The sandbox uses the same address and product as the real store. Only the
   checkout link differs.
 
-Tried in the sandbox on 2026-12-30, with a trial's key and a paid one: a trial
-starts with no card; activating, checking and removing a computer need no
-secret; a fourth computer is refused, and removing one frees its place; a
+Tried in the sandbox on 2026-12-30, with a trial's key and a paid one: a
+trial starts with no card; activating, checking and removing a computer need
+no secret; a fourth computer is refused, and removing one frees its place; a
 wrong key and a removed computer get a clear no. When every place is taken,
 activating a computer already counted is refused too, so the app keeps its
-activation and checks it instead.
+activation and checks it instead. With places left, activating again takes
+another one, even with the same random ID. So when Freemius has counted a
+computer but can then neither be asked about it nor told to free it, the app
+keeps the activation without a yes and asks about it again later.
 
 Still to see in the sandbox:
 
@@ -374,8 +378,9 @@ change what is still Freemius's:
   trial without a card, prices in US dollars, renewing in the portal, and
   what the store receives (Settings → Privacy)
 - how soon the app asks again when someone comes back from paying
-- the keychain entry: if the new module uses another, deleting the app's data
-  must still delete the old one (`forget` in `license/mod.rs`)
+- the keychain entry: if the new module uses another, deleting the app's
+  data must still delete the old one, once a release has used it (`forget`
+  in `license/mod.rs`)
 - the tests that answer as Freemius does, and the ones that expect its name
 - this file, and the website's terms and privacy policy once they name the
   store

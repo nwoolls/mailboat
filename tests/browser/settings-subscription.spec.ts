@@ -127,7 +127,7 @@ test("switching to the paid route: confirm, key, then each account signs in", as
   ]);
   await dialog.getByRole("button", { name: "Done" }).click();
   // Now on the paid route: the license, and the way back.
-  await expect(page.getByText("billing@x.example")).toBeVisible();
+  await expect(page.getByText("****0001")).toBeVisible();
   await expect(page.getByRole("button", { name: "Switch…" })).toBeVisible();
 });
 
@@ -253,12 +253,10 @@ test("a computer can't be removed while a new key is being checked", async ({ pa
   await expect(remove).toBeEnabled();
 });
 
-test("an active license shows who it's for, its key, its limit and Freemius's page", async ({
-  page,
-}) => {
+test("an active license shows its key, its limit and Freemius's page", async ({ page }) => {
   await openSubscription(page, "&license=active");
   await expect(page.getByText("Checked with Freemius today.")).toBeVisible();
-  await expect(page.getByText("billing@x.example")).toBeVisible();
+  await expect(page.getByText("Licensed to")).toHaveCount(0);
   await expect(page.getByText("****1F37")).toBeVisible();
   await expect(page.getByText(/^Your license covers up to 5 computers\./)).toBeVisible();
   await expect(page.getByRole("button", { name: "Enter a key" })).toHaveCount(0);
@@ -310,7 +308,7 @@ test("a removed computer stays on the page, ready for a key", async ({ page }) =
   // The banner above the mail (under Settings) says it too.
   const settings = page.getByRole("region", { name: "Settings: Subscription" });
   await expect(settings.getByText("No license on this computer")).toBeVisible();
-  await expect(page.getByText("billing@x.example")).toHaveCount(0);
+  await expect(page.getByText("****1F37")).toHaveCount(0);
   await expect(settings.getByRole("button", { name: "Enter a key" })).toBeVisible();
   await expect(page.getByRole("button", { name: /^Remove this/ })).toHaveCount(0);
   // The subscription may be fine: Freemius's page is offered, not renewing.

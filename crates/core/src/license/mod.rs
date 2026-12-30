@@ -130,8 +130,7 @@ pub fn not_one_key() -> String {
 /// The license key in `text`. A paste that is one word is the key, as typed,
 /// whatever its shape. In a longer paste (a line from an email), it's the one
 /// word shaped like the store's keys (`store::looks_like_key`). A word is taken
-/// as it is when it has that shape, and otherwise without what wraps it (see
-/// `bare`). None when it can't tell: two different key-shaped words, or none.
+/// without what wraps it (`key_shaped`). None when it can't tell: two different key-shaped words, or none.
 /// Nothing else in a paste is sent.
 pub fn key_in(text: &str) -> Option<&str> {
     let text = text.trim();
@@ -150,21 +149,11 @@ pub fn key_in(text: &str) -> Option<&str> {
     keys.all(|other| other == key).then_some(key)
 }
 
-/// `word` itself when it's shaped like a key, or else without what wraps it.
+/// `word` without what wraps it, taken off one mark at a time until it's shaped
+/// like a key, which can itself end in punctuation: quotes and brackets only
+/// in matching pairs, and punctuation after it. A key may start with
+/// punctuation too, so nothing in front is dropped without its partner after.
 fn key_shaped(word: &str) -> &str {
-    if looks_like_key(word) {
-        word
-    } else {
-        bare(word)
-    }
-}
-
-/// `word` without what wraps it: punctuation after it, then quotes and
-/// brackets only in matching pairs, from the outside in. A key may itself
-/// start with punctuation, so nothing in front is dropped without its partner
-/// after. A key that ends in punctuation of its own and is wrapped in more is
-/// cut short, and then isn't found: pasted alone, it is.
-fn bare(word: &str) -> &str {
     const PAIRS: [(char, char); 7] = [
         ('(', ')'),
         ('[', ']'),
@@ -174,18 +163,18 @@ fn bare(word: &str) -> &str {
         ('\'', '\''),
         ('\u{201C}', '\u{201D}'),
     ];
-    let mut word = word.trim_end_matches(['.', ',', ';', ':', '!', '?']);
-    loop {
-        let unwrapped = PAIRS.iter().find_map(|&(open, close)| {
-            word.strip_prefix(open)?
-                .strip_suffix(close)
-                .map(|inner| inner.trim_end_matches(['.', ',', ';', ':', '!', '?']))
-        });
-        match unwrapped {
+    let mut word = word;
+    while !looks_like_key(word) {
+        let inner = PAIRS
+            .iter()
+            .find_map(|&(open, close)| word.strip_prefix(open)?.strip_suffix(close))
+            .or_else(|| word.strip_suffix(['.', ',', ';', ':', '!', '?']));
+        match inner {
             Some(inner) => word = inner,
-            None => return word,
+            None => break,
         }
     }
+    word
 }
 
 /// The store's last answer, as recorded.
@@ -438,7 +427,11 @@ static CHANGING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 /// it's activated again, and unless the store couldn't be reached and the
 /// license no longer allows the paid client: then it fails as a network error,
 /// as a new key would. If saving fails after the store counted the device, the
-/// place is given back.
+/// place is given back. If the store counted the device but could then neither
+/// say whether the license is good nor take the place back, the activation is
+/// kept without a yes: it doesn't allow the paid client, and the next check, or
+/// the same key again, asks about it instead of taking another place. Only a
+/// license with another key, already here, isn't given up for it.
 pub async fn activate(
     db: &Db,
     secrets: &dyn SecretStore,
@@ -457,10 +450,7 @@ pub async fn activate(
         let status = check_now(db, secrets, http, endpoint).await?;
         let answer = record_for(&db.conn(), endpoint)?.map(|r| r.answer);
         if answer == Some(LastAnswer::Unreachable) && !status.allows_paid_client() {
-            return Err(CoreError::Network(format!(
-                "{} couldn't be reached",
-                store::NAME
-            )));
+            return Err(unreachable());
         }
         if answer != Some(LastAnswer::Refused) {
             return Ok(status);
@@ -468,6 +458,10 @@ pub async fn activate(
     }
     let activated = store::activate(http, endpoint, key, store::device_label()).await?;
     let now = now_millis();
+    if !activated.confirmed && old.is_some() && old_key.as_deref() != Some(key) {
+        return Err(unreachable());
+    }
+    let confirmed = activated.confirmed;
     let saved = save_activation(
         db,
         secrets,
@@ -484,6 +478,9 @@ pub async fn activate(
             return Err(e);
         }
     };
+    if !confirmed {
+        return Err(unreachable());
+    }
     if let (Some(old), Some(old_key)) = (old, old_key) {
         if old.activation_id != new.activation_id {
             let _ = store::deactivate(http, endpoint, &old_key, &old.activation_id).await;
@@ -492,7 +489,12 @@ pub async fn activate(
     Ok(status(Some(&new), new.seen_at))
 }
 
-/// Saves a new activation: the key in the keychain, then the record. On a
+fn unreachable() -> CoreError {
+    CoreError::Network(format!("{} couldn't be reached", store::NAME))
+}
+
+/// Saves a new activation: the key in the keychain, then the record. One the
+/// store hasn't confirmed keeps the last yes of the license before it. On a
 /// failure the keychain gets back `old_key`, and the activation's ID comes
 /// back with the error so its place can be freed.
 fn save_activation(
@@ -505,8 +507,12 @@ fn save_activation(
     now: i64,
 ) -> std::result::Result<Record, (CoreError, String)> {
     let before = record(&db.conn());
-    let seen = match before {
-        Ok(r) => r.map_or(now, |r| r.seen_at.max(now)),
+    let (seen, last_yes) = match before {
+        Ok(r) => (
+            r.as_ref().map_or(now, |r| r.seen_at.max(now)),
+            r.filter(|r| r.belongs_to(endpoint))
+                .map_or(0, |r| r.granted_at),
+        ),
         Err(e) => return Err((e, activated.activation_id)),
     };
     let new = Record {
@@ -516,9 +522,13 @@ fn save_activation(
         display_key: activated.key.display_key,
         email: activated.key.email,
         device_limit: activated.key.device_limit,
-        granted_at: seen,
+        granted_at: if activated.confirmed { seen } else { last_yes },
         checked_at: now,
-        answer: LastAnswer::Granted,
+        answer: if activated.confirmed {
+            LastAnswer::Granted
+        } else {
+            LastAnswer::Unreachable
+        },
         seen_at: seen,
     };
     if let Err(e) = secrets.set(KEY_SECRET, key) {
@@ -682,8 +692,6 @@ pub async fn erase(
 /// Forgets the license here without telling the store.
 pub fn forget(db: &Db, secrets: &dyn SecretStore) -> Result<()> {
     secrets.delete(KEY_SECRET)?;
-    // From builds made when Polar was the store.
-    secrets.delete("polar-license-key")?;
     db.conn().execute("DELETE FROM license", [])?;
     Ok(())
 }

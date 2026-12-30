@@ -82,12 +82,13 @@ paid_store_pick() {
 # page can't be read or doesn't have exactly one price of each kind in US
 # dollars, rather than show none or guess.
 paid_store_prices() {
-  local product="$1" checkout="$2" page prices
-  if [[ ! "$checkout" =~ ^https://checkout\.freemius\.com/(app|product)/([0-9]+)/plan/[0-9]+/ ||
+  local product="$1" checkout="$2" page plan prices
+  if [[ ! "$checkout" =~ ^https://checkout\.freemius\.com/(app|product)/([0-9]+)/plan/([0-9]+)/?(\?.*)?$ ||
     "${BASH_REMATCH[2]}" != "$product" ]]; then
     echo "store: the checkout isn't a page for this product's plan (https://checkout.freemius.com/app/<product>/plan/<plan>/)" >&2
     return 1
   fi
+  plan="${BASH_REMATCH[3]}"
   if [[ "$checkout" == *sandbox=* ]]; then
     echo "store: the checkout is the sandbox's" >&2
     return 1
@@ -104,7 +105,7 @@ paid_store_prices() {
     return 1
   fi
   # shellcheck disable=SC2016 # $name and the rest are jq's
-  if ! prices=$(jq -Rser '
+  if ! prices=$(jq -Rser --arg plan "$plan" '
     def one($name): [match("context\\." + $name + " = ([^\"]*)\""; "g").captures[0].string]
       | if length == 1 then .[0] else error("not one \($name) on the page") end;
     def price($every):
@@ -117,6 +118,7 @@ paid_store_prices() {
     one("currency") as $currency
     | if $currency == "'"'"'usd'"'"'" then . else error("the price isn'"'"'t in US dollars") end
     | one("pricing") | gsub("&quot;"; "\"") | fromjson
+    | if "\(.plan_id)" == $plan then . else error("the price is another plan'"'"'s") end
     | "PAID_STORE_MONTHLY_PRICE=\(.monthly_price | price("a month"))\nPAID_STORE_YEARLY_PRICE=\(.annual_price | price("a year"))"
   ' "$page"); then
     echo "store: couldn't read the price from the checkout page" >&2

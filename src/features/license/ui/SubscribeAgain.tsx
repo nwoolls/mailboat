@@ -10,10 +10,10 @@ export const openStore = (page: StorePage): Promise<boolean> =>
   );
 
 /**
- * Shown once "Renew" was pressed: the store's page can renew for a while
- * after a trial ends, and has nothing to press once a subscription was
- * canceled for good (docs/PAID.md → When a subscription ends). The app
- * can't tell which it is. A new subscription has a new key, so once the
+ * Shown once "Renew" was pressed: the store's page may have nothing to
+ * press, as when a subscription was canceled for good, and the app can't
+ * tell. What Freemius's page offers is still to be tried (docs/PAID.md →
+ * Moving to Freemius). A new subscription has a new key, so once the
  * checkout is open, `onKey` opens the key's field.
  */
 export function SubscribeAgain({

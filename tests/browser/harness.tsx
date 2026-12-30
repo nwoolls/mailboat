@@ -1023,7 +1023,8 @@ let harnessLicense = {
       ? Date.now() + 3 * DAY
       : (null as number | null),
   displayKey: shellLicense && shellLicense !== "none" ? "****1F37" : (null as string | null),
-  email: shellLicense && shellLicense !== "none" ? "billing@x.example" : (null as string | null),
+  // Freemius doesn't give the buyer's address.
+  email: null,
   deviceLimit:
     shellLicense && shellLicense !== "none" && shellLimit !== "none"
       ? Number(shellLimit ?? 5)
@@ -1121,8 +1122,7 @@ const answer = (cmd: string, args: unknown): unknown => {
           ...harnessLicense,
           state: "active",
           until: Date.now() + 7 * 86_400_000,
-          displayKey: "****-0001",
-          email: "billing@x.example",
+          displayKey: "****0001",
           deviceLimit: 3,
           checkedAt: Date.now(),
         };

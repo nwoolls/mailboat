@@ -56,6 +56,10 @@ pub enum Answer {
 pub struct Activated {
     pub activation_id: String,
     pub key: Granted,
+    /// Whether the store then said the license is good. When it couldn't be
+    /// asked, nor told to give the place back, the activation still counts
+    /// there.
+    pub confirmed: bool,
 }
 
 /// The name the store shows for this device in its customer portal, where the

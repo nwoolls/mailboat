@@ -812,10 +812,11 @@ gh variable set BETA_PAID_STORE_CHECKOUT --env release --body "CHECKOUT_LINK"
 gh variable set BETA_PAID_STORE_PORTAL --env release --body "CUSTOMER_PORTAL"
 ```
 
-The checkout is the live link of the plan's free trial (Freemius's
-dashboard → Plans → Get Checkout), in the form
+The checkout is the live link of the plan's free trial (Freemius's dashboard
+→ Plans → Get Checkout), in the form
 `https://checkout.freemius.com/app/<product>/plan/<plan>/?trial=free`. The
-step refuses a sandbox link and another product's.
+step refuses a sandbox link, another product's, and a page whose price is
+another plan's.
 
 The price is set only on Freemius. With the product and the checkout set, the
 pick step reads the plan's monthly and yearly price from the checkout page
