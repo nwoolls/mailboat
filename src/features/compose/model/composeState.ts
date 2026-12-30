@@ -9,7 +9,7 @@ export type ComposeEntry = {
   sending: boolean;
   error: string | null;
   /**
-   * Sending broke off after the message was handed to its mail server, so
+   * Sending broke off after the message was handed over, so
    * it may have gone (`maybe_sent`): the note above it says so until it is
    * sent or discarded. Editing doesn't clear it.
    */
@@ -40,13 +40,13 @@ export type ComposeState = {
 
 export const EMPTY: ComposeState = { cards: [], replies: [] };
 
-function entry(draft: Draft, focusKey = 0): ComposeEntry {
+function entry(draft: Draft, maybeSent: string | null = null): ComposeEntry {
   return {
     draft,
     sending: false,
     error: null,
-    maybeSent: null,
-    focusKey,
+    maybeSent,
+    focusKey: 0,
     minimized: false,
     save: null,
     popped: false,
@@ -73,8 +73,12 @@ function minimized(c: ComposeEntry): ComposeEntry {
 }
 
 /** Opens a new message as the card; the one open before is minimised. */
-export function openCard(state: ComposeState, draft: Draft): ComposeState {
-  return { ...state, cards: [...stepAside(state.cards), entry(draft)] };
+export function openCard(
+  state: ComposeState,
+  draft: Draft,
+  maybeSent: string | null = null,
+): ComposeState {
+  return { ...state, cards: [...stepAside(state.cards), entry(draft, maybeSent)] };
 }
 
 /** Brings a minimised message back as the card (and focuses it). */
@@ -101,7 +105,11 @@ export function minimize(state: ComposeState, id: number): ComposeState {
  * is replaced, so `r` then `a` switches to reply-all. A saved draft that was
  * reopened holds writing too: only another saved draft takes its place.
  */
-export function openReply(state: ComposeState, draft: Draft): ComposeState {
+export function openReply(
+  state: ComposeState,
+  draft: Draft,
+  maybeSent: string | null = null,
+): ComposeState {
   // One reply per conversation: a popped-out one is brought forward.
   const popped = poppedReplyIn(state, draft.threadId);
   if (popped) return expand(state, popped.draft.id);
@@ -109,7 +117,7 @@ export function openReply(state: ComposeState, draft: Draft): ComposeState {
   const saved = existing?.draft.resumedFrom != null && draft.resumedFrom == null;
   if (existing && (saved || hasChanges(existing.draft))) return focus(state, existing.draft.id);
   const others = state.replies.filter((r) => r.draft.threadId !== draft.threadId);
-  return { ...state, replies: [...others, entry(draft)] };
+  return { ...state, replies: [...others, entry(draft, maybeSent)] };
 }
 
 export function replyIn(state: ComposeState, threadId: ThreadId | null): ComposeEntry | undefined {
@@ -247,9 +255,9 @@ export function setSaved(
 }
 
 /**
- * What a failed send reopens with. Through an address's own mail server,
- * sending can break off after the server had the email (`maybe_sent`):
- * then it may have gone, so the note above the message says so and Send
+ * What a failed send reopens with. Sending can break off after Gmail, or an
+ * address's own mail server, had the email (`maybe_sent`): then it may have
+ * gone, so the note above the message says so and Send
  * reads "Send anyway". Anything else is an error, and nothing was sent.
  */
 export function sendFailure(e: unknown): {

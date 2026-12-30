@@ -1011,3 +1011,10 @@ CREATE TABLE IF NOT EXISTS suspicions_dismissed (
   PRIMARY KEY (account_id, gmail_message_id)
 );
 "#;
+
+/// The note on a saved draft whose sending broke off once it may have gone
+/// (`compose::note_maybe_sent`), so it's still there when the draft is
+/// opened again.
+pub const MIGRATION_V53: &str = r#"
+ALTER TABLE drafts ADD COLUMN maybe_sent TEXT;
+"#;

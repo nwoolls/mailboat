@@ -2267,6 +2267,8 @@ pub async fn draft_save(
     state: State<'_, AppState>,
     draft: Option<DraftId>,
     message: OutgoingMessage,
+    // It may already have been sent: the note above it, kept with the draft.
+    maybe_sent: Option<String>,
 ) -> CmdResult<DraftId> {
     let files = compose::carried_parts(
         &state.db,
@@ -2283,6 +2285,9 @@ pub async fn draft_save(
         &files,
     )
     .await?;
+    if let Some(note) = &maybe_sent {
+        compose::note_maybe_sent(&state.db.conn(), saved.id, note)?;
+    }
     // The saved draft is cached already: lists (Drafts) refresh now. Only
     // drafts changed, unless caching it brought in other mail too.
     let event = if saved.other_mail_changed {

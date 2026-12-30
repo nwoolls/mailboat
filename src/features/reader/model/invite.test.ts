@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { CalendarState, Invite, InviteCard } from "../../../platform/tauri/bindings";
+import { IpcError } from "../../../platform/tauri/ipc";
 import {
   answerText,
   canAnswer,
   canRemove,
   clashText,
   currentAnswer,
+  failedAction,
   headline,
   whenText,
 } from "./invite";
@@ -147,4 +149,14 @@ describe("invitation card", () => {
       "Clashes with 1:1 with Sam (2:15 PM) and 1 more",
     );
   });
+});
+
+it("an answer that may have been emailed isn't called failed", () => {
+  const lost = new IpcError({ kind: "maybe_sent", message: "Gmail didn't confirm." });
+  expect(failedAction("yes", lost)).toBe(
+    "Your answer may have been emailed. Look in Sent before answering again.",
+  );
+  const offline = new IpcError({ kind: "network", message: "No connection" });
+  expect(failedAction("yes", offline)).toBe("Couldn’t answer: No connection");
+  expect(failedAction("remove", offline)).toBe("Couldn’t remove the event: No connection");
 });

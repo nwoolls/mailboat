@@ -487,6 +487,7 @@ pub fn run() {
                     mail_core::brand::NAME,
                     mail_core::brand::VERSION
                 ))
+                .connect_timeout(mail_core::gmail::client::CONNECT_TIMEOUT)
                 .timeout(std::time::Duration::from_secs(60));
             // The demo's made-up Google is on this computer: no proxy.
             // Everything it talks to is Google over HTTPS, so a redirect

@@ -14455,12 +14455,18 @@ Releasing).*
       Send and archive. To decide: keep Undo send's toast apart from the
       others, or hold the others back until its wait is over.
 
-- [ ] A message that went out can say it couldn't be sent *(code review of
+- [x] A message that went out can say it couldn't be sent *(code review of
       reactions, 2026-12-29)*. If Gmail takes a message and its answer is cut
       off, or the connection times out, the app reports an ordinary network
       error, so the person may send it again. A send through an address's
       own server already says "may have been sent" then. Do the same for
       `messages.send`, for emails and reactions alike.
+      Fixed on 2026-12-29: a send that breaks off once Gmail may have had
+      the message says it may have gone, and Send then reads "Send anyway".
+      The saved draft remembers it, so it still says so when it's closed and
+      opened again.
+      One that never connected, or that Gmail refused, still says it wasn't
+      sent. An answer to an invitation sent by email does the same.
 
 - [ ] Two changes to one conversation that both fail can leave it wrong here
       *(found in review of the notification buttons, 2026-12-29)*. Each puts

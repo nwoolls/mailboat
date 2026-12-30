@@ -542,7 +542,7 @@ export const commands = {
 	 *  Saves a message being written as a Gmail draft (creating it the first
 	 *  time, replacing it after) and returns its local draft ID.
 	 */
-	draftSave: (draft: number | null, message: OutgoingMessage) => typedError<DraftId, AppError>(__TAURI_INVOKE("draft_save", { draft, message })),
+	draftSave: (draft: number | null, message: OutgoingMessage, maybeSent: string | null) => typedError<DraftId, AppError>(__TAURI_INVOKE("draft_save", { draft, message, maybeSent })),
 	/**
 	 *  Keeps a message being written on this computer, while it can't be saved
 	 *  to Gmail until the app is updated (`compose::kept`).
@@ -2613,6 +2613,8 @@ export type OpenedDraft = {
 	inReplyTo: string | null,
 	/**  Its attached files, downloaded, ready to go with it again. */
 	files: OutgoingAttachment[],
+	/**  It may already have been sent ([`note_maybe_sent`]): what to say. */
+	maybeSent: string | null,
 };
 
 export type OpenedMessage = {
