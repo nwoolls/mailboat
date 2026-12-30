@@ -119,6 +119,32 @@ test("a cloud sits in the count's place, and gives way to the ⋮ as a count doe
     "title",
     "Searches Gmail, so it shows no count",
   );
+  // The same from the keyboard, with the pointer elsewhere.
+  await page.mouse.move(900, 500);
+  await expect(cloud).toBeVisible();
+  await page.keyboard.press("Shift");
+  await dots.focus();
+  await expect(dots).toHaveCSS("opacity", "1");
+  await expect(cloud).toBeHidden();
+  await expect(dots).toHaveAttribute("title", "Attachments: saved search options");
+});
+
+test("an edit that sends a search to Gmail shows the cloud before the counts are read again", async ({
+  page,
+}) => {
+  await page.goto("/tests/browser/harness.html?mode=shell&rows=1&saved=1");
+  const row = page.getByRole("button", { name: "Travel" }).first();
+  const end = row.locator("[data-row-end]");
+  await expect(end).toHaveText("2");
+  await page.evaluate(() => {
+    (window as unknown as { __holdCounts?: boolean }).__holdCounts = true;
+  });
+  await row.click();
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  await searchBox(page).fill("has:attachment");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(end.locator("svg")).toHaveCount(1);
+  await expect(end).toHaveText("");
 });
 
 test("a selected saved search keeps its count; the ⋮ shows only under the pointer", async ({
@@ -152,13 +178,23 @@ test("a saved search for one account says so in its tooltip and to screen reader
     "title",
     "Searches alex@northwind.example only\nSearches Gmail, so it shows no count",
   );
+  // No ring on the row (the account headers keep theirs).
+  const receipts = page.getByRole("button", { name: "Receipts" }).first();
+  await expect(receipts.locator(".rounded-full")).toHaveCount(0);
   // One for every account that the app can count has nothing to add.
   const travel = page.getByRole("button", { name: "Travel" }).first();
   await expect(travel).toBeVisible();
   await expect(page.locator("[title]", { has: travel })).toHaveCount(0);
+
+  // With one account signed in, naming it would say nothing.
+  await page.goto("/tests/browser/harness.html?mode=shell&rows=1&saved=marks");
+  const followUp = page.getByRole("button", { name: "Follow up" }).first();
+  await expect(followUp).toBeVisible();
+  await expect(followUp).not.toContainText("searches");
+  await expect(page.locator("[title]", { has: followUp })).toHaveCount(0);
 });
 
-test("counts and clouds end at the same edge as the other rows' counts", async ({ page }) => {
+test("counts and clouds end at the same edge from row to row", async ({ page }) => {
   await page.goto("/tests/browser/harness.html?mode=shell&rows=1&saved=marks&accounts=2");
   await page.mouse.move(900, 500);
   const right = async (name: string) => {

@@ -15155,8 +15155,9 @@ shouldn't wait for one, it moves out again, with a note.*
       Permission: none. Effort: low
       Built on 2026-12-30, from mockup E (owner). The ring is gone. The cloud
       stays, in the count's place, since a search that Gmail answers never
-      has a count. The row's tooltip names the one account and says why
-      there's no count. A screen reader hears the same as before.
+      has a count. With several accounts, the row's tooltip names the one a
+      search is for, and on a search with a cloud it says why there's no
+      count. A screen reader hears the same as before.
 
 ## 1.0.0
 

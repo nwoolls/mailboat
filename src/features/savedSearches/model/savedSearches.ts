@@ -116,8 +116,12 @@ export function savedHint(
   return lines.length > 0 ? lines.join("\n") : undefined;
 }
 
-/** The number a folder's row shows (zero shows none). */
+/**
+ * The number a folder's row shows (zero shows none). One Gmail answers has
+ * none, even while the counts still hold its number from before an edit.
+ */
 export function countOf(counts: SavedSearchCount[], folder: SavedSearch): number {
+  if (!folder.local) return 0;
   return counts.find((c) => c.id === folder.id)?.count ?? 0;
 }
 

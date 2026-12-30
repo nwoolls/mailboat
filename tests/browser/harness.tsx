@@ -1556,6 +1556,9 @@ const answer = (cmd: string, args: unknown): unknown => {
     case "saved_searches_list":
       return savedSearches.toSorted((a, b) => a.position - b.position);
     case "saved_search_counts":
+      // `window.__holdCounts`: counts asked for from then on never come.
+      if ((window as unknown as { __holdCounts?: boolean }).__holdCounts)
+        return new Promise(() => {});
       return savedSearches
         .filter((f) => f.local)
         .map((f) => ({ id: f.id, count: savedCounts.get(f.id) ?? 2 }));

@@ -91,6 +91,10 @@ describe("countOf", () => {
     expect(countOf([{ id: 1, count: 4 }], folder())).toBe(4);
     expect(countOf([], folder())).toBe(0);
   });
+
+  it("is none for one Gmail answers, even with a number from before an edit", () => {
+    expect(countOf([{ id: 1, count: 4 }], folder({ local: false }))).toBe(0);
+  });
 });
 
 describe("savedHint", () => {
