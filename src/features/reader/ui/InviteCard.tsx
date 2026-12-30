@@ -13,6 +13,7 @@ import {
   currentAnswer,
   headline,
   whenText,
+  failedAction,
 } from "../model/invite";
 import { APP_NAME } from "../../../shared/lib/brand";
 
@@ -48,7 +49,7 @@ export function InviteCard({
       onError: (e) =>
         showToast({
           tone: "error",
-          message: `Couldn’t ${what === "remove" ? "remove the event" : "answer"}: ${e.message}`,
+          message: failedAction(what, e),
         }),
     });
   const details = [

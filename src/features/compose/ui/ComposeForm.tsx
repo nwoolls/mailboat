@@ -1088,8 +1088,8 @@ function InstallButton() {
 }
 
 /**
- * Above a message whose sending broke off after its mail server had it:
- * it may have gone, so check before sending it again.
+ * Above a message whose sending broke off after Gmail, or its mail server,
+ * had it: it may have gone, so check before sending it again.
  */
 function MaybeSentBanner({ message }: { message: string | null }) {
   return (

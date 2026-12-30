@@ -6,6 +6,7 @@ import type {
   InviteCard,
   Moment,
 } from "../../../platform/tauri/bindings";
+import { IpcError } from "../../../platform/tauri/ipc";
 
 const dayFormat: Intl.DateTimeFormatOptions = { weekday: "short", month: "short", day: "numeric" };
 const timeFormat: Intl.DateTimeFormatOptions = { hour: "numeric", minute: "2-digit" };
@@ -137,4 +138,14 @@ export function clashText(clashes: Clash[], locale?: string): string | null {
   const first = `${clashes[0]!.title ?? "an event"}${at(clashes[0]!)}`;
   const more = clashes.length - 1;
   return `Clashes with ${first}${more > 0 ? ` and ${more} more` : ""}`;
+}
+
+/**
+ * What a failed Yes, Maybe, No or Remove says. An answer Calendar couldn't
+ * take goes by email, and that can break off once it may have gone.
+ */
+export function failedAction(what: Answer | "remove", e: Error): string {
+  if (e instanceof IpcError && e.kind === "maybe_sent")
+    return "Your answer may have been emailed. Look in Sent before answering again.";
+  return `Couldn’t ${what === "remove" ? "remove the event" : "answer"}: ${e.message}`;
 }

@@ -1,8 +1,8 @@
 import { expect, type Page, test } from "@playwright/test";
 
 /**
- * Sending through an address's own mail server can break off after the
- * server had the email (`maybe_sent`). The message reopens with a note
+ * Sending can break off after Gmail, or an address's own mail server, had
+ * the email (`maybe_sent`). The message reopens with a note
  * that it may have gone, and Send reads "Send anyway" (the reopening is
  * tested in composeState.test.ts).
  */

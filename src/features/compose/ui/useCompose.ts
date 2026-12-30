@@ -284,7 +284,11 @@ async function saveNow(id: number): Promise<Saved> {
   const savedId = s.savedId ?? entry.draft.savedId;
   const { accountId } = entry.draft;
   s.running = unwrap(
-    commands.draftSave(savedId, toOutgoing(entry.draft, composingPrefs.get().style)),
+    commands.draftSave(
+      savedId,
+      toOutgoing(entry.draft, composingPrefs.get().style),
+      entry.maybeSent,
+    ),
   )
     .then(async (saved): Promise<Saved> => {
       retired.delete(accountId);
@@ -471,7 +475,12 @@ export async function resumeDraft(messageId: MessageId): Promise<ResumeOutcome> 
     // The message that opened: the current copy when Gmail had replaced
     // the one asked for.
     const draft = resumedDraft(opened, opened.message, identities);
-    set(draft.kind === "new" ? S.openCard(state, draft) : S.openReply(state, draft));
+    const { maybeSent } = opened;
+    set(
+      draft.kind === "new"
+        ? S.openCard(state, draft, maybeSent)
+        : S.openReply(state, draft, maybeSent),
+    );
     return "opened";
   } catch (e) {
     // Not offered again this session (it may be gone from Gmail).

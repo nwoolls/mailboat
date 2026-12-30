@@ -2898,6 +2898,7 @@ const answer = (cmd: string, args: unknown): unknown => {
         inReplyTo:
           (window as unknown as { __draftInReplyTo?: string | null }).__draftInReplyTo ?? null,
         files: [],
+        maybeSent: null,
       };
     // Messages kept on this computer, in the tab's own storage: loading the
     // page again stands for starting the app again.

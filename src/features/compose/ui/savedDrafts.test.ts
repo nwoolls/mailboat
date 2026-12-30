@@ -35,6 +35,7 @@ const opened: OpenedDraft = {
   replyingTo: null,
   inReplyTo: null,
   files: [],
+  maybeSent: null,
 };
 
 beforeEach(() => {
@@ -118,7 +119,12 @@ async function sending() {
   await act(() => compose.saveOpenDrafts());
   vi.useFakeTimers();
   act(() => result.current.send(state.current.cards[0]!.draft));
-  return { ...compose, act, open: () => state.current.cards.length };
+  return {
+    ...compose,
+    act,
+    open: () => state.current.cards.length,
+    card: () => state.current.cards[0],
+  };
 }
 
 afterEach(() => {
@@ -154,4 +160,28 @@ it("a saved draft that finishes opening after it was sent stays closed", async (
   // A later draft can get the same ID, and opens.
   await act(async () => expect(await resumeDraft(71)).toBe("opened"));
   expect(open()).toBe(1);
+});
+
+it("a message that may have been sent still says so, closed and opened again", async () => {
+  const { resumeDraft, closeKeepingDraft, updateDraft, saveOpenDrafts, act, open, card } =
+    await sending();
+  const note = "It may have gone.";
+  calls.messageSend.mockImplementation(() =>
+    Promise.resolve({ status: "error", error: { kind: "maybe_sent", message: note } }),
+  );
+  await act(() => vi.advanceTimersByTimeAsync(30_000));
+  expect(card()?.maybeSent).toBe(note);
+  // Closed, it's saved with the note, and Rust gives that back.
+  await act(async () => {
+    closeKeepingDraft(card()!.draft.id);
+    await saveOpenDrafts();
+  });
+  expect(open()).toBe(0);
+  expect(calls.draftSave.mock.lastCall![2]).toBe(note);
+  calls.draftOpen.mockImplementation(() => ok({ ...opened, message: 72, maybeSent: note }));
+  await act(async () => expect(await resumeDraft(72)).toBe("opened"));
+  expect(card()?.maybeSent).toBe(note);
+  act(() => updateDraft(card()!.draft.id, (d) => ({ ...d, subject: "Changed" })));
+  await act(() => saveOpenDrafts());
+  expect(calls.draftSave.mock.lastCall![2]).toBe(note);
 });

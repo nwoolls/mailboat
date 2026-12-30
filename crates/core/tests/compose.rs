@@ -3,14 +3,19 @@
 
 mod common;
 
+use std::sync::Arc;
+use std::time::Duration;
+
 use common::*;
 use mail_core::auth::tokens::MemoryStore;
 use mail_core::compose::{self, identities, OutgoingMessage};
 use mail_core::db::{accounts, query, store, Db};
 use mail_core::gmail::parse;
 use mail_core::gmail::types::{SendAs, Thread};
+use mail_core::gmail::{GmailClient, QuotaPacer};
 use mail_core::model::*;
 use mail_core::CoreError;
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt};
 use wiremock::matchers::{method, path, query_param};
 use wiremock::{Mock, MockServer, Request, ResponseTemplate};
 
@@ -227,7 +232,101 @@ async fn a_server_error_while_sending_is_not_retried() {
     )
     .await
     .unwrap_err();
-    assert!(matches!(err, CoreError::Api { status: 503, .. }), "{err:?}");
+    assert!(matches!(err, CoreError::MaybeSent(_)), "{err:?}");
+}
+
+const SOON: Duration = Duration::from_secs(10);
+
+/// A server that takes one whole request, then writes `answer` and hangs up,
+/// or with none keeps the connection open and says nothing.
+async fn lost_answer(answer: Option<&'static str>) -> (String, tokio::task::JoinHandle<()>) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let uri = format!("http://{}", listener.local_addr().unwrap());
+    let served = tokio::spawn(async move {
+        let (socket, _) = listener.accept().await.unwrap();
+        let mut socket = tokio::io::BufReader::new(socket);
+        let mut length = 0;
+        loop {
+            let mut line = String::new();
+            assert!(socket.read_line(&mut line).await.unwrap() > 0, "cut off");
+            let line = line.trim().to_ascii_lowercase();
+            if let Some(n) = line.strip_prefix("content-length:") {
+                length = n.trim().parse().unwrap();
+            }
+            if line.is_empty() {
+                break;
+            }
+        }
+        assert!(length > 0);
+        socket.read_exact(&mut vec![0; length]).await.unwrap();
+        match answer {
+            Some(answer) => socket.write_all(answer.as_bytes()).await.unwrap(),
+            // Until the app gives up and closes it.
+            None => assert_eq!(socket.read(&mut [0]).await.unwrap_or(0), 0),
+        }
+    });
+    (uri, served)
+}
+
+/// Sends to `uri` with a second to connect and one for the whole request.
+async fn failed_send(uri: &str) -> CoreError {
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "a");
+    let http = mail_core::reqwest::Client::builder()
+        .no_proxy()
+        .connect_timeout(Duration::from_secs(1))
+        .timeout(Duration::from_secs(2))
+        .build()
+        .unwrap();
+    let gmail = GmailClient::with_base_url(http, Arc::new(FakeTokens::default()), uri)
+        .with_retry(fast_retry())
+        .with_pacer(QuotaPacer::unlimited());
+    let message = outgoing(a, "a@x.example", None);
+    let secrets = MemoryStore::default();
+    let sent = compose::send(&db, &gmail, &secrets, &message);
+    tokio::time::timeout(SOON, sent).await.unwrap().unwrap_err()
+}
+
+#[tokio::test]
+async fn a_send_whose_answer_is_lost_may_have_gone() {
+    for answer in [
+        Some(""),
+        Some("HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: 90\r\n\r\n{\"id\":"),
+        // Runs out of time.
+        None,
+    ] {
+        let (uri, served) = lost_answer(answer).await;
+        let err = failed_send(&uri).await;
+        assert!(matches!(err, CoreError::MaybeSent(_)), "{answer:?}: {err:?}");
+        tokio::time::timeout(SOON, served).await.unwrap().unwrap();
+    }
+}
+
+#[tokio::test]
+async fn a_send_that_never_got_a_secure_connection_didnt_go() {
+    // It's there, but never answers the TLS handshake.
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let uri = format!("https://{}", listener.local_addr().unwrap());
+    let err = failed_send(&uri).await;
+    assert!(matches!(err, CoreError::Network(_)), "{err:?}");
+}
+
+#[tokio::test]
+async fn a_send_that_never_reached_gmail_or_was_refused_didnt_go() {
+    // Nothing listens there any more.
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let nowhere = format!("http://{}", listener.local_addr().unwrap());
+    drop(listener);
+    let err = failed_send(&nowhere).await;
+    assert!(matches!(err, CoreError::Network(_)), "{err:?}");
+
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(400))
+        .mount(&server)
+        .await;
+    let err = failed_send(&server.uri()).await;
+    assert!(matches!(err, CoreError::Api { status: 400, .. }), "{err:?}");
 }
 
 #[tokio::test]
@@ -994,6 +1093,39 @@ fn cached_messages(db: &Db) -> Vec<String> {
 /// saves as soon as the draft is opened there: until the next sync, the
 /// cache can hold a copy Gmail no longer has. Opening it opens the same
 /// draft's current copy, in one go, and the old copy leaves the cache.
+#[tokio::test]
+async fn a_draft_that_may_have_been_sent_still_says_so_when_opened_again() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/upload/gmail/v1/users/me/messages/send"))
+        .respond_with(ResponseTemplate::new(503))
+        .mount(&server)
+        .await;
+    let body = serde_json::json!([{ "partId": "0", "mimeType": "text/plain", "filename": "",
+        "body": { "size": 2, "data": parse::encode_base64url(b"Hi") } }]);
+    Mock::given(method("GET"))
+        .and(path("/gmail/v1/users/me/messages/dm1"))
+        .respond_with(full_draft("dm1", body))
+        .mount(&server)
+        .await;
+    let db = Db::open_in_memory().unwrap();
+    let (a, dm1) = cache_dm1(&db, true);
+    let (gmail, _) = client(&server.uri());
+    let before = compose::open_draft(&db, &gmail, dm1).await.unwrap();
+    assert_eq!(before.maybe_sent, None);
+
+    let from = accounts::get(&db.conn(), a).unwrap().email;
+    let message = OutgoingMessage {
+        draft: Some(before.draft),
+        ..outgoing(a, &from, None)
+    };
+    let err = compose::send(&db, &gmail, &MemoryStore::default(), &message)
+        .await
+        .unwrap_err();
+    let after = compose::open_draft(&db, &gmail, dm1).await.unwrap();
+    assert_eq!(after.maybe_sent, Some(err.to_string()));
+}
+
 #[tokio::test]
 async fn opening_a_draft_gmail_replaced_opens_the_current_copy() {
     let server = MockServer::start().await;
