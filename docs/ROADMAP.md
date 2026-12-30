@@ -15142,6 +15142,21 @@ shouldn't wait for one, it moves out again, with a note.*
       Maya Chen").
       Not yet tried against real Gmail.
 
+- [ ] Saved searches without their marks in the sidebar *(owner,
+      2026-12-30)*. A saved search for one account has that account's ring
+      on its row, and one that Gmail answers has a cloud (0.5.0). The owner
+      doesn't like how they look: they take room from the name, no other
+      sidebar row has them, and they sit away from the right edge when the
+      count is short or missing. That gap is there on purpose: when the
+      marks sat right against the count, a count of 1 and a count of 10 put
+      them in different places from row to row. A new design has to avoid
+      both problems. The marks will probably go. Mockups first,
+      to see whether another design is worth keeping, with every mix of
+      ring, cloud and count, long names, and a narrow sidebar. If they go,
+      the account still shows in the list's heading, and a screen reader
+      should still hear what the marks say now.
+      Permission: none. Effort: low
+
 ## 1.0.0
 
 *Opened by the owner on 2026-12-15. 1.0.0 is the release that adds the
