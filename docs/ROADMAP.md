@@ -6723,6 +6723,26 @@ the way, and one bug in the app caused flaky failures; all three are in
         6. The tests that use the setup passed 100 of 100 (20 runs, 4
         workers) and 25 of 25 on the slowed page (5 runs). Not run with
         the machine loaded (`gitleaks`), which needs the owner's OK.
+      - 2026-12-30, CI on `main` after #636 (which doesn't touch the
+        reader),
+        https://github.com/nwoolls/mailboat/actions/runs/52723868188,
+        WebKit: `lateScrollsRan` was 0 again. The same code passed in
+        #635's CI and locally. The trace shows the reader at the top
+        throughout, and the page stalled for about 450 ms just as the
+        landing's 1.5 s ran out. The likely order: the last email
+        finished loading in the stall, the landing's timer ran before the
+        resize observer reported that the emails had grown, and with
+        nothing loading any more the landing stopped.
+      - Fixed 2026-12-30 (branch `landing-ends-early`), in the app; 0.6.0
+        and 0.7.0-beta.7 have the problem. `useLandOn` now looks at
+        whether an email is loading when each 1.5 s wait starts, as well
+        as when it ends, so a wait that started with an email loading is
+        followed by a full one. A new test in `land-on-unread.spec.ts`,
+        "the landing's time running out as the last email loads doesn't
+        stop it", plays that order: it fails 10 of 10 without the fix and
+        passes 10 of 10 with it. `land-on-unread.spec.ts` and
+        `reader-keyboard.spec.ts` passed 132 of 132 (3 runs, 4 workers in
+        total) and 44 of 44 on the slowed page.
 
 - [x] `reply-scroll.spec.ts`: "Reply with AI: after letting go of the
       slide, growth at the end is instant" (line 545).

@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { openTextShown } from "./reader";
 import { advance, holdTime } from "./time";
 
 /**
@@ -103,6 +104,79 @@ test("a conversation whose emails are measured late still lands on its first unr
   await expect
     .poll(() => frames.evaluateAll((all) => all.every((f) => getComputedStyle(f).opacity === "1")))
     .toBe(true);
+  await expect.poll(async () => Math.abs(await readerOffset(card))).toBeLessThanOrEqual(1);
+});
+
+/**
+ * The landing's time running out as the last email finishes loading,
+ * before the page has laid it out: a stall put both in one moment, and the
+ * landing saw nothing loading and stopped before it heard the emails had
+ * grown, so the reader stayed at the top (CI, 2026-12-30: docs/ROADMAP.md →
+ * Flaky tests). The test plays the stall: the reader's growth is reported
+ * only once the last loading mark has gone and the landing's timer
+ * (`LANDING_SETTLE_MS`, 1.5 s) has run, which the test does itself.
+ */
+test("the landing's time running out as the last email loads doesn't stop it", async ({ page }) => {
+  await page.addInitScript(() => {
+    const SETTLE_MS = 1500;
+    const w = window as unknown as { __ranOut: number };
+    w.__ranOut = 0;
+    const waiting = new Map<number, () => void>();
+    const set = window.setTimeout.bind(window);
+    const clear = window.clearTimeout.bind(window);
+    window.setTimeout = ((run: () => void, ms?: number, ...args: unknown[]) => {
+      const id = set(run, ms, ...args);
+      if (ms === SETTLE_MS) waiting.set(id, run);
+      return id;
+    }) as typeof window.setTimeout;
+    window.clearTimeout = ((id?: number) => {
+      if (id !== undefined) waiting.delete(id);
+      clear(id);
+    }) as typeof window.clearTimeout;
+    const held = new Map<ResizeObserver, () => void>();
+    window.ResizeObserver = class extends ResizeObserver {
+      constructor(report: ResizeObserverCallback) {
+        super((entries, observer) => {
+          const reader = entries.some((e) => e.target.parentElement?.matches(".reader-scroll"));
+          if (reader && w.__ranOut === 0) held.set(observer, () => report(entries, observer));
+          else report(entries, observer);
+        });
+      }
+      // As in the browser: once it's disconnected, nothing is reported.
+      disconnect() {
+        held.delete(this);
+        super.disconnect();
+      }
+    };
+    let loading = false;
+    new MutationObserver(() => {
+      const now = document.querySelector(".reader-scroll [data-email-loading]") !== null;
+      if (loading && !now && document.querySelector(".reader-scroll iframe")) {
+        // A copy: running one can set the next.
+        const due = [...waiting];
+        waiting.clear();
+        for (const [id, run] of due) {
+          clear(id);
+          w.__ranOut++;
+          run();
+        }
+        if (w.__ranOut > 0) {
+          for (const report of held.values()) report();
+          held.clear();
+        }
+      }
+      loading = now;
+    }).observe(document, { subtree: true, childList: true, attributes: true });
+  });
+  await page.setViewportSize({ width: 1200, height: 800 });
+  await page.goto("/tests/browser/harness.html?mode=shell&rows=1&conversation=all&openDelay=300");
+  await page.getByRole("option").first().click();
+  const card = page.locator('.reader-scroll section[data-message-id="13"]');
+  await expect(card).toBeVisible();
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as { __ranOut: number }).__ranOut))
+    .toBeGreaterThan(0);
+  await openTextShown(page);
   await expect.poll(async () => Math.abs(await readerOffset(card))).toBeLessThanOrEqual(1);
 });
 
