@@ -13626,7 +13626,9 @@ Releasing).*
       extra quota cost, and an email cached before that asks Gmail once when
       it opens. Settings → Privacy lists it. In demo mode, the newsletter and two
       store emails offer one-click (which sends nothing there) and the climbing list
-      offers the email kind. The owner hasn't tried it yet.)*
+      offers the email kind. Tried in the demo of 0.7.0-beta.7 on the Mac,
+      2026-12-30: both kinds work, from an email and from Subscriptions, and
+      the unsubscribe email lands in Sent. Not tried on a real list.)*
 
 - [x] Subscriptions view, like Gmail's "Manage subscriptions" *(owner,
       2026-12-17: in 0.7.0, its own pull request after the Unsubscribe
@@ -13665,7 +13667,10 @@ Releasing).*
       found and it keeps going if the view is left, until the account is
       removed. If it stops on an error or can't start, the view says so
       instead of "No mailing lists", and it tries
-      again the next time. Esc goes back to the mail. The owner hasn't tried it yet.)*
+      again the next time. Esc goes back to the mail. Tried in the demo of
+      0.7.0-beta.7 on the Mac, 2026-12-30: the lists, their emails and
+      leaving two of them work. Not tried on real mail, the fill-in
+      included.)*
 
 - [x] Keep translations after Mailboat quits *(known limitation, owner,
       2026-10-26: "for later")*: a translation in an email lives only in
@@ -14724,6 +14729,13 @@ Releasing).*
       window gives itself, which looks to be `mailboat`; not confirmed.
       To do: check the window's name on both, and make the two match without
       breaking the taskbar or dock pin or the default email app setting.
+
+- [ ] A failed translation shows some of the app's internal wording *(found
+      with 0.7.0-beta.7 on the Mac, 2026-12-30)*: "Couldn't translate:
+      invalid input: That text is already in that language."
+      To do: leave out "invalid input:" there, and look for other messages
+      that show it. The demo has no email in another language, so add one:
+      translating, and the saved translation, can't be shown there now.
 
 ### If there's room
 
