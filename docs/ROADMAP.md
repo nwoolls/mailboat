@@ -14672,7 +14672,7 @@ Releasing).*
       notification goes away, but its conversation doesn't open. A click on
       the banner while it's on screen works, and so do the three buttons in
       the notification center. It failed both times it was tried, with the
-      app running and its window open.
+      app running and its window open, and the owner got the same by hand.
       To do: find out whether Windows tells the app about that click at all.
       The notification has no `launch` text of its own
       (`toasts::show` in `src-tauri/src/notifications.rs`), which may be
