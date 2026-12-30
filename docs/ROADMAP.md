@@ -7396,16 +7396,6 @@ the way, and one bug in the app caused flaky failures; all three are in
         the summary test passed 2 of 2, so its failure wasn't reproduced.
         With the waits, the file passed 45 of 45 (5 repeats, 4 workers) and
         9 of 9 on the slowed page.
-- [ ] `subscription-ended.spec.ts`: "without a checkout in this build,
-      there's no subscribing again" (line 140).
-      - 2026-12-30, local run on branch `freemius-store` with
-        `check:quick` running beside it: after the click on Renew, the
-        store's page was never asked for within 15 s (`license_open:portal`
-        wasn't among the recorded calls). The branch only changes the
-        store's name in this test and its banner. Not reproduced: it then
-        passed 25 runs of 25 on its own and 20 of 20 on the slowed page. The
-        failed run's trace wasn't kept, so the cause isn't known: keep it
-        next time.
       - 2026-12-30, CI on `main` after #635 (the 0.7.0-beta.7 version),
         browser tests part 3 of 3
         ([run](https://github.com/nwoolls/mailboat/actions/runs/52771336385)):
@@ -7424,6 +7414,16 @@ the way, and one bug in the app caused flaky failures; all three are in
         this file, and without the key two of its tests fail every time (8
         of 8). The file passed 45 of 45 (5 repeats) and 9 of 9 on the
         slowed page.
+- [ ] `subscription-ended.spec.ts`: "without a checkout in this build,
+      there's no subscribing again" (line 140).
+      - 2026-12-30, local run on branch `freemius-store` with
+        `check:quick` running beside it: after the click on Renew, the
+        store's page was never asked for within 15 s (`license_open:portal`
+        wasn't among the recorded calls). The branch only changes the
+        store's name in this test and its banner. Not reproduced: it then
+        passed 25 runs of 25 on its own and 20 of 20 on the slowed page. The
+        failed run's trace wasn't kept, so the cause isn't known: keep it
+        next time.
 
 ## Bug backlog
 
