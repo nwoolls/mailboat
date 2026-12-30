@@ -14,7 +14,7 @@
 //! a notification or an AI app (`Turns`): a change Gmail refuses puts the
 //! labels back as it found them, so it must not find another's still
 //! unanswered. Every action takes its conversations' turns before it reads
-//! anything and keeps them until Gmail has answered.
+//! their labels and keeps them until Gmail has answered.
 //!
 //! The same goes for one email in a conversation (its own menu in the
 //! reader): the `*_messages` functions change only the emails named, and
@@ -50,7 +50,10 @@ impl Turns {
     /// its turns here, at once: they're taken in order, so two that share
     /// conversations can't each wait for the other. Never called while
     /// holding turns, or with the database locked.
-    async fn take(&self, threads: impl IntoIterator<Item = ThreadId>) -> Vec<OwnedMutexGuard<()>> {
+    pub(crate) async fn take(
+        &self,
+        threads: impl IntoIterator<Item = ThreadId>,
+    ) -> Vec<OwnedMutexGuard<()>> {
         let threads: BTreeSet<ThreadId> = threads.into_iter().collect();
         let locks: Vec<_> = {
             let mut all = self.0.lock().unwrap_or_else(|e| e.into_inner());
@@ -68,18 +71,48 @@ impl Turns {
         turns
     }
 
-    /// `take` for the conversations these emails are in. One a sync removed
-    /// has none.
-    async fn take_for(&self, db: &Db, messages: &[MessageId]) -> Vec<OwnedMutexGuard<()>> {
-        let threads: Vec<ThreadId> = {
+    /// `take` for conversations looked up in the cache. A sync can move an
+    /// email to another conversation during the wait, so they're looked up
+    /// again after it, and new ones start the wait over.
+    async fn take_found(
+        &self,
+        find: impl Fn() -> Result<BTreeSet<ThreadId>>,
+    ) -> Result<Vec<OwnedMutexGuard<()>>> {
+        loop {
+            let threads = find()?;
+            let turns = self.take(threads.iter().copied()).await;
+            if find()?.is_subset(&threads) {
+                return Ok(turns);
+            }
+        }
+    }
+
+    /// The turns of the conversations these emails are in. An email a sync
+    /// removed has none.
+    async fn take_for(&self, db: &Db, messages: &[MessageId]) -> Result<Vec<OwnedMutexGuard<()>>> {
+        self.take_found(|| {
             let conn = db.conn();
-            messages
-                .iter()
-                .filter_map(|&m| store::message_ref(&conn, m).ok())
-                .map(|(_, thread, _)| thread)
-                .collect()
-        };
-        self.take(threads).await
+            let mut threads = BTreeSet::new();
+            for &message in messages {
+                match store::message_ref(&conn, message) {
+                    Ok((_, thread, _)) => {
+                        threads.insert(thread);
+                    }
+                    Err(CoreError::NotFound(_)) => {}
+                    Err(e) => return Err(e),
+                }
+            }
+            Ok(threads)
+        })
+        .await
+    }
+
+    /// How many hold the conversation's turn or wait for it.
+    #[cfg(test)]
+    pub(crate) fn queued(&self, thread: ThreadId) -> usize {
+        let all = self.0.lock().unwrap();
+        all.get(&thread)
+            .map_or(0, |lock| Arc::strong_count(lock) - 1)
     }
 }
 
@@ -666,7 +699,8 @@ pub struct LabelChanged {
 }
 
 /// What `change_labels` with these arguments would change, read from the
-/// cache before it runs, with the conversations' turns taken. A label only touches its own account's
+/// cache before it runs. `change_labels` calls it with the conversations'
+/// turns taken, so another change can't make it wrong. A label only touches its own account's
 /// conversations, and a conversation with no email to change is left out.
 pub fn label_changes(
     db: &Db,
@@ -865,19 +899,18 @@ pub async fn undo_move(
     gmail_for: impl Fn(AccountId) -> Result<GmailClient>,
     moved: &[MovedEmail],
 ) -> Result<()> {
-    // By email: a conversation read again from scratch has a new ID here.
-    let now: Vec<ThreadId> = {
+    // By email too: a conversation read again from scratch has a new ID here.
+    let find = || {
         let conn = db.conn();
-        let mut now = Vec::new();
+        let mut threads: BTreeSet<ThreadId> = moved.iter().map(|m| m.thread).collect();
         for m in moved {
             if let Some(id) = store::message_by_gmail_id(&conn, m.account, &m.gmail_message_id)? {
-                now.push(store::message_ref(&conn, id)?.1);
+                threads.insert(store::message_ref(&conn, id)?.1);
             }
         }
-        now
+        Ok(threads)
     };
-    let threads = moved.iter().map(|m| m.thread).chain(now);
-    let _turns = db.turns.take(threads).await;
+    let _turns = db.turns.take_found(find).await?;
     type Change = (AccountId, Vec<String>, Vec<String>);
     let mut alike: BTreeMap<Change, Vec<(MessageId, String)>> = BTreeMap::new();
     // Emails the cache doesn't have (yet): changed in Gmail alone.
@@ -1285,7 +1318,7 @@ pub async fn set_messages_read(
     messages: &[MessageId],
     read: bool,
 ) -> Result<Vec<AccountId>> {
-    let _turns = db.turns.take_for(db, messages).await;
+    let _turns = db.turns.take_for(db, messages).await?;
     let plans = if read {
         system_message_plan(db, messages, &[], &[UNREAD])?
     } else {
@@ -1305,7 +1338,7 @@ pub async fn set_messages_trashed(
     trashed: bool,
     to_inbox: bool,
 ) -> Result<Vec<AccountId>> {
-    let _turns = db.turns.take_for(db, messages).await;
+    let _turns = db.turns.take_for(db, messages).await?;
     if trashed {
         let plans = system_message_plan(db, messages, &[TRASH], &[INBOX])?;
         apply_messages(db, gmail_for, plans, Remote::Trash).await
@@ -1328,7 +1361,7 @@ pub async fn change_message_labels(
     add: &[LabelId],
     remove: &[LabelId],
 ) -> Result<Vec<AccountId>> {
-    let _turns = db.turns.take_for(db, messages).await;
+    let _turns = db.turns.take_for(db, messages).await?;
     let groups = messages_by_account(db, messages)?;
     let mut plans: BTreeMap<AccountId, MessagePlan> = BTreeMap::new();
     for (labels, adding) in [(add, true), (remove, false)] {
@@ -1363,6 +1396,8 @@ pub async fn change_message_labels(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::held::{conversation, has, held, Held};
+    use std::time::Duration;
 
     #[test]
     fn undo_keeps_the_label_changes_of_conversations_that_went_through() {
@@ -1419,5 +1454,127 @@ mod tests {
             changed_accounts(&plans, &changed),
             vec![AccountId(1), AccountId(3)]
         );
+    }
+
+    const REFUSED: fn() -> CoreError = || CoreError::Auth("ended".into());
+
+    /// A wait that never ends fails the test rather than hanging it.
+    async fn ends<T>(work: impl std::future::Future<Output = T>) -> T {
+        tokio::time::timeout(Duration::from_secs(20), work)
+            .await
+            .expect("waits forever")
+    }
+
+    async fn until(what: impl Fn() -> bool) {
+        ends(async {
+            while !what() {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn turns_taken_in_opposite_orders_do_not_wait_for_each_other() {
+        let turns = Turns::default();
+        let (one, two) = (ThreadId(1), ThreadId(2));
+        let held = (turns.take([one]).await, turns.take([two]).await);
+        // Both wait before either conversation is free. Without one order for
+        // all, each would then get one of the two and wait for the other.
+        let free = async {
+            until(|| turns.queued(one) == 3 && turns.queued(two) == 3).await;
+            drop(held);
+        };
+        ends(async {
+            // Each lets go when it's done, as an action does.
+            let turns = &turns;
+            let change = |threads: [ThreadId; 2]| async move { drop(turns.take(threads).await) };
+            tokio::join!(change([one, two]), change([two, one]), free);
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn a_conversation_named_twice_is_taken_once_and_forgotten_after() {
+        let turns = Turns::default();
+        let one = ThreadId(1);
+        let taken = ends(turns.take([one, one])).await;
+        assert_eq!(taken.len(), 1);
+        drop(taken);
+        let _other = turns.take([ThreadId(2)]).await;
+        assert_eq!(turns.0.lock().unwrap().len(), 1);
+    }
+
+    fn email_of(db: &Db, thread: ThreadId) -> MessageId {
+        store::thread_message_ids(&db.conn(), thread).unwrap()[0]
+    }
+
+    /// An email's action waits for the conversation it was in. If a sync moves
+    /// the email meanwhile, the action must wait for the new one too.
+    #[tokio::test]
+    async fn an_email_moved_during_the_wait_waits_for_its_new_conversation() {
+        let db = Db::open_in_memory().unwrap();
+        let (from, to) = (conversation(&db, "g1"), conversation(&db, "g2"));
+        let email = email_of(&db, from);
+        let moved = [MovedEmail {
+            account: store::message_ref(&db.conn(), email).unwrap().0,
+            thread: from,
+            gmail_message_id: "m-g1".into(),
+            added: vec![],
+            removed: vec![STARRED.into()],
+        }];
+        for undo in [false, true] {
+            db.conn()
+                .execute(
+                    "UPDATE messages SET thread_id = ?1 WHERE id = ?2",
+                    rusqlite::params![from, email],
+                )
+                .unwrap();
+            let (google, gmail) = held(REFUSED, 1);
+            let old = db.turns.take([from]).await;
+            let new = db.turns.take([to]).await;
+            let action = async {
+                let gmail_for = |_| Ok(gmail.clone());
+                if undo {
+                    undo_move(&db, gmail_for, &moved).await.is_err()
+                } else {
+                    let ids = [email];
+                    set_messages_read(&db, gmail_for, &ids, true).await.is_err()
+                }
+            };
+            let sync = async {
+                until(|| db.turns.queued(from) == 2).await;
+                db.conn()
+                    .execute(
+                        "UPDATE messages SET thread_id = ?1 WHERE id = ?2",
+                        rusqlite::params![to, email],
+                    )
+                    .unwrap();
+                drop(old);
+                until(|| db.turns.queued(to) == 2 || google.asked() > 0).await;
+                assert_eq!(google.asked(), 0, "waits for the new conversation");
+                drop(new);
+            };
+            let (refused, ()) = ends(async { tokio::join!(action, sync) }).await;
+            assert!(refused, "Gmail was asked, and refused");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_change_waits_until_the_one_before_is_put_back() {
+        let db = Db::open_in_memory().unwrap();
+        let thread = conversation(&db, "g1");
+        let (google, gmail): (Arc<Held>, GmailClient) = held(REFUSED, 0);
+        let gmail_for = |_| Ok(gmail.clone());
+        let threads = [thread];
+        let window = set_archived(&db, gmail_for, &threads, true);
+        let other = set_trashed(&db, gmail_for, &threads, true);
+        let let_go = async {
+            until(|| google.asked() == 1 && db.turns.queued(thread) == 2).await;
+            google.let_go(2);
+        };
+        let (a, b, ()) = ends(async { tokio::join!(window, other, let_go) }).await;
+        assert!(a.is_err() && b.is_err());
+        assert!(has(&db, thread, INBOX) && !has(&db, thread, TRASH));
     }
 }

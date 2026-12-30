@@ -2201,14 +2201,12 @@ async fn slow_gmail(refused: u64) -> MockServer {
             .set_body_string("{}")
             .set_delay(std::time::Duration::from_millis(150))
     };
-    if refused > 0 {
-        Mock::given(method("POST"))
-            .respond_with(slow(400))
-            .up_to_n_times(refused)
-            .with_priority(1)
-            .mount(&server)
-            .await;
-    }
+    Mock::given(method("POST"))
+        .respond_with(slow(400))
+        .up_to_n_times(refused)
+        .with_priority(1)
+        .mount(&server)
+        .await;
     Mock::given(method("POST"))
         .respond_with(slow(200))
         .mount(&server)
@@ -2259,46 +2257,4 @@ async fn a_label_change_that_waited_says_what_it_changed_after_the_other_was_put
     assert_eq!(changes.len(), 1, "Undo has something to put back");
     assert_eq!(changes[0].messages, emails);
     assert!(!changes[0].already_on);
-}
-
-/// Two bulk changes that share conversations, given in opposite orders, don't
-/// wait for each other forever, and one to another conversation doesn't wait.
-#[tokio::test]
-async fn changes_wait_only_for_those_to_the_same_conversations() {
-    let server = slow_gmail(0).await;
-    let gmail_for = |_: AccountId| Ok::<GmailClient, CoreError>(client(&server.uri()).0);
-    let db = Db::open_in_memory().unwrap();
-    let ids: Vec<ThreadId> = ["a", "b", "c"]
-        .iter()
-        .map(|sub| load_t1(&db, add_account(&db, sub)))
-        .collect();
-    let (there, back, other) = ([ids[0], ids[1]], [ids[1], ids[0]], [ids[2]]);
-    let order = std::sync::Mutex::new(Vec::new());
-    let done = |what| order.lock().unwrap().push(what);
-    let all = async {
-        tokio::join!(
-            async {
-                actions::set_archived(&db, gmail_for, &there, true)
-                    .await
-                    .unwrap();
-                done("first");
-            },
-            async {
-                actions::set_starred(&db, gmail_for, &back, true)
-                    .await
-                    .unwrap();
-                done("second");
-            },
-            async {
-                actions::set_archived(&db, gmail_for, &other, true)
-                    .await
-                    .unwrap();
-                done("other");
-            },
-        )
-    };
-    tokio::time::timeout(std::time::Duration::from_secs(20), all)
-        .await
-        .expect("they wait for each other");
-    assert_eq!(*order.lock().unwrap(), ["other", "first", "second"]);
 }

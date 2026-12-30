@@ -1127,55 +1127,6 @@ async fn archives_only_where_allowed() {
     assert_eq!(requests(&server).await.len(), 1);
 }
 
-/// An archive the app is still waiting on shows here already. When Gmail
-/// refuses it, the conversation is back in the Inbox, so an AI app that asked
-/// meanwhile isn't told it wasn't there: it's archived for it.
-#[tokio::test]
-async fn archiving_waits_for_a_change_the_app_is_making() {
-    let server = MockServer::start().await;
-    let slow = |status| {
-        ResponseTemplate::new(status)
-            .set_body_json(json!({}))
-            .set_delay(std::time::Duration::from_millis(300))
-    };
-    Mock::given(method("POST"))
-        .respond_with(slow(400))
-        .up_to_n_times(1)
-        .with_priority(1)
-        .mount(&server)
-        .await;
-    Mock::given(method("POST"))
-        .respond_with(slow(200))
-        .mount(&server)
-        .await;
-    let m = mail();
-    share_all(
-        &m.db,
-        McpSettings {
-            read: vec![m.a],
-            archive: vec![m.a],
-            ..McpSettings::default()
-        },
-    );
-    let h = host(Some(server.uri()));
-    let c = connect(m.db.clone(), h.clone()).await;
-    let threads = [m.a_thread];
-    let in_app = mail_core::actions::set_archived(&m.db, |a| h.gmail(a), &threads, true);
-    let ai_app = async {
-        // Asked once the app's own change is on its way.
-        while requests(&server).await.is_empty() {
-            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
-        }
-        let args = json!({ "conversation_id": m.a_thread.0 });
-        call(&c, "archive_conversation", args).await
-    };
-    let (refused, archived) = tokio::join!(in_app, ai_app);
-    assert!(refused.is_err());
-    let note = ok(&archived)["note"].as_str().unwrap().to_string();
-    assert!(note.starts_with("Archived"), "{note}");
-    assert_eq!(requests(&server).await.len(), 2);
-}
-
 /// Gmail takes one email and refuses the other: the one it took keeps its
 /// label, the window still refreshes, and the AI app is told where the
 /// labels ended up.
