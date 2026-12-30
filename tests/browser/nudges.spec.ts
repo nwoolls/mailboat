@@ -141,3 +141,23 @@ test("an email's whole text takes back a mark Gmail's snippet earned", async ({ 
   await expect(page.locator("[data-needs-reply]")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "No reply needed" })).toHaveCount(0);
 });
+
+test("the note lines up with the AI summary and the emails under it", async ({ page }) => {
+  await open(page, "&nudges=1&summary=live");
+  await page.getByRole("option").nth(1).click();
+  const note = page.getByRole("note").filter({ hasText: "Needs a reply." });
+  const summary = page.getByRole("region", { name: "Summary" });
+  await expect(summary.getByRole("listitem")).toHaveCount(4);
+  // Written out, so its icon has stopped moving.
+  await expect(summary).toHaveAttribute("aria-busy", "false");
+  const email = page.locator(".message-card.email-sheet").first();
+  const edges = async (l: typeof note) => {
+    const box = (await l.boundingBox())!;
+    return { left: box.x, right: box.x + box.width };
+  };
+  expect(await edges(note)).toEqual(await edges(email));
+  expect(await edges(summary)).toEqual(await edges(email));
+  // The icons share a left edge too.
+  const icon = async (l: typeof note) => (await l.locator("svg").first().boundingBox())!.x;
+  expect(await icon(note)).toBe(await icon(summary));
+});
