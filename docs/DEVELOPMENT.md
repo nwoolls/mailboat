@@ -1170,7 +1170,8 @@ notes for people:
     option in it.
   - No fix to a problem that only betas had. If a bug came in with beta.1
     and was fixed in beta.2, it is left out, though beta.2's notes rightly
-    listed it, and even if it was in something older than the betas.
+    listed it. That includes a bug a beta caused in a feature the last
+    stable version already had.
   - The betas' curated sections are where the wording comes from, not a list
     to join together. Before committing, go through the finished section
     line by line: for a fix or an improvement, check that the last stable
