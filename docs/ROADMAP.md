@@ -14699,6 +14699,8 @@ Releasing).*
         them for the cards, `docs/FEATURES.md` and the README
         (`docs/DEVELOPMENT.md` → Releasing → What's new pages). It also
         adds a feature card for What's new itself once the app shows it.
+      - Saved searches: retake the pictures and loops that show a ring on a
+        saved search's row, or a cloud beside it.
       - Move to: a `docs/FEATURES.md` line, `v` in the README's shortcuts, and
         a feature card or a line on the labels one. Nothing new leaves the
         computer. The demo's labels are enough for a picture.
@@ -15141,6 +15143,21 @@ shouldn't wait for one, it moves out again, with a note.*
       again. AI and AI apps read each one on the email it answers ("👍 from
       Maya Chen").
       Not yet tried against real Gmail.
+
+- [x] Saved searches without the account's ring in the sidebar *(owner,
+      2026-12-30)*. A saved search for one account had that account's ring
+      on its row, and one that Gmail answers had a cloud beside it (0.5.0).
+      The owner didn't like how they looked: they took room from the name,
+      no other sidebar row has them, and they sat away from the right edge
+      when the count was short or missing. That gap was there on purpose:
+      when the marks sat right against the count, a count of 1 and a count
+      of 10 put them in different places from row to row.
+      Permission: none. Effort: low
+      Built on 2026-12-30, from mockup E (owner). The ring is gone. The cloud
+      stays, in the count's place, since a search that Gmail answers never
+      has a count. With several accounts, the row's tooltip names the one a
+      search is for, and on a search with a cloud it says why there's no
+      count. A screen reader hears the same as before.
 
 ## 1.0.0
 
