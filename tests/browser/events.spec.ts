@@ -168,6 +168,10 @@ test("an event can be over several days, which move together", async ({ page }) 
   // A day before the first stays only while it's typed.
   await label("Last day").fill("2027-06-01");
   await expect(label("Last day")).toHaveValue("2027-06-01");
+  await expect(add(page)).toBeDisabled();
+  await page.keyboard.press("ControlOrMeta+Enter");
+  await expect(form(page)).toBeVisible();
+  expect(await asked(page, "email_event_add")).toEqual([]);
   await label("End").focus();
   // Ending before it starts, that's the next day.
   await expect(label("Last day")).toHaveValue("2027-06-12");

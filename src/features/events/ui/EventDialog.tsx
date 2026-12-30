@@ -101,7 +101,8 @@ export function EventDialog({
     set("when", next);
   };
   // A last day before the first, while it's typed ("2" of "20"): the draft
-  // keeps the first day, and the field what's typed until it's left.
+  // keeps the first day, and the field what's typed until it's left. Nothing
+  // is added meanwhile, as it would be with another day than the field shows.
   const [typedLast, setTypedLast] = useState<string | null>(null);
 
   const account = useAccounts().data?.find((a) => a.id === accountId);
@@ -138,7 +139,7 @@ export function EventDialog({
       setError={setError}
       prefs={eventPrefs}
       addLabel="Add to Calendar"
-      canAdd={!starting && draft.title.trim() !== ""}
+      canAdd={!starting && typedLast === null && draft.title.trim() !== ""}
       instead={
         !needsSignIn ? null : signIn.pending ? (
           <button key="stop" type="button" onClick={signIn.cancel} className={BUTTON}>

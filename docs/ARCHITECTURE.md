@@ -712,10 +712,11 @@ account without it gets "Sign in again…" in the form in place of Add.
   later. If the model gives no usable day, the app takes the one date the email
   writes out ("January 9"), the first day of a range ("16–23 May"), or the one
   weekday it names in English. The last day is only ever the end of a range the
-  app finds itself (`day_range`), in English and on one line. An email that
+  app finds itself (`event_days`), in English and on one line. An email that
   says something moved or changed has none, and neither has "open Monday to
-  Friday". An event over several days is all day unless the email gives both its
-  start and its end time. The app reads the times in the email itself
+  Friday", "not free Friday to Sunday" or a range to reply in. An event over
+  several days takes its times only from the range ("Friday 6 pm to Sunday
+  2 pm"), and is all day without both. The app reads the times in the email itself
   (`times_named`) and accepts the model's time only if it is one of them. If the
   model gives none of them and the email has only one, the app takes that one
   and guesses the half of the day ("dinner around 6" is 6 pm, "at 9" is 9 am).

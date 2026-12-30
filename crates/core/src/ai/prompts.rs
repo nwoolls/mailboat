@@ -555,8 +555,8 @@ pub struct EventFields {
     pub start: Option<String>,
     /// `HH:MM`, only with a start.
     pub end: Option<String>,
-    /// The email names a day and no time at all, or several days without
-    /// both the time it starts and the time it ends.
+    /// The email names a day and no time at all, or several days without the
+    /// times they start and end.
     pub all_day: bool,
     pub place: Option<String>,
     pub notes: Option<String>,
@@ -614,13 +614,12 @@ pub fn parse_event_fields(
         .or_else(|| only_date(&email, today, written))
         .or_else(|| only_weekday(&email, today, written));
     // The model isn't asked for the last day: small ones make one up from
-    // whatever other day the email has.
-    // They can also take it for the day.
-    let days = day_range(&email, None, today, written)
-        .filter(|(_, last)| date.is_none_or(|d| d == *last))
-        .or_else(|| day_range(&email, date, today, written));
-    let date = days.map(|(first, _)| first).or(date);
-    let last_date = days.map(|(_, last)| last);
+    // whatever other day the email has. They can also take the end of a range
+    // for the day, unless the email names that one by itself too.
+    let days = event_days(&email, None, today, written)
+        .filter(|days| !days.last_alone && date.is_none_or(|d| d == days.last))
+        .or_else(|| event_days(&email, Some(date?), today, written));
+    let date = days.as_ref().map(|days| days.first).or(date);
     let named = times_named(&email);
     // "Done by 5 pm" isn't when it starts.
     let starts: Vec<_> = named.iter().filter(|t| !t.deadline).cloned().collect();
@@ -641,14 +640,14 @@ pub fn parse_event_fields(
     let end = end
         .filter(|_| start.is_some())
         .and_then(|t| clock_time(&t, &named, false))
-        .filter(|end| last_date.is_some() || Some(end) != start.as_ref());
-    // "16–23 May, check-in from 3 pm" doesn't say when it ends, and an hour
-    // made up for the last day would look like it did.
-    let whole_days = last_date.is_some() && (start.is_none() || end.is_none());
-    let (start, end) = if whole_days {
-        (None, None)
-    } else {
-        (start, end)
+        .filter(|end| Some(end) != start.as_ref());
+    // Over several days, both times are those of the range itself. "16–23
+    // May. Check-in from 3 pm" doesn't say when it ends, and an hour made up
+    // for the last day would look like it did.
+    let whole_days = days.as_ref().is_some_and(|days| days.hours.is_none());
+    let (start, end) = match &days {
+        Some(days) => days.hours.clone().unzip(),
+        None => (start, end),
     };
     let place = place.filter(|p| {
         let place = plain_words(p);
@@ -662,7 +661,7 @@ pub fn parse_event_fields(
         title: title.map(line),
         all_day: whole_days || (date.is_some() && named.is_empty()),
         date: date.map(|d| d.to_string()),
-        last_date: last_date.map(|d| d.to_string()),
+        last_date: days.map(|days| days.last.to_string()),
         start,
         end,
         place: place.map(line),
@@ -926,6 +925,8 @@ fn times_named(text: &str) -> Vec<NamedTime> {
 
 struct Token {
     text: String,
+    /// Where it starts, in bytes.
+    at: usize,
     /// Right after the one before, with no space between.
     glued: bool,
 }
@@ -939,7 +940,7 @@ fn tokens(text: &str) -> Vec<Token> {
     };
     let mut tokens: Vec<Token> = Vec::new();
     let mut before = 0;
-    for c in text.chars() {
+    for (at, c) in text.char_indices() {
         if c.is_whitespace() {
             before = 0;
             continue;
@@ -949,6 +950,7 @@ fn tokens(text: &str) -> Vec<Token> {
             Some(last) => last.text.extend(c.to_lowercase()),
             None => tokens.push(Token {
                 text: c.to_lowercase().collect(),
+                at,
                 glued: before != 0,
             }),
         }
@@ -1389,7 +1391,13 @@ impl RangeDay {
             let on = |year| Date::new(year, month, day).ok().filter(|d| *d > date);
             let found = match self.year {
                 Some(year) => on(year),
-                None => on(date.year()).or_else(|| on(date.year() + 1)),
+                // "June 4 to June 4" isn't a year long.
+                None => {
+                    let limit = date.checked_add(jiff::Span::new().months(6)).ok()?;
+                    on(date.year())
+                        .or_else(|| on(date.year() + 1))
+                        .filter(|d| *d <= limit)
+                }
             };
             return found.filter(|d| self.is(*d));
         }
@@ -1397,11 +1405,23 @@ impl RangeDay {
     }
 }
 
-/// The first and last day of the one range of days a text has, in English:
-/// "16–23 May", "May 30 to June 2", "Friday 6 pm – Sunday 2 pm". With a
-/// `date`, the range that starts on it. None if it isn't sure: a last day
-/// that's wrong is worse than one that's missing.
-fn day_range(text: &str, date: Option<Date>, today: Date, written: Date) -> Option<(Date, Date)> {
+/// The days an event goes on over.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct EventDays {
+    first: Date,
+    last: Date,
+    /// When it starts on the first and ends on the last, if the range says
+    /// both.
+    hours: Option<(String, String)>,
+    /// The last day is also named by itself somewhere else.
+    last_alone: bool,
+}
+
+/// The one range of days a text has, in English: "16–23 May", "May 30 to
+/// June 2", "Friday 6 pm – Sunday 2 pm". With a `date`, the one that starts
+/// on it. None if it isn't sure: a last day that's wrong is worse than one
+/// that's missing.
+fn event_days(text: &str, date: Option<Date>, today: Date, written: Date) -> Option<EventDays> {
     let words = plain_words(text);
     let any = |of: &[&str]| words.iter().any(|w| of.contains(&w.as_str()));
     // "The dinner is moved from Friday to Saturday."
@@ -1426,45 +1446,113 @@ fn day_range(text: &str, date: Option<Date>, today: Date, written: Date) -> Opti
         return None;
     }
     // "We're open Monday to Friday" is about every week.
-    let every_week = any(&["open", "hours", "every", "weekdays"]);
-    let mut only = None;
+    let every_week = any(&[
+        "open",
+        "hours",
+        "available",
+        "every",
+        "each",
+        "daily",
+        "weekly",
+        "weekdays",
+    ]);
     // Not over lines, where a dash can start the next item of a list.
-    for (first, last) in text.lines().flat_map(ranges_in) {
+    let named: Vec<_> = text.lines().flat_map(days_in).collect();
+    let mut only: Option<EventDays> = None;
+    for (first, through) in &named {
+        let Some((last, times)) = through else {
+            continue;
+        };
         if every_week && first.month_day.is_none() && last.month_day.is_none() {
             continue;
         }
         let start = match (date, first.month_day) {
-            (Some(date), _) => first.is(date).then_some(date),
+            (Some(date), _) => Some(date),
             (None, Some((month, day))) => {
-                // "May 30 – June 2, 2027" says its year at the end.
-                let year = first.year.or(last.year);
-                let start = Date::new(year.unwrap_or(written.year()), month, day).ok()?;
+                // "Dec 30 – Jan 2, 2027" says only the last one's year.
+                let year = first.year.or(last.year.map(|year| {
+                    let over_new_year = last.month_day.is_some_and(|l| l < (month, day));
+                    year - i16::from(over_new_year)
+                }));
+                let on = Date::new(year.unwrap_or(written.year()), month, day).ok();
                 match year {
-                    Some(_) => Some(start).filter(|d| *d >= today),
-                    None => coming(start, today),
+                    Some(_) => on.filter(|d| *d >= today),
+                    None => on.and_then(|d| coming(d, today)),
                 }
             }
             (None, None) => first.after(written).filter(|d| *d >= today),
         };
-        let Some(start) = start else { continue };
-        let found = (start, last.after(start)?);
-        if only.is_some_and(|o| o != found) {
-            return None;
+        let Some(first) = start.filter(|d| first.is(*d)) else {
+            continue;
+        };
+        let Some(last) = last.after(first) else {
+            continue;
+        };
+        let hours = match &times_named(times)[..] {
+            [start, end] if ![start, end].iter().any(|t| t.unsettled || t.deadline) => {
+                let clock = |t: &NamedTime| {
+                    let hour = if t.either_half {
+                        likely_hour(t.hour, &words)
+                    } else {
+                        t.hour
+                    };
+                    format!("{hour:02}:{:02}", t.minute)
+                };
+                Some((clock(start), clock(end)))
+            }
+            _ => None,
+        };
+        let last_alone = named
+            .iter()
+            .any(|(day, through)| through.is_none() && day.is(last));
+        let found = EventDays {
+            first,
+            last,
+            hours,
+            last_alone,
+        };
+        match &mut only {
+            Some(o) if (o.first, o.last) != (found.first, found.last) => return None,
+            // The subject can have the days and the email their times too.
+            Some(o) if o.hours.is_none() => o.hours = found.hours,
+            Some(_) => {}
+            None => only = Some(found),
         }
-        only = Some(found);
     }
     only
 }
 
-/// The ranges of days a line has, each as its first and last.
-fn ranges_in(line: &str) -> Vec<(RangeDay, RangeDay)> {
+/// The days a line names. Those that go on through another have that one,
+/// and what the line says of the times: "at 6 pm, at 2 pm" for "Friday at
+/// 6 pm to Sunday at 2 pm".
+fn days_in(line: &str) -> Vec<(RangeDay, Option<(RangeDay, String)>)> {
+    /// "Ages 16–23 May register": not days.
+    const COUNTED: [&str; 14] = [
+        "age", "ages", "aged", "page", "pages", "version", "versions", "chapter", "chapters",
+        "item", "items", "grades", "rooms", "steps",
+    ];
+    /// The range isn't when it happens: "not Friday to Sunday", "RSVP from
+    /// June 4 to June 6".
+    const NOT_THEN: [&str; 9] = [
+        "not", "t", "never", "cannot", "cant", "rsvp", "reply", "respond", "register",
+    ];
     let tokens = tokens(line);
     let token = |i: usize| tokens.get(i).map_or("", |t| t.text.as_str());
-    let through = |i: usize| {
-        matches!(
-            token(i),
-            "-" | "–" | "—" | "to" | "until" | "till" | "through" | "thru"
-        )
+    let glued = |i: usize| tokens.get(i).is_some_and(|t| t.glued);
+    let text = |from: usize, to: usize| {
+        let at = |i: usize| tokens.get(i).map_or(line.len(), |t| t.at);
+        &line[at(from)..at(to)]
+    };
+    let dash = |i: usize| matches!(token(i), "-" | "–" | "—");
+    let through =
+        |i: usize| dash(i) || matches!(token(i), "to" | "until" | "till" | "through" | "thru");
+    // Part of a time of day, or between a day and its time.
+    let of_time = |i: usize| match token(i) {
+        // Not the end of a sentence.
+        "." => glued(i + 1) || i.checked_sub(1).is_some_and(|b| token(b) == "m"),
+        "," | ":" | "at" | "from" | "am" | "pm" | "a" | "p" | "m" | "noon" | "midnight" => true,
+        "evening" | "morning" | "afternoon" | "night" => true,
+        other => !other.is_empty() && other.bytes().all(|b| b.is_ascii_digit()),
     };
     // A day's number and where it ends; not an hour ("June 4, 6 pm").
     let day = |i: usize| -> Option<(i8, usize)> {
@@ -1504,16 +1592,23 @@ fn ranges_in(line: &str) -> Vec<(RangeDay, RangeDay)> {
             let mut from = at + 1;
             from += usize::from(token(from) == "." && token(at).len() == 3);
             day(from).map(|(first, next)| {
-                let last =
-                    day(next + 1).filter(|(_, end)| through(next) && month(token(*end)).is_none());
+                let last = day(next + 1).filter(|(_, end)| {
+                    // "June 4 – 10 seats left".
+                    let counts =
+                        dash(next) && !glued(next) && token(*end).starts_with(char::is_alphabetic);
+                    through(next) && !counts && month(token(*end)).is_none()
+                });
                 let (year, end) = year(last.map_or(next, |(_, end)| end));
                 let last = last.map(|(last, _)| on(named, last, year));
                 (on(named, first, year), last, end)
             })
         } else if let Some((first, next)) = day(at) {
+            let counted = at
+                .checked_sub(1)
+                .is_some_and(|b| COUNTED.contains(&token(b)));
             let second = day(next + 1).filter(|_| through(next));
             let end = second.map_or(next, |(_, end)| end);
-            month(token(of(end))).map(|month| {
+            month(token(of(end))).filter(|_| !counted).map(|month| {
                 let (year, end) = year(of(end) + 1);
                 let last = second.map(|(last, _)| on(month, last, year));
                 (on(month, first, year), last, end)
@@ -1537,50 +1632,45 @@ fn ranges_in(line: &str) -> Vec<(RangeDay, RangeDay)> {
     let mut found = Vec::new();
     let mut i = 0;
     while i < tokens.len() {
+        let from = i;
         let Some((first, last, end)) = days_at(i) else {
-            i += 1;
+            // "16–23 May" after "ages" isn't "23 May" either.
+            let counted = COUNTED.contains(&token(i)) && day(i + 1).is_some();
+            i += if counted && through(i + 2) { 4 } else { 1 };
             continue;
         };
         i = end;
-        let (last, end) = if let Some(last) = last {
-            (last, end)
+        let (last, end, between) = if let Some(last) = last {
+            (last, end, "")
         } else {
             // Its time can come between: "Friday at 6 pm to Sunday".
             let mut at = end;
-            while at < tokens.len() && !(through(at) && days_at(at + 1).is_some()) {
-                let time = token(at).bytes().all(|b| b.is_ascii_digit())
-                    || matches!(
-                        token(at),
-                        "," | "."
-                            | ":"
-                            | "at"
-                            | "from"
-                            | "am"
-                            | "pm"
-                            | "a"
-                            | "p"
-                            | "m"
-                            | "noon"
-                            | "midnight"
-                            | "evening"
-                            | "morning"
-                            | "afternoon"
-                            | "night"
-                    );
-                if !time {
-                    break;
-                }
+            while of_time(at) {
                 at += 1;
             }
             match days_at(at + 1) {
-                Some((last, None, end)) if through(at) => (last, end),
-                _ => continue,
+                Some((last, None, next)) if through(at) => (last, next, text(end, at)),
+                _ => {
+                    found.push((first, None));
+                    continue;
+                }
             }
         };
         i = end;
+        let mut after = end;
+        while of_time(after) || through(after) && of_time(after + 1) {
+            after += 1;
+        }
+        let ends = |i: &usize| matches!(token(*i), "." | "!" | "?" | ";");
+        let refused = (0..from)
+            .rev()
+            .take_while(|i| !ends(i))
+            .chain((end..end + 3).take_while(|i| !ends(i)))
+            .any(|i| NOT_THEN.contains(&token(i)));
         // "Friday to Sunday or Monday" isn't settled.
-        if token(end) != "or" {
-            found.push((first, last));
+        if !refused && token(after) != "or" {
+            let times = format!("{between}, {}", text(end, after));
+            found.push((first, Some((last, times))));
         }
     }
     found
@@ -2534,6 +2624,14 @@ mod tests {
                 "2027-06-04",
                 "2027-06-06",
             ),
+            ("Dec 30 – Jan 2, 2027", "none", "2026-12-30", "2027-01-02"),
+            // Its start can be named again.
+            (
+                "June 4 to June 6. Meet June 4 at 10.",
+                "June 4 = 2027-06-04",
+                "2027-06-04",
+                "2027-06-06",
+            ),
             ("June 4th through 6th.", "none", "2027-06-04", "2027-06-06"),
             ("From May 30 to June 2.", "none", "2027-05-30", "2027-06-02"),
             ("Dec 30 – Jan 2", "none", "2026-12-30", "2027-01-02"),
@@ -2586,10 +2684,31 @@ mod tests {
             "The dinner is moved from Friday to Sunday.",
             "On Monday at 9. We're open Monday to Friday.",
             "Reply by June 3.",
+            "We're not free Friday to Sunday.",
+            "Don't come Friday to Sunday.",
+            "Friday to Sunday doesn't work.",
+            "The workshop is not June 4–6.",
+            "Please RSVP sometime from June 4 to June 6.",
+            "Friday at 6 pm to Sunday at 2 pm or Monday at 2 pm.",
+            "Opening night June 4 – 10 seats left",
+            "Ages 16–23 May register.",
+            "Version 2 to 4 May release",
+            "We're available Monday through Friday.",
+            "June 4 to June 4.",
+            // June 4 is a Friday.
+            "Monday, June 4 to June 6.",
         ] {
             assert_eq!(days(email, "Friday = 2027-01-01").1, None, "{email}");
             assert_eq!(days(email, "none").1, None, "{email}");
         }
+        // The event is on the last day of something else.
+        assert_eq!(
+            days(
+                "Final presentation is June 6. Setup runs from June 4 to June 6.",
+                "June 6 = 2027-06-06"
+            ),
+            (Some("2027-06-06".into()), None)
+        );
     }
 
     #[test]
@@ -2611,7 +2730,27 @@ mod tests {
             ),
             both("10:00", "10:00")
         );
+        // The range has them, whatever the model says.
+        for (email, start, end) in [
+            ("June 3–5, 9 am to 5 pm", "09:00", "17:00"),
+            ("Friday 6 p.m. to Sunday 2 p.m.", "18:00", "14:00"),
+            (
+                "Friday at 6 pm to Sunday at 2 pm. Pack by 5 pm.",
+                "18:00",
+                "14:00",
+            ),
+        ] {
+            assert_eq!(when(email, "Start: none"), both(start, end), "{email}");
+        }
         for (email, times) in [
+            (
+                "Friday at 6 pm to Sunday. Pack by 2 pm.",
+                "Start: 18:00\nEnd: 14:00",
+            ),
+            (
+                "Friday to Sunday. Doors 9 am to 5 pm.",
+                "Start: 09:00\nEnd: 17:00",
+            ),
             (
                 "It's free 16–23 May. Check-in is from 3 pm.",
                 "Start: 15:00",

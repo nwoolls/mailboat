@@ -65,7 +65,11 @@ export function startingEvent(
 ): EventDraft {
   if (refused) {
     const { title, date, lastDate, hours, place, guests, invite, notes, link } = refused.event;
-    return { title, when: { date, lastDate, hours }, place, guests, invite, notes, link };
+    const when = { date, lastDate, hours };
+    // The day after goes without saying, as before it was sent.
+    const inferred = { ...when, lastDate: date };
+    if (lastDay(inferred) === lastDate) when.lastDate = date;
+    return { title, when, place, guests, invite, notes, link };
   }
   return {
     title: form.subject,

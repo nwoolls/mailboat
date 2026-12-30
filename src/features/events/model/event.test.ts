@@ -64,6 +64,25 @@ describe("the form's fields", () => {
   });
 });
 
+describe("an event that wasn't added", () => {
+  it("still ends the next day only while its end is before its start", () => {
+    const event = {
+      messageId: 3,
+      title: "Party",
+      ...at("2027-06-04", "23:00", "01:00", "2027-06-05"),
+      place: "",
+      guests: [],
+      invite: false,
+      notes: "",
+      link: true,
+    };
+    const refused = { id: 1, event, threadId: 7, error: "No network.", needsSignIn: false };
+    const { when } = startingEvent({ subject: "Party" }, refused, now);
+    expect(lastDay(when)).toBe("2027-06-05");
+    expect(lastDay({ ...when, hours: { start: "23:00", end: "23:30" } })).toBe("2027-06-04");
+  });
+});
+
 describe("filling in from the email", () => {
   const nothing: EventFields = {
     title: null,

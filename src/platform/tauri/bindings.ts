@@ -1759,8 +1759,8 @@ export type EventFields = {
 	/**  `HH:MM`, only with a start. */
 	end: string | null,
 	/**
-	 *  The email names a day and no time at all, or several days without
-	 *  both the time it starts and the time it ends.
+	 *  The email names a day and no time at all, or several days without the
+	 *  times they start and end.
 	 */
 	allDay: boolean,
 	place: string | null,

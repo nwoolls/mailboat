@@ -111,7 +111,8 @@ Newer features to try in the demo:
   Create an event…. It goes on the demo's own calendar. Adding, Undo and the
   line on the email work; Open event says there's nothing to open. "Your stay
   at Casa Azul" has one over several days: with AI on for tasks and events,
-  the form opens with May 16 to May 23.
+  the form opens with May 16 to May 23. From mid-May to mid-November that is
+  too far off for the app to be sure of the year, so choose the days yourself.
 - **The update notice.** About 20 seconds after the demo opens, if Settings
   → About → "Check for updates automatically" is on (it is at first), the
   notice offers an update; "Check for updates" offers it at any time. The
