@@ -13669,8 +13669,8 @@ Releasing).*
       instead of "No mailing lists", and it tries
       again the next time. Esc goes back to the mail. Tried in the demo of
       0.7.0-beta.7 on the Mac, 2026-12-30: the lists, their emails and
-      leaving two of them work. Not tried on real mail, the fill-in
-      included.)*
+      leaving two of them work. The owner tried the view on real mail the
+      same day, and it looked right.)*
 
 - [x] Keep translations after Mailboat quits *(known limitation, owner,
       2026-10-26: "for later")*: a translation in an email lives only in
@@ -13689,8 +13689,8 @@ Releasing).*
       saved, since nothing shows it. Saved translations follow Settings →
       AI → Keep saved summaries (off: forgotten at quit) and its Clear
       button, and go with the email or the account. Settings → Privacy's
-      row is now "Saved AI summaries and translations". The owner hasn't
-      tried it yet.)*
+      row is now "Saved AI summaries and translations". The owner tried it
+      with 0.7.0-beta.7, 2026-12-30: it works.)*
 
 - [x] AI apps can label and archive conversations through the MCP server
       *(moved from AI Spike 2 when it closed, owner, 2026-10-25)*: each
