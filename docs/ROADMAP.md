@@ -15057,14 +15057,8 @@ shouldn't wait for one, it moves out again, with a note.*
             that email only and can be undone. Mail in Spam has no warning.
             Demo mode has an email for each rule.
 
-- [ ] Notify only for chosen people *(app survey, owner, 2026-12-28;
-      "VIP" in the settings plan of 2026-10-17, never built)*. A third
-      choice under Settings → Notifications → Notify about, beside Inbox
-      and All new mail, with a list of people. To decide: whether sign-in
-      codes still notify, and whether the choice is for each account
-      (each account's own switch comes first: none for one that's off).
-      Settings → Privacy may need a row for the list.
-      Permission: none. Effort: medium
+- Notify only for chosen people: *moved to "Later / unscheduled" (owner,
+  2026-12-30)*
 
 - [x] Gmail's emoji reactions *(app survey, owner, 2026-12-28)*. First find
       out how a reaction someone sends looks in the app today, and what
@@ -15136,6 +15130,18 @@ owner has published 1.0.0 (`docs/DEVELOPMENT.md` → Releasing).*
       pin
 
 ## Later / unscheduled
+
+- [ ] Notify only for chosen people *(app survey, owner, 2026-12-28;
+      "VIP" in the settings plan of 2026-10-17, never built)*. A third
+      choice under Settings → Notifications → Notify about, beside Inbox
+      and All new mail, with a list of people. To decide: whether sign-in
+      codes still notify, and whether the choice is for each account
+      (each account's own switch comes first: none for one that's off).
+      Settings → Privacy may need a row for the list.
+      Permission: none. Effort: medium
+      *(moved from 0.7.0, owner, 2026-12-30. Suggested, not decided: sign-in
+      codes still notify, and one list serves every account. It needs a
+      mockup first.)*
 
 - Send an emoji reaction: *moved to 0.7.0 (owner, 2026-12-29)*
 
