@@ -1019,7 +1019,7 @@ function useLandOn(messageId: MessageId | null) {
     // the resize observer reports after. So whether any is loading is
     // looked at as each wait starts too, not only as it ends: on a stalled
     // page the last one can finish just before that, its growth not
-    // reported yet (found in CI).
+    // reported yet (likely what CI hit, 2026-12-30).
     let settled = 0;
     let loading = false;
     const isLoading = () => scroller.querySelector(`[${EMAIL_LOADING_ATTR}]`) !== null;

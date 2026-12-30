@@ -109,12 +109,12 @@ test("a conversation whose emails are measured late still lands on its first unr
 
 /**
  * The landing's time running out as the last email finishes loading,
- * before the page has laid it out: a stall put both in one moment, and the
- * landing saw nothing loading and stopped before it heard the emails had
- * grown, so the reader stayed at the top (CI, 2026-12-30: docs/ROADMAP.md →
- * Flaky tests). The test plays the stall: the reader's growth is reported
- * only once the last loading mark has gone and the landing's timer
- * (`LANDING_SETTLE_MS`, 1.5 s) has run, which the test does itself.
+ * before the page reports that it grew: the landing saw nothing loading
+ * and stopped, so the reader stayed at the top. A stall that puts both in
+ * one moment is the likely cause of a failure in CI (2026-12-30:
+ * docs/ROADMAP.md → Flaky tests). The test plays it: the reader's growth
+ * is reported only once the last loading mark has gone and the landing's
+ * timer (`LANDING_SETTLE_MS`, 1.5 s) has run, which the test does itself.
  */
 test("the landing's time running out as the last email loads doesn't stop it", async ({ page }) => {
   await page.addInitScript(() => {
@@ -124,9 +124,15 @@ test("the landing's time running out as the last email loads doesn't stop it", a
     const waiting = new Map<number, () => void>();
     const set = window.setTimeout.bind(window);
     const clear = window.clearTimeout.bind(window);
+    // Until the test has run it, the landing's timer (`done` in
+    // `useLandOn`; others wait as long) never runs by itself: on a slow run
+    // it could, with an email still loading, and the test would pass
+    // without the fix.
     window.setTimeout = ((run: () => void, ms?: number, ...args: unknown[]) => {
-      const id = set(run, ms, ...args);
-      if (ms === SETTLE_MS) waiting.set(id, run);
+      const landing = ms === SETTLE_MS && run.name === "done";
+      if (!landing || w.__ranOut > 0) return set(run, ms, ...args);
+      const id = set(() => {}, 0);
+      waiting.set(id, run);
       return id;
     }) as typeof window.setTimeout;
     window.clearTimeout = ((id?: number) => {
@@ -152,14 +158,10 @@ test("the landing's time running out as the last email loads doesn't stop it", a
     new MutationObserver(() => {
       const now = document.querySelector(".reader-scroll [data-email-loading]") !== null;
       if (loading && !now && document.querySelector(".reader-scroll iframe")) {
-        // A copy: running one can set the next.
-        const due = [...waiting];
+        const due = [...waiting.values()];
         waiting.clear();
-        for (const [id, run] of due) {
-          clear(id);
-          w.__ranOut++;
-          run();
-        }
+        w.__ranOut += due.length;
+        for (const run of due) run();
         if (w.__ranOut > 0) {
           for (const report of held.values()) report();
           held.clear();
@@ -175,7 +177,7 @@ test("the landing's time running out as the last email loads doesn't stop it", a
   await expect(card).toBeVisible();
   await expect
     .poll(() => page.evaluate(() => (window as unknown as { __ranOut: number }).__ranOut))
-    .toBeGreaterThan(0);
+    .toBe(1);
   await openTextShown(page);
   await expect.poll(async () => Math.abs(await readerOffset(card))).toBeLessThanOrEqual(1);
 });
