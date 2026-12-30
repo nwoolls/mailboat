@@ -21,8 +21,7 @@ import {
   GeneralSection,
   ToyboxSection,
 } from "../../src/features/settings/ui/SettingsSections";
-import { dismissToast, useToast } from "../../src/shared/lib/toast";
-import { Toast } from "../../src/shared/ui/Toast";
+import { Toasts } from "../../src/shared/ui/Toasts";
 
 import { UpdateNotice } from "../../src/features/updates/ui/UpdateNotice";
 import { WhatsNewSheet } from "../../src/features/updates/ui/WhatsNewSheet";
@@ -53,7 +52,7 @@ import {
 
 /** The app's toast, as the shell shows it. */
 function HarnessToast() {
-  return <Toast toast={useToast()} onDismiss={dismissToast} />;
+  return <Toasts />;
 }
 
 const params = new URLSearchParams(location.search);

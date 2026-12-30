@@ -16,7 +16,7 @@ import type {
 } from "../../../platform/tauri/bindings";
 import { IpcError, unwrap } from "../../../platform/tauri/ipc";
 import { keys } from "../../../shared/lib/queries";
-import { showToast } from "../../../shared/lib/toast";
+import { dismissToast, showToast, toastUp } from "../../../shared/lib/toast";
 import * as S from "../model/composeState";
 import type { Size, Spot } from "../model/snap";
 import {
@@ -575,14 +575,18 @@ function couldNotDelete(e: unknown) {
 
 /** What Send and archive does with the conversation as sending goes on. */
 export type AfterSend = {
-  /** Sent: archives it and says how that went. An update waits for this. */
-  sent: () => Promise<void>;
+  /** Sent: archives it and says how that went, in place of the toast that
+   *  said "Sending…". An update waits for this. */
+  sent: (sending: number) => Promise<void>;
   /** Not sent after all: the conversation comes back. */
   undone: () => void;
   failed: () => void;
   /** Shows the conversation, where a reply that failed is open again. */
   open: () => void;
 };
+
+/** How long "Sending…" stays once the message is on its way, if nothing is heard. */
+const SENDING_MS = 20_000;
 
 /** Opens, replies and sends. Needs the accounts to know each one's address. */
 export function useComposeActions(accounts: Account[]) {
@@ -835,6 +839,9 @@ export function useComposeActions(accounts: Account[]) {
     const timer = window.setTimeout(() => {
       if (undone) return;
       started = true;
+      // Still sending, with nothing left to undo.
+      if (toastUp(sending))
+        showToast({ message: "Sending…", timed: true, ms: SENDING_MS }, sending);
       saves.delete(draft.id);
       inFlight
         .then(() => {
@@ -845,8 +852,8 @@ export function useComposeActions(accounts: Account[]) {
           leaving.delete(gone);
           await dropKept(draft.id);
           // Sent, so nothing past here may reopen it as a failed send.
-          if (then) await then.sent().catch(() => {});
-          else showToast({ message: "Message sent" });
+          if (then) await then.sent(sending).catch(() => {});
+          else showToast({ message: "Message sent" }, sending);
         })
         .catch((e: unknown) => {
           then?.failed();
@@ -857,19 +864,22 @@ export function useComposeActions(accounts: Account[]) {
           if (isRetired(e)) {
             set(S.reopen(state, back, S.sendFailure(e).error));
             void saveNow(draft.id);
-            if (action) showToast({ tone: "error", message: S.sendFailure(e).toast, action });
+            if (action)
+              showToast({ tone: "error", message: S.sendFailure(e).toast, action }, sending);
+            else dismissToast(sending);
             return;
           }
           const failed = S.sendFailure(e);
           set(S.reopen(state, back, failed.error, failed.maybeSent));
           // Its copy here must say that it may have been sent.
           if (kept.has(draft.id)) void saveNow(draft.id);
-          showToast({ tone: "error", message: failed.toast, action });
+          showToast({ tone: "error", message: failed.toast, action }, sending);
         })
         .finally(over);
     }, holdMs);
-    showToast({
+    const sending = showToast({
       message: "Sending…",
+      timed: true,
       // Up as long as Undo can still stop it (z / ⌘Z need it showing).
       ms: holdMs,
       action: {

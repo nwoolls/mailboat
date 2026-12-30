@@ -323,7 +323,7 @@ test("Undo leaves alone a conversation the archive found already archived", asyn
   await page.keyboard.press("e");
   const toast = page.getByRole("status");
   await expect(toast).toContainText("2 conversations archived");
-  await toast.getByRole("button", { name: "Undo", exact: true }).click();
+  await toast.getByRole("button", { name: "Undo", exact: true }).last().click();
   // Only the one that was in the Inbox goes back there.
   await expect
     .poll(() => sent(page))
@@ -357,7 +357,7 @@ test("Undo doesn't trust a row an earlier change is still on its way to", async 
   await page.keyboard.press("e");
   const toast = page.getByRole("status");
   await expect(toast).toContainText("2 conversations archived");
-  await toast.getByRole("button", { name: "Undo", exact: true }).click();
+  await toast.getByRole("button", { name: "Undo", exact: true }).last().click();
   // Gmail refuses the first archive and takes the second, so both
   // conversations changed, and Undo puts both back.
   await page.evaluate(() => {
@@ -434,7 +434,7 @@ test("a late Undo of Mute goes by Rust, not by a row still showing a refused arc
   await expect.poll(() => waiting(page)).toHaveLength(2);
   await page.evaluate(() => (window as unknown as Held).__releaseChange(1));
   await expect.poll(() => sent(page)).toEqual([`muted=true:${first}`]);
-  await toast.getByRole("button", { name: "Undo", exact: true }).click();
+  await toast.getByRole("button", { name: "Undo", exact: true }).last().click();
   await page.evaluate(() => (window as unknown as Partly).__releaseChanges());
   await expect
     .poll(async () => (await sent(page)).filter((c) => c.endsWith(`:${first}`)))
@@ -488,7 +488,7 @@ for (const early of [false, true])
     else
       await expect.poll(() => sent(page)).toEqual([`archived=true:${first}`, `spam=true:${first}`]);
     await expect(row).toHaveCount(0);
-    await toast.getByRole("button", { name: "Undo", exact: true }).click();
+    await toast.getByRole("button", { name: "Undo", exact: true }).last().click();
     await expect(toast).toContainText("Conversation moved back");
     if (early) await page.evaluate(() => (window as unknown as Partly).__releaseChanges());
     // Its emails are put back, not Not spam, which moves it to the Inbox.
@@ -669,7 +669,7 @@ for (const refused of [false, true]) {
     await page.keyboard.press("m");
     const toast = page.getByRole("status");
     await expect(toast).toContainText("Conversation muted");
-    await toast.getByRole("button", { name: "Undo", exact: true }).click();
+    await toast.getByRole("button", { name: "Undo", exact: true }).last().click();
     // On screen it's archived either way until Gmail answers.
     await page.evaluate((refuse) => {
       const w = window as unknown as Partly & { __refuseThreadChange?: boolean };

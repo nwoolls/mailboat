@@ -651,7 +651,7 @@ test("Undo of a Move to Inbox doesn't reopen a conversation it didn't move", asy
   await other.click();
   await expect(other).toHaveAttribute("aria-selected", "true");
   await expect(partly).toHaveAttribute("aria-selected", "false");
-  await page.getByRole("status").getByRole("button", { name: "Undo", exact: true }).click();
+  await page.getByRole("status").getByRole("button", { name: "Undo", exact: true }).last().click();
   await frames(page);
   await expect(other).toHaveAttribute("aria-selected", "true");
   await expect(partly).toHaveAttribute("aria-selected", "false");
@@ -1037,7 +1037,7 @@ const emailLabels = async (page: Page, n: number) => {
 };
 const archiveBox = (picker: Locator) => picker.getByRole("option", { name: /Archive box/ });
 const undoButton = (page: Page) =>
-  page.getByRole("status").getByRole("button", { name: "Undo", exact: true });
+  page.getByRole("status").getByRole("button", { name: "Undo", exact: true }).last();
 
 test("Undo of a label added to conversations leaves it on an email that had it before", async ({
   page,
@@ -1196,7 +1196,7 @@ test("Undo of a Delete that took the whole conversation waits for it to go throu
   )
     .getByRole("menuitem", { name: "Delete this email" })
     .click();
-  await page.getByRole("status").getByRole("button", { name: "Undo", exact: true }).click();
+  await page.getByRole("status").getByRole("button", { name: "Undo", exact: true }).last().click();
   // Only the conversation's move to the Trash is on its way (and the next
   // conversation's mark-read): Undo's change waits for it.
   await twoFrames(page);
