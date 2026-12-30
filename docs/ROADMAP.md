@@ -14513,6 +14513,16 @@ Releasing).*
       whole bulk change is done. Nothing for demo mode to show: its Gmail
       doesn't refuse changes
 
+- [x] The app can stop answering when older mail loads *(found in the
+      Windows VM, 2026-12-30)*. Reaching the end of a list in All accounts
+      asked for the database a second time while still holding it, so it
+      waited for itself, and the next click waited too. It came in with
+      leaving an account out of All accounts, after 0.7.0-beta.6, so no
+      released version has it, and it isn't only on Windows.
+      Fixed on 2026-12-30: the accounts to ask are worked out in one step,
+      and clippy now fails on code that keeps a lock this way
+      (`significant_drop_in_scrutinee`). Nothing for demo mode to show.
+
 ### If there's room
 
 - [x] Contact photos next to people. The People API returns contacts'

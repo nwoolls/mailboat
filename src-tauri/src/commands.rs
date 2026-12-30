@@ -657,16 +657,9 @@ pub async fn threads_load_older(
         // A search naming Spam or Trash takes them in (as `threads_list`).
         view => (accounts, mail_core::db::local_search::search_box_view(view)),
     };
-    let ids: Vec<AccountId> = match query::covered(&state.db.conn(), &accounts, &view)? {
-        AccountFilter::All => accounts::list(&state.db.conn())?
-            .into_iter()
-            .map(|a| a.id)
-            .collect(),
-        AccountFilter::Only(ids) => ids,
-    };
     // Only the accounts the view asks Gmail about: one a search's
     // `account:` terms leave out isn't tried, so it can't fail the request.
-    let ids = mail_core::sync::older::accounts_to_ask(&state.db.conn(), &ids, &view)?;
+    let ids = mail_core::sync::older::accounts_to_ask(&state.db.conn(), &accounts, &view)?;
     let mut tasks = tokio::task::JoinSet::new();
     for account in ids {
         let mut cursor = state.take_older_cursor(account, &view);
@@ -2124,7 +2117,8 @@ pub async fn subscriptions_fill(
             running.push(progress);
             continue;
         }
-        let unknown = match subscriptions::unknown(&state.db.conn(), account, now) {
+        let unknown = subscriptions::unknown(&state.db.conn(), account, now);
+        let unknown = match unknown {
             Ok(unknown) => unknown,
             Err(e) => {
                 // One account's failure doesn't stop the others.
@@ -2400,7 +2394,8 @@ pub async fn draft_discard(
     // Already gone from the cache: a reopened draft is deleted by its
     // draft ID first, which takes its message too, so there's nothing
     // left to discard (answering NotFound showed a false error).
-    let account = match store::message_gmail_ref(&state.db.conn(), message_id) {
+    let known = store::message_gmail_ref(&state.db.conn(), message_id);
+    let account = match known {
         Ok((account, _)) => account,
         Err(CoreError::NotFound(_)) => return Ok(()),
         Err(e) => return Err(e.into()),

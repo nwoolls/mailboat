@@ -1108,7 +1108,8 @@ async fn prepare_gives_each_account_made_up_photos_and_a_picture() {
         .unwrap()
         .unwrap();
     assert!(url.starts_with("data:image/png;base64,"));
-    for account in accounts::list(&db.conn()).unwrap() {
+    let all = accounts::list(&db.conn()).unwrap();
+    for account in all {
         assert!(account
             .avatar_url
             .is_some_and(|u| u.starts_with("data:image/png;base64,")));

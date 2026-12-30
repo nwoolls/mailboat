@@ -18,6 +18,10 @@ license = "GPL-3.0-only"
 # security profile asks about memory safety; the comments are the answer.)
 [workspace.lints.clippy]
 undocumented_unsafe_blocks = "warn"
+# A lock taken in a `match`, `if let` or `for` header is held to the end of
+# the block, and taking it again inside stops the app for good (2026-12-30:
+# loading older mail in All accounts). Bind the result to a variable first.
+significant_drop_in_scrutinee = "warn"
 
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }

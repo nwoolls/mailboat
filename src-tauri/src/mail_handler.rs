@@ -350,7 +350,8 @@ pub async fn make_default(app: &AppHandle) -> Result<(), String> {
                 None => Ok(()),
                 Some(e) => Err(e.localizedDescription().to_string()),
             };
-            if let Some(tx) = tx.lock().unwrap().take() {
+            let tx = tx.lock().unwrap().take();
+            if let Some(tx) = tx {
                 let _ = tx.send(result);
             }
         });

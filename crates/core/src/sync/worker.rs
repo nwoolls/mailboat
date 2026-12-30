@@ -121,7 +121,8 @@ impl Supervisor {
     }
 
     pub fn stop(&self, account: AccountId) {
-        if let Some(w) = self.workers.lock().unwrap().remove(&account) {
+        let worker = self.workers.lock().unwrap().remove(&account);
+        if let Some(w) = worker {
             w.task.abort();
         }
     }
