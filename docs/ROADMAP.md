@@ -14648,6 +14648,16 @@ Releasing).*
       existing cache. Until then, a script that reads the cache reads a copy
       made while the app is closed.
 
+- [ ] AI can fill an event's Notes with part of the app's own instructions
+      *(found with 0.7.0-beta.7 on the Mac, 2026-12-30)*. On an email of
+      one word and a signature, Apple Intelligence copied the list of days
+      the prompt names ("The days from then on: ...", `event_fields` in
+      `crates/core/src/ai/prompts.rs`) into Notes. A second try on the same
+      email didn't. The task form's prompt names the same days, so it may do
+      it too. The form shows the text before anything is saved.
+      To do: leave out a field that repeats the prompt's own text, with a
+      test for both forms.
+
 ### If there's room
 
 - [x] Contact photos next to people. The People API returns contacts'
@@ -14973,7 +14983,8 @@ shouldn't wait for one, it moves out again, with a note.*
       "Ends the next day" note. The app reads the range from the email itself
       ("16–23 May", "May 30 to June 2", "Friday 6 pm to Sunday 2 pm") when AI
       fills in the form, in English only. Demo mode has one in "Your stay at
-      Casa Azul". Still to try on a real Google Calendar.
+      Casa Azul". Tried on a real Google Calendar on 2026-12-30, all day
+      and with times: both cover the right days.
 
 - [x] Leave an account out of the unified folders *(owner, 2026-12-23)*:
       a setting per account in Settings → Accounts. The account keeps
