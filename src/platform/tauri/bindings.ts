@@ -3395,8 +3395,8 @@ export type Theme = "system" | "light" | "dark";
 
 /**
  *  What a conversation's row said just before an action changed it, so Undo
- *  puts back where it was. The app sends an account's changes one after
- *  another, so an earlier one has gone through or been put back by then;
+ *  puts back where it was. A conversation's changes go one after another
+ *  (`Turns`), so an earlier one has gone through or been put back by then;
  *  the row on screen can be ahead of that, or behind.
  */
 export type ThreadBefore = {

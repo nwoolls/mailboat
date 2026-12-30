@@ -473,6 +473,31 @@ impl MailServer {
         Ok(Scope { accounts, mcp })
     }
 
+    /// `scope`, once no change to the conversation is under way. In this
+    /// order: sharing can be turned off, or all data deleted, during the wait.
+    async fn scope_for(&self, conversation: i64) -> Outcome<Scope> {
+        crate::actions::settled(&self.db, ThreadId(conversation)).await;
+        self.scope()
+    }
+
+    /// The account's Gmail client, if it still allows the change. An action
+    /// asks for it when its turn has come, which can be after another wait.
+    fn gmail_if(
+        &self,
+        account: AccountId,
+        can: fn(&McpSettings, AccountId) -> bool,
+    ) -> Result<GmailClient> {
+        let allowed = self
+            .scope()
+            .is_ok_and(|s| s.shared(account) && can(&s.mcp, account));
+        if !allowed {
+            return Err(CoreError::Invalid(
+                "The user has since turned this off".into(),
+            ));
+        }
+        self.host.gmail(account)
+    }
+
     fn request(&self, tool: &'static str) -> Request<'static> {
         Request {
             tool,
@@ -734,10 +759,9 @@ impl MailServer {
         if emails.is_empty() {
             return Err("That conversation has no emails to label.".into());
         }
-        let host = self.host.clone();
         let result = crate::actions::change_message_labels(
             &self.db,
-            |a| host.gmail(a),
+            |a| self.gmail_if(a, McpSettings::can_label),
             &emails,
             &add_ids,
             &remove_ids,
@@ -750,7 +774,7 @@ impl MailServer {
         let now = self.label_names(&self.visible(scope, id)?)?;
         if let Err(e) = result {
             return Err(format!(
-                "Gmail refused the change for some or all of its emails ({}). Its labels now: {}.",
+                "The change failed for some or all of its emails ({}). Its labels now: {}.",
                 fail(e),
                 if now.is_empty() {
                     "none".to_string()
@@ -785,8 +809,8 @@ impl MailServer {
             ));
         }
         let note = if summary.in_inbox {
-            let host = self.host.clone();
-            crate::actions::set_archived(&self.db, |a| host.gmail(a), &[id], true)
+            let gmail_for = |a| self.gmail_if(a, McpSettings::can_archive);
+            crate::actions::set_archived(&self.db, gmail_for, &[id], true)
                 .await
                 .map_err(fail)?;
             self.host.mail_changed(account);
@@ -1170,7 +1194,7 @@ user's Drafts. It is never sent: the user reviews and sends it from ",
         Parameters(p): Parameters<LabelParams>,
     ) -> Outcome<Json<Labeled>> {
         let mut req = self.request("label_conversation");
-        let result = match self.scope() {
+        let result = match self.scope_for(p.conversation_id).await {
             Ok(scope) => self.label(&scope, &p, &mut req).await,
             Err(e) => Err(e),
         };
@@ -1186,7 +1210,7 @@ and keeps its labels; nothing is deleted."
         Parameters(p): Parameters<ArchiveParams>,
     ) -> Outcome<Json<Archived>> {
         let mut req = self.request("archive_conversation");
-        let result = match self.scope() {
+        let result = match self.scope_for(p.conversation_id).await {
             Ok(scope) => self.archive(&scope, &p, &mut req).await,
             Err(e) => Err(e),
         };
@@ -1304,5 +1328,196 @@ mod tests {
         assert!(parse_page(Some("1:2:3:4")).is_err());
         assert!(parse_page(Some("drop table")).is_err());
         assert_eq!(parse_page(None).unwrap(), None);
+    }
+
+    use crate::actions;
+    use crate::held::{conversation, has, held, Held};
+
+    struct OneClient(GmailClient);
+
+    impl Host for OneClient {
+        fn gmail(&self, _: AccountId) -> Result<GmailClient> {
+            Ok(self.0.clone())
+        }
+        fn draft_saved(&self, _: AccountId, _: bool) {}
+        fn mail_changed(&self, _: AccountId) {}
+    }
+
+    /// A server for one conversation with a label "Travel" to add, in an
+    /// account that allows everything. Gmail refuses what it's asked.
+    fn shared() -> (MailServer, Arc<Held>, GmailClient, ThreadId) {
+        let db = Db::open_in_memory().unwrap();
+        let thread = conversation(&db, "g1");
+        db.conn()
+            .execute(
+                "INSERT INTO labels (account_id, gmail_label_id, name, kind)
+                 SELECT id, 'Label_7', 'Travel', 'user' FROM accounts",
+                [],
+            )
+            .unwrap();
+        let (google, gmail) = held(|| CoreError::Auth("ended".into()), 0);
+        let server = MailServer::new(Arc::new(db), Arc::new(OneClient(gmail.clone())));
+        allow(&server.db, true);
+        (server, google, gmail, thread)
+    }
+
+    /// Lets AI apps read the account, and with `changes` label and archive.
+    fn allow(db: &Db, changes: bool) {
+        let conn = db.conn();
+        let all: Vec<AccountId> = accounts::active(&conn)
+            .unwrap()
+            .into_iter()
+            .map(|a| a.id)
+            .collect();
+        let changes = if changes { all.clone() } else { Vec::new() };
+        let mut s = settings::load(&conn).unwrap();
+        s.mcp = McpSettings {
+            read: all,
+            drafts: Vec::new(),
+            labels: changes.clone(),
+            archive: changes,
+        };
+        settings::save(&conn, &s).unwrap();
+    }
+
+    /// Archives the conversation, or labels it; says why it couldn't.
+    async fn ask(server: &MailServer, thread: ThreadId, archive: bool) -> Option<String> {
+        let conversation_id = thread.0;
+        if archive {
+            let p = ArchiveParams { conversation_id };
+            server.archive_conversation(Parameters(p)).await.err()
+        } else {
+            let p = LabelParams {
+                conversation_id,
+                add: vec!["Travel".into()],
+                remove: Vec::new(),
+            };
+            server.label_conversation(Parameters(p)).await.err()
+        }
+    }
+
+    /// A wait that never ends fails the test rather than hanging it.
+    async fn ends<T>(work: impl std::future::Future<Output = T>) -> T {
+        tokio::time::timeout(std::time::Duration::from_secs(20), work)
+            .await
+            .expect("waits forever")
+    }
+
+    async fn until(what: impl Fn() -> bool) {
+        ends(async {
+            while !what() {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn a_change_turned_off_while_it_waits_is_not_made() {
+        for archive in [true, false] {
+            let (server, google, _, thread) = shared();
+            let turns = &server.db.turns;
+            let first = turns.take([thread]).await;
+            let off = async {
+                until(|| turns.queued(thread) == 2).await;
+                allow(&server.db, false);
+                drop(first);
+            };
+            let (why, ()) = ends(async { tokio::join!(ask(&server, thread, archive), off) }).await;
+            assert!(why.unwrap().contains("isn't allowed"));
+            assert_eq!(google.asked(), 0);
+            assert!(has(&server.db, thread, "INBOX") && !has(&server.db, thread, "Label_7"));
+        }
+    }
+
+    /// The same, when another change came between the check and its turn.
+    #[tokio::test]
+    async fn a_change_turned_off_just_before_its_turn_is_not_made() {
+        for archive in [true, false] {
+            let (server, google, _, thread) = shared();
+            let turns = &server.db.turns;
+            let first = turns.take([thread]).await;
+            let between = async {
+                until(|| turns.queued(thread) == 2).await;
+                let second = turns.take([thread]);
+                let let_go = async {
+                    until(|| turns.queued(thread) == 3).await;
+                    drop(first);
+                };
+                let (second, ()) = tokio::join!(second, let_go);
+                // The AI app's action waits behind `second` by now.
+                until(|| turns.queued(thread) == 2).await;
+                allow(&server.db, false);
+                drop(second);
+            };
+            let (why, ()) =
+                ends(async { tokio::join!(ask(&server, thread, archive), between) }).await;
+            assert!(why.unwrap().contains("since turned this off"));
+            assert_eq!(google.asked(), 0);
+            assert!(has(&server.db, thread, "INBOX") && !has(&server.db, thread, "Label_7"));
+        }
+    }
+
+    #[tokio::test]
+    async fn a_request_waiting_while_all_data_is_deleted_logs_no_conversation() {
+        for archive in [true, false] {
+            let (server, _, _, thread) = shared();
+            let turns = &server.db.turns;
+            let first = turns.take([thread]).await;
+            let wipe = async {
+                until(|| turns.queued(thread) == 2).await;
+                crate::db::erase::erase_all(&mut server.db.conn()).unwrap();
+                drop(first);
+            };
+            let (why, ()) = ends(async { tokio::join!(ask(&server, thread, archive), wipe) }).await;
+            assert!(why.is_some());
+            let logged: i64 = server
+                .db
+                .conn()
+                .query_row(
+                    "SELECT COUNT(*) FROM mcp_log WHERE thread_id IS NOT NULL",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert_eq!(logged, 0);
+        }
+    }
+
+    /// An archive the app still waits on shows here already. When Gmail
+    /// refuses it, the conversation is back in the Inbox, so the AI app isn't
+    /// told it wasn't there: its own archive is asked for.
+    #[tokio::test]
+    async fn an_ai_app_waits_for_the_apps_own_change() {
+        let (server, google, gmail, thread) = shared();
+        let (db, threads) = (&server.db, [thread]);
+        let window = actions::set_archived(db, |_| Ok(gmail.clone()), &threads, true);
+        let let_go = async {
+            until(|| google.asked() == 1 && db.turns.queued(thread) == 2).await;
+            google.let_go(2);
+        };
+        let (window, ai_app, ()) =
+            ends(async { tokio::join!(window, ask(&server, thread, true), let_go) }).await;
+        assert!(window.is_err() && ai_app.is_some());
+        assert_eq!(google.asked(), 2);
+        assert!(has(db, thread, "INBOX"));
+    }
+
+    #[tokio::test]
+    async fn the_apps_own_change_waits_for_an_ai_app() {
+        let (server, google, gmail, thread) = shared();
+        let (db, threads) = (&server.db, [thread]);
+        let window = async {
+            until(|| google.asked() == 1).await;
+            actions::set_archived(db, |_| Ok(gmail.clone()), &threads, true).await
+        };
+        let let_go = async {
+            until(|| google.asked() == 1 && db.turns.queued(thread) == 2).await;
+            google.let_go(2);
+        };
+        let (ai_app, window, ()) =
+            ends(async { tokio::join!(ask(&server, thread, true), window, let_go) }).await;
+        assert!(ai_app.is_some() && window.is_err());
+        assert!(has(db, thread, "INBOX"));
     }
 }

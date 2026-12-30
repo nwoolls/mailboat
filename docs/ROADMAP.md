@@ -14468,7 +14468,7 @@ Releasing).*
       One that never connected, or that Gmail refused, still says it wasn't
       sent. An answer to an invitation sent by email does the same.
 
-- [ ] Two changes to one conversation that both fail can leave it wrong here
+- [x] Two changes to one conversation that both fail can leave it wrong here
       *(found in review of the notification buttons, 2026-12-29)*. Each puts
       the labels back as it found them, and the second found the first's
       change. It takes the same label changed from two places at once (the
@@ -14477,6 +14477,12 @@ Releasing).*
       window's changes already wait for each other, and so do a
       notification's. Share one queue per conversation in
       `mail_core::actions`.
+      Built: the window, notifications and AI apps now change a conversation
+      one at a time, each waiting for Gmail's answer to the one before
+      (`actions::Turns`). Changes to different conversations don't wait for
+      each other, but one to a conversation in a bulk change waits until the
+      whole bulk change is done. Nothing for demo mode to show: its Gmail
+      doesn't refuse changes
 
 ### If there's room
 
