@@ -3,8 +3,8 @@ import type { MutedIcon } from "../../../shared/ui/icons";
 
 /**
  * A line above a conversation, with what to do about it: that it's muted,
- * or why it's in To Reply or Waiting. Edged and padded like the email cards
- * and the AI summary under it, so they all share the same edges.
+ * or why it's in To Reply or Waiting. It has the edges and side padding of
+ * the email cards and the AI summary under it.
  */
 export function ConversationNotice({
   icon: Icon,

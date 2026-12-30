@@ -161,3 +161,32 @@ test("the note lines up with the AI summary and the emails under it", async ({ p
   const icon = async (l: typeof note) => (await l.locator("svg").first().boundingBox())!.x;
   expect(await icon(note)).toBe(await icon(summary));
 });
+
+test("the note on a muted conversation has the cards' edges, in a narrow window too", async ({
+  page,
+}) => {
+  await open(page, "");
+  await view(page, "More").click();
+  await view(page, "All Mail").click();
+  await page.getByRole("option").nth(1).click();
+  await expect(page.locator(".message-card.email-sheet").first()).toBeVisible();
+  await page.keyboard.press("m");
+  const note = page.getByRole("note").filter({ hasText: "Muted." });
+  await expect(note).toBeVisible();
+  const email = page.locator(".message-card.email-sheet").first();
+  const unmute = note.getByRole("button", { name: "Unmute" });
+  for (const width of [1400, 800]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect
+      .poll(async () => {
+        const [n, e] = [(await note.boundingBox())!, (await email.boundingBox())!];
+        return [n.x - e.x, n.width - e.width];
+      })
+      .toEqual([0, 0]);
+    // Its text wraps rather than pushing the button out.
+    const [n, b] = [(await note.boundingBox())!, (await unmute.boundingBox())!];
+    expect(b.x + b.width).toBeLessThanOrEqual(n.x + n.width - 16);
+  }
+  await unmute.click();
+  await expect(note).toHaveCount(0);
+});
