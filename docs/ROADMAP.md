@@ -14678,6 +14678,37 @@ Releasing).*
       (`toasts::show` in `src-tauri/src/notifications.rs`), which may be
       why; not confirmed.
 
+- [ ] On Ubuntu, closing the app sometimes crashes its web view *(owner,
+      seen several times; looked into with 0.7.0-beta.7 in the Ubuntu VM,
+      2026-12-30)*. Ubuntu then says "WebKitWebProcess closed unexpectedly".
+      Its logs hold five of these crashes since 2026-11-25. Each of the four
+      that could be matched to a run of the app came as it was closed, 11 to
+      20 seconds after it opened. One was the copy an update had just
+      started, but two came after an ordinary start from the dock. Each time
+      the app was already closing.
+      Not reproduced: 19 closes in demo mode (9 with an email open) and 9 of
+      the real app, all started from a terminal, were clean.
+      The one report still there says `SIGSEGV`, a bad memory access. It
+      doesn't look like a shortage of memory: nothing was killed for memory,
+      and most of the VM's was free soon after. Ubuntu's "not enough free
+      memory" is probably about the size of the crash dump, since WebKit
+      reserves about 71 GB of addresses and uses a small part of it. So the
+      report has no dump, and nothing says where it crashed.
+      To do: get a stack trace (install `systemd-coredump` in the VM, then
+      use the app from the dock until it happens again), and look for the
+      same crash in WebKitGTK's and Tauri's trackers. If it is WebKit
+      crashing as the app's process goes away, closing the web view before
+      the app exits may avoid it.
+
+- [ ] On Ubuntu, the app uses the processor while nobody touches it *(found
+      with 0.7.0-beta.7 in the Ubuntu VM, 2026-12-30)*. With a real account
+      it kept a good part of one core busy, mostly in the web view, half a
+      minute after it opened and for as long as it was watched. The demo, left
+      alone the same way, used almost none. The system's log shows high use
+      over some long runs too, and little over another.
+      To do: find what keeps drawing or running (an animation, a sync state
+      that changes all the time), and check the Mac and Windows for the same.
+
 ### If there's room
 
 - [x] Contact photos next to people. The People API returns contacts'
@@ -15189,7 +15220,11 @@ shouldn't wait for one, it moves out again, with a note.*
       three work, Archive and Mark as read from the notification center with
       the window open, and Reply from there with the window closed. A click
       on the notification itself works only on the banner (Bugs, above).
-      Left: Linux.
+      On Ubuntu (GNOME) the three buttons and a click on the notification
+      itself work from the notification list, and Reply works on the banner
+      with the window minimized. Closing the window there quits the app, and
+      its notifications go away with it.
+      Left: Fedora.
 
 - [x] Warn about a suspicious sender *(app survey, owner, 2026-12-28;
       "Phishing warnings" in the notes under "Later / unscheduled" → From

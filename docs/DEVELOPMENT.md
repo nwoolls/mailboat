@@ -1356,6 +1356,21 @@ Center can be pressed, which is still to be tried from a script.
    mail's notifications from before are in the same list: use only the
    demo's. Don't press one from a demo that has quit.
 
+**In the Ubuntu VM.**
+
+1. Install the `arm64.deb` file of the release, or update from the app, and
+   check it with `dpkg -l mailboat`.
+2. Quit the real app, then run `mailboat --demo >/tmp/demo.log 2>&1` in a
+   terminal. Closing the window quits it, and Ctrl+Q does nothing.
+3. A banner shows its buttons when the pointer is over it. Clicking the clock
+   opens the notification list, where the arrow on a notification unfolds the
+   app's notifications and shows the buttons. The list stays open after a
+   button is pressed, and a second click on the clock closes it.
+4. To see whether something crashed, look in `/var/crash` and
+   `/var/log/apport.log`. `journalctl` shows when the app started from the
+   dock and when it ended. Read only a crash report's first lines: a memory
+   dump can hold real mail.
+
 **What to check for notifications**, on each system: Archive, Mark as read
 and Reply, once with the window open and once with it closed; the same from
 the notification center; and a click on the notification itself, on the
