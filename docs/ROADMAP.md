@@ -14521,7 +14521,9 @@ Releasing).*
       released version has it, and it isn't only on Windows.
       Fixed on 2026-12-30: the accounts to ask are worked out in one step,
       and clippy now fails on code that keeps a lock this way
-      (`significant_drop_in_scrutinee`). Nothing for demo mode to show.
+      (`significant_drop_in_scrutinee`). To check it in demo mode, with
+      every account shown in All accounts, scroll a folder there to its end
+      and open another folder.
 
 ### If there's room
 

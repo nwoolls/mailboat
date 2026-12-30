@@ -63,7 +63,8 @@ pub fn accounts_to_ask(
 }
 
 /// The `threads.list` filter for a view in one account, or `None` if the
-/// view has nothing to load there (local search, or another account's label).
+/// view has nothing to load there (To reply and Waiting, another account's
+/// label, or a search that leaves the account out).
 pub fn gmail_filter(
     conn: &Connection,
     account: AccountId,
