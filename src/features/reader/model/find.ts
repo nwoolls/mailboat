@@ -96,6 +96,7 @@ export function findMatches(text: string, query: string): [number, number][] {
     .replace(/['‘’]/g, "['‘’]")
     .replace(/["“”]/g, '["“”]')
     .replace(/\s+/g, "\\s+");
+  // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- what's typed is escaped above; only `\s+` between words repeats, so the time grows with the text's length
   return [...text.matchAll(new RegExp(pattern, "giu"))].map((m) => [
     m.index,
     m.index + m[0].length,
