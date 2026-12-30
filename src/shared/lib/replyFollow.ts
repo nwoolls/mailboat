@@ -6,6 +6,13 @@
 export const REPLY_FOLLOW_EVENT = "reply-follow";
 
 /**
+ * Sent on the reader when something else is about to scroll it (Find,
+ * going to a match): a reply sticking to the end, the landing on an email
+ * and an arrow's scroll let go, or they'd pull it back.
+ */
+export const READER_TAKEN_EVENT = "reader-taken";
+
+/**
  * Set on a reply that has taken over the reader (sticking to its end), for
  * as long as it's open, whether or not it's stuck at the moment. A reader
  * mounting with such a reply already in it (back to a conversation being

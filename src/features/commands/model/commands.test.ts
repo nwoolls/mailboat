@@ -269,7 +269,7 @@ describe("the toolbar's More menu", () => {
       conversationCommands(rows, { ...none, tasks }),
       (["labels", "move"] as const).slice(0, moved),
     ).map((group) => group.map((c) => c.id));
-  const rest = ["filterLike", "block", "original", "print"];
+  const rest = ["filterLike", "block", "find", "original", "print"];
 
   it("holds what has no button, after the toolbar's that didn't fit", () => {
     expect(ids([row()], true, 2)).toEqual([
@@ -284,7 +284,7 @@ describe("the toolbar's More menu", () => {
     expect(ids([row({ inSent: true })], true)).toEqual([
       ["sendAgain", "createTask", "createEvent"],
       ["important", "mute"],
-      ["filterLike", "saveAsTemplate", "block", "original", "print"],
+      ["filterLike", "saveAsTemplate", "block", "find", "original", "print"],
     ]);
   });
 

@@ -55,6 +55,7 @@ const COMMAND_ICONS: Partial<Record<CommandId, (props: IconProps) => React.React
   filterLike: RulesIcon,
   saveAsTemplate: TemplateIcon,
   block: BlockIcon,
+  find: SearchIcon,
   original: SourceIcon,
   print: PrintIcon,
   new: ComposeIcon,

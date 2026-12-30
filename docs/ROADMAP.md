@@ -14752,6 +14752,8 @@ Releasing).*
       - Use this account: a `docs/FEATURES.md` line, and a policy sentence
         if it helps: an account that's off isn't contacted, and its mail and
         sign-in stay on the computer.
+      - Find in this conversation: a `docs/FEATURES.md` line, and a picture
+        from the demo (search "Lisbon in May?" for "tomas").
 
 ### Added while the paid option waits
 
@@ -14919,7 +14921,7 @@ shouldn't wait for one, it moves out again, with a note.*
       for a conversation that is only a draft. The row doesn't show the mark,
       so a toast says what was done.
 
-- [ ] Find in this conversation *(app survey, owner, 2026-12-28)*. ⌘F
+- [x] Find in this conversation *(app survey, owner, 2026-12-28)*. ⌘F
       (Ctrl+F on Windows and Linux) opens a small bar in the reader with
       the number of matches, next and previous. ⌘F was kept free for this
       when search got its keys in 0.5.0. Each email is in its own frame
@@ -14927,6 +14929,12 @@ shouldn't wait for one, it moves out again, with a note.*
       outside, across every email in the conversation, and open a
       collapsed one that holds a match. Mockup first.
       Permission: none. Effort: medium
+      Built on 2026-12-29 from mockup A (owner): a bar over the top right of
+      the reader, which searches the emails' text and not names or addresses.
+      A closed email says how many matches it has, and opens when a step
+      reaches one. Deleted emails folded into a line are searched once the
+      line is clicked. Also in the Message and More menus and ⌘K, with ⌘G and
+      ⇧⌘G for the next and previous match.
 
 - [x] Buttons on new-mail notifications *(app survey, owner, 2026-12-28)*:
       Archive, Mark as read and Reply, where Reply opens the app with a

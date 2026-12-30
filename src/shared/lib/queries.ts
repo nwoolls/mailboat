@@ -2,6 +2,7 @@ import {
   keepPreviousData,
   onlineManager,
   type QueryClient,
+  queryOptions,
   useInfiniteQuery,
   useIsMutating,
   useMutation,
@@ -101,6 +102,7 @@ export const keys = {
   threads: (s: Selection) => ["threads", selectionKey(s), s.view] as const,
   thread: (id: ThreadId) => ["thread", id] as const,
   message: (id: MessageId) => ["message", id] as const,
+  searchDocument: (id: MessageId) => ["searchDocument", id] as const,
   original: (id: MessageId) => ["original", id] as const,
   bcc: (id: MessageId) => ["bcc", id] as const,
   suspicion: (id: MessageId) => ["suspicion", id] as const,
@@ -372,6 +374,21 @@ export function useThread(id: ThreadId | null) {
     // Keep showing the previous conversation (dimmed) until the next one
     // arrives, rather than blanking the reader in between.
     placeholderData: keepPreviousData,
+  });
+}
+
+/**
+ * An email's document for Find in this conversation, which may never have
+ * been opened: reading it fetches no image and doesn't mark it as opened, as
+ * `messageOpen` does. Offline, one not downloaded fails at once: a retry
+ * would wait for the connection, and Find for it (`useFind` asks again then).
+ */
+export function searchDocumentQuery(id: MessageId) {
+  return queryOptions({
+    queryKey: keys.searchDocument(id),
+    queryFn: () => unwrap(commands.messageSearchDocument(id)),
+    retry: (failures) => failures < 1 && onlineManager.isOnline(),
+    staleTime: Infinity,
   });
 }
 

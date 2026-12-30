@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  READER_TAKEN_EVENT,
   REPLY_FOLLOW_EVENT,
   REPLY_HOLDS_ATTR,
   replyTopShift,
@@ -503,6 +504,7 @@ export function ComposeForm({
     scroller.addEventListener("pointerdown", onPointer, { capture: true });
     scroller.addEventListener("keydown", onKey, { capture: true });
     scroller.addEventListener("focusin", onFocusIn);
+    scroller.addEventListener(READER_TAKEN_EVENT, letGo);
     return () => {
       whole.removeAttribute(REPLY_HOLDS_ATTR);
       growing.disconnect();
@@ -522,6 +524,7 @@ export function ComposeForm({
       window.removeEventListener("pointercancel", onRelease, { capture: true });
       window.removeEventListener("blur", onRelease);
       scroller.removeEventListener("focusin", onFocusIn);
+      scroller.removeEventListener(READER_TAKEN_EVENT, letGo);
     };
   }, [editor, draft.kind, entry.focusKey]);
 

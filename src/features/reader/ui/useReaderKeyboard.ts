@@ -2,7 +2,7 @@ import type React from "react";
 import { type RefObject, useEffect, useRef, useState } from "react";
 import type { MessageId } from "../../../platform/tauri/bindings";
 import { isEditable } from "../../../shared/lib/editable";
-import { REPLY_FOLLOW_EVENT } from "../../../shared/lib/replyFollow";
+import { READER_TAKEN_EVENT, REPLY_FOLLOW_EVENT } from "../../../shared/lib/replyFollow";
 import {
   type CardBox,
   EMAIL_HEADER_ATTR,
@@ -282,9 +282,13 @@ export function useReaderKeyboard({
       away: Math.abs(reader.scrollTop - to),
       reader,
       frame: requestAnimationFrame(watch),
-      off: () => reader.removeEventListener(REPLY_FOLLOW_EVENT, takenOver),
+      off: () => {
+        reader.removeEventListener(REPLY_FOLLOW_EVENT, takenOver);
+        reader.removeEventListener(READER_TAKEN_EVENT, takenOver);
+      },
     };
     reader.addEventListener(REPLY_FOLLOW_EVENT, takenOver);
+    reader.addEventListener(READER_TAKEN_EVENT, takenOver);
     heading.current = aim;
     reader.style.overflowAnchor = "none";
     reader.scrollTo({ top: to, behavior: "smooth" });

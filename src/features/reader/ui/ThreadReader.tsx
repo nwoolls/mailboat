@@ -43,8 +43,16 @@ import { foldReactions, type Reacted } from "../model/reactions";
 import { UnsubscribeLink } from "./Unsubscribe";
 import { EMAIL_LOADING_ATTR } from "../model/emailLoading";
 import { MessageFrame } from "./MessageFrame";
+import { focusReader } from "./readerKeys";
 import { REPLY_STOP, useReaderKeyboard } from "./useReaderKeyboard";
-import { REPLY_FOLLOW_EVENT, REPLY_HOLDS_ATTR } from "../../../shared/lib/replyFollow";
+import { FindBar } from "./FindBar";
+import { useFind } from "./useFind";
+import { matchCount } from "../model/find";
+import {
+  READER_TAKEN_EVENT,
+  REPLY_FOLLOW_EVENT,
+  REPLY_HOLDS_ATTR,
+} from "../../../shared/lib/replyFollow";
 import { detailLines, fullAddress, recipientsLine } from "../model/recipients";
 import {
   PERSON_NAME_ATTR,
@@ -210,6 +218,8 @@ export function ThreadReader({
   onEmailAction,
   onUnmute,
   onReportSpam,
+  finding = 0,
+  onFindClose,
   inTrashView = false,
   visit = 0,
   visible = true,
@@ -233,6 +243,9 @@ export function ThreadReader({
    * where elsewhere the ones in it do (`foldedEmails`).
    */
   inTrashView?: boolean;
+  /** Find in this conversation: how often it was asked for; 0 while closed. */
+  finding?: number;
+  onFindClose?: () => void;
   /** What a person's card can do beyond copying (a new message, a search). */
   people?: PersonActions;
   /**
@@ -278,6 +291,8 @@ export function ThreadReader({
       onEmailAction={onEmailAction}
       onUnmute={onUnmute}
       onReportSpam={onReportSpam}
+      finding={thread.isPlaceholderData ? 0 : finding}
+      onFindClose={onFindClose}
       inTrashView={inTrashView}
       visit={visit}
       visible={visible}
@@ -295,6 +310,8 @@ function ThreadBody({
   onEmailAction,
   onUnmute,
   onReportSpam,
+  finding,
+  onFindClose,
   inTrashView,
   visit,
   visible,
@@ -302,6 +319,8 @@ function ThreadBody({
   detail: ThreadDetail;
   accounts: AccountIndex;
   leaving: boolean;
+  finding: number;
+  onFindClose?: () => void;
   inTrashView: boolean;
   visit: number;
   visible: boolean;
@@ -534,7 +553,16 @@ function ThreadBody({
           }),
   });
 
-  return (
+  // A folded email isn't searched until its line is clicked.
+  const find = useFind({
+    readerRef: articleRef,
+    finding: finding > 0,
+    emails: shown.filter((m) => !folded.has(m.id)).map((m) => m.id),
+    open: expanded,
+    onOpen: (id) => setExpanded((prev) => new Set([...prev, id])),
+  });
+
+  const article = (
     <article
       ref={articleRef}
       // macOS overlay scrollbars take no width, so a long email appearing
@@ -740,6 +768,11 @@ function ThreadBody({
                       >
                         {m.snippet}
                       </span>
+                      {!isOpen && find.countIn(m.id) > 0 && (
+                        <span className="shrink-0 rounded-full bg-[#ffe27a] px-2 py-px text-xs whitespace-nowrap text-[#1d1d20]">
+                          {matchCount(find.countIn(m.id))}
+                        </span>
+                      )}
                       {actions ? (
                         <>
                           {/* Keeps the date's room in the line, given to
@@ -931,6 +964,22 @@ function ThreadBody({
       <PersonCard card={personCard} accountId={data.thread.accountId} actions={people} />
     </article>
   );
+  return (
+    <>
+      {finding > 0 && (
+        <FindBar
+          find={find}
+          run={finding}
+          below={back !== undefined}
+          onClose={() => {
+            onFindClose?.();
+            focusReader();
+          }}
+        />
+      )}
+      {article}
+    </>
+  );
 }
 
 /**
@@ -1006,6 +1055,7 @@ function useLandOn(messageId: MessageId | null) {
       scroller.removeEventListener("scroll", onScroll);
       for (const type of byHand) window.removeEventListener(type, end, { capture: true });
       scroller.removeEventListener(REPLY_FOLLOW_EVENT, end);
+      scroller.removeEventListener(READER_TAKEN_EVENT, end);
     };
     const end = () => {
       over.current = true;
@@ -1018,6 +1068,7 @@ function useLandOn(messageId: MessageId | null) {
     // A reply opening (a resumed draft, with no hand input) keeps itself in
     // view from then on.
     scroller.addEventListener(REPLY_FOLLOW_EVENT, end);
+    scroller.addEventListener(READER_TAKEN_EVENT, end);
     return stop;
   }, [messageId]);
   return ref;

@@ -123,6 +123,11 @@ export const commands = {
 	 */
 	messagePrint: (messageId: MessageId) => typedError<OpenedMessage, AppError>(__TAURI_INVOKE("message_print", { messageId })),
 	/**
+	 *  An email's document for Find in this conversation, never shown: its
+	 *  images are held back, and none is fetched.
+	 */
+	messageSearchDocument: (messageId: MessageId) => typedError<string, AppError>(__TAURI_INVOKE("message_search_document", { messageId })),
+	/**
 	 *  Opens the system's print dialog for the window. The page shows only the
 	 *  print layout when printed (`@media print`), so that is what prints.
 	 */

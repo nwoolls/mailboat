@@ -90,6 +90,7 @@ import {
   pageReader,
   stepEmail,
 } from "../features/reader/ui/readerKeys";
+import { stepFind } from "../features/reader/ui/useFind";
 import { isEditable } from "../shared/lib/editable";
 import { listenThenDrain } from "../shared/lib/listenThenDrain";
 import { watchPageSelection } from "../shared/lib/pageSelection";
@@ -1076,6 +1077,8 @@ export function Shell() {
   // Toolbar buttons moved into the More menu for want of room (`Toolbar`).
   const [overflow, setOverflow] = useState(0);
   const [readerOpen, setReaderOpen] = useState(() => panels.get().readerOpen);
+  // The conversation Find is open in, and how often it was asked for.
+  const [finding, setFinding] = useState<{ threadId: ThreadId; run: number } | null>(null);
   // When the list and the reader take turns, focus follows the pane that
   // shows: the way back once a conversation fills the window, the list on
   // going back. Left alone when it's somewhere still shown (a reply).
@@ -2055,6 +2058,16 @@ export function Shell() {
   });
   const allCommands = [...conversationList, ...appList];
 
+  /** Find in this conversation (⌘F), which has to be showing. */
+  const openFind = (threadId: ThreadId) => {
+    if (threadId !== selectedId) {
+      setChecked(NONE);
+      setSelectedId(threadId);
+    }
+    setReaderOpen(true);
+    setFinding((f) => ({ threadId, run: (f?.run ?? 0) + 1 }));
+  };
+
   /**
    * Runs a command on `rows` (the open or picked conversations, or the
    * right-clicked ones). Labels and Move to open at `labelsAt`, or under
@@ -2165,6 +2178,9 @@ export function Shell() {
       case "createEvent":
         if (ids[0] !== undefined) void openEmailForm("event", ids[0]);
         return;
+      case "find":
+        if (ids[0] !== undefined) openFind(ids[0]);
+        return;
       case "original":
         setOriginalFor(ids[0] === undefined ? null : { threadId: ids[0] });
         return;
@@ -2229,9 +2245,15 @@ export function Shell() {
   // The menu bar: built once with the commands, then kept up to date with
   // their names and on/off states. Its clicks come back as events.
   const runRef = useRef(runCommand);
+  const findShownRef = useRef(() => {});
   const commandsRef = useRef(allCommands);
   useEffect(() => {
     runRef.current = runCommand;
+    findShownRef.current = () => {
+      // In the conversation showing, also with others picked in the list.
+      if (selectedId !== null && readerOpen) openFind(selectedId);
+      else runCommand("find");
+    };
     commandsRef.current = allCommands;
   });
   const menuStatesKey = JSON.stringify(menuStates(allCommands));
@@ -2281,6 +2303,7 @@ export function Shell() {
             c.id !== "sidebar" &&
             c.id !== "reader" &&
             c.id !== "palette" &&
+            c.id !== "find" &&
             accelMatches(e, c.accel),
         );
         if (command) {
@@ -2307,6 +2330,18 @@ export function Shell() {
       if (accelMatches(e, "Cmd+/")) {
         e.preventDefault();
         setSearchOptionsOpen(true);
+        return;
+      }
+      // ⌘F (Ctrl+F): likewise, before the web view's own.
+      if (accelMatches(e, "Cmd+F")) {
+        e.preventDefault();
+        findShownRef.current();
+        return;
+      }
+      // ⌘G and ⇧⌘G: the next and previous match, as in a browser.
+      if (finding && (accelMatches(e, "Cmd+G") || accelMatches(e, "Shift+Cmd+G"))) {
+        e.preventDefault();
+        stepFind(e.shiftKey ? -1 : 1);
         return;
       }
       // `/` alone: with a modifier it's another shortcut (⌘/ above).
@@ -2351,6 +2386,13 @@ export function Shell() {
       if (e.key === "Escape" && peekShown) {
         e.preventDefault();
         closePeek();
+        return;
+      }
+      // Then Find, which floats over the conversation (from its own text,
+      // `FindBar` closes it).
+      if (e.key === "Escape" && finding) {
+        e.preventDefault();
+        setFinding(null);
         return;
       }
       // Escape first drops picked conversations, then closes the open one
@@ -2618,6 +2660,7 @@ export function Shell() {
     openSettings,
     commandsRef,
     runRef,
+    findShownRef,
     single,
     peekShown,
     closePeek,
@@ -2625,6 +2668,7 @@ export function Shell() {
     openCategory,
     showCategory,
     inTrashView,
+    finding,
   ]);
 
   if (accountsQuery.isPending) return null;
@@ -2665,6 +2709,8 @@ export function Shell() {
   };
   // The reader only appears with a conversation to show.
   const readerVisible = readerOpen && selectedId !== null;
+  // Moving on to another conversation, or hiding this one, ends its find.
+  if (finding && (!readerOpen || finding.threadId !== selectedId)) setFinding(null);
   // At the narrowest, the list and the reader take turns: the open
   // conversation fills the window, and going back shows the list.
   const listShown = !single || !readerVisible;
@@ -3129,6 +3175,8 @@ export function Shell() {
                       inTrashView={inTrashView}
                       visit={visit}
                       visible={readerVisible}
+                      finding={finding?.threadId === shownId ? finding.run : 0}
+                      onFindClose={() => setFinding(null)}
                       back={
                         single
                           ? {
@@ -3384,7 +3432,7 @@ export function Shell() {
             // About text selected in an email, not the row.
             if (c.id === "translate") return null;
             // Rarely used: in the toolbar's More menu instead (owner).
-            if (c.id === "print") return null;
+            if (c.id === "print" || c.id === "find") return null;
             const line =
               (c.id === "archive" && list[0]?.enabled) ||
               c.id === "filterLike" ||
