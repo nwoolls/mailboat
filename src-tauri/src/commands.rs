@@ -34,7 +34,7 @@ use mail_core::saved_searches::{
 use mail_core::settings::{self, AppSettings};
 use mail_core::smtp::{self, SmtpIdentity, SmtpIdentityInput};
 use mail_core::subscriptions;
-use mail_core::sync::{load_older, open_body, OLDER_BATCH};
+use mail_core::sync::{document_to_search, load_older, open_body, OLDER_BATCH};
 use mail_core::templates::{self, Template, TemplateInput};
 use mail_core::unsubscribe;
 use mail_core::vacation::{self, AccountVacation, VacationSettings, VacationState};
@@ -839,6 +839,18 @@ pub async fn message_print(
     message_id: MessageId,
 ) -> CmdResult<OpenedMessage> {
     open_message(&state, message_id, true).await
+}
+
+/// An email's document for Find in this conversation, never shown: its
+/// images are held back, and none is fetched.
+#[tauri::command]
+#[specta::specta]
+pub async fn message_search_document(
+    state: State<'_, AppState>,
+    message_id: MessageId,
+) -> CmdResult<String> {
+    let (account, _) = store::message_gmail_ref(&state.db.conn(), message_id)?;
+    Ok(document_to_search(&state.db, state.gmail_for(account), message_id).await?)
 }
 
 /// Opens the system's print dialog for the window. The page shows only the

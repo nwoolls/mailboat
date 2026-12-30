@@ -47,6 +47,7 @@ export type ConversationCommandId =
   | "filterLike"
   | "saveAsTemplate"
   | "block"
+  | "find"
   | "original"
   | "print";
 
@@ -189,6 +190,15 @@ export function conversationCommands(
       id: "block",
       title: o.blockEmail ? `Block ${o.blockEmail}…` : "Block sender…",
       enabled: some && o.blockEmail !== null,
+    },
+    // Text in the open conversation's emails (`reader/ui/FindBar`). The key
+    // finds text everywhere else, so it isn't the mail search (0.5.0).
+    {
+      id: "find",
+      title: "Find in this conversation…",
+      key: accelLabel("Cmd+F"),
+      accel: "Cmd+F",
+      enabled: rows.length === 1,
     },
     // Mail's View → Message → Raw Source key. Only looks, so it works
     // while typing too.
@@ -336,6 +346,7 @@ export const MENU_BAR: MenuSpec[] = [
       "saveAsTemplate",
       "block",
       "-",
+      "find",
       "original",
       "summarize",
       "translate",
@@ -348,7 +359,7 @@ export const MENU_BAR: MenuSpec[] = [
 const MORE_MENU: { always: ConversationCommandId[]; whenEnabled: ConversationCommandId[] }[] = [
   { always: [], whenEnabled: ["sendAgain", "createTask", "createEvent"] },
   { always: ["important", "mute"], whenEnabled: [] },
-  { always: ["filterLike", "block", "original", "print"], whenEnabled: ["saveAsTemplate"] },
+  { always: ["filterLike", "block", "find", "original", "print"], whenEnabled: ["saveAsTemplate"] },
 ];
 
 /**

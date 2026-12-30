@@ -93,6 +93,9 @@ Newer features to try in the demo:
   comes from `fernhi11.example`, not the client's `fernhill.example`. In the
   personal account, a link in "Confirm your card to keep your booking" goes to
   another site than it says. Both have a warning above the email.
+- **Find in this conversation.** In the personal account, open "Lisbon in
+  May?" and press `⌘F` (`Ctrl+F` on Windows and Linux). "tomas" finds Tomás
+  in the open email and in a closed one, which opens when you step to it.
 - **Links without tracking codes.** The link in "Autumn notebooks are here"
   carries `utm_` codes; it opens in the browser without them.
 - **Tasks.** The Connect button in Settings → Integrations connects a made-up

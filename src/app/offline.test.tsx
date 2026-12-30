@@ -3,6 +3,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type {
+  AccountId,
   Label,
   MessageId,
   OlderLoaded,
@@ -51,10 +52,12 @@ const answers: Record<string, unknown> = {
   messagesSetRead: null,
   threadsLoadOlder: { added: 0, exhausted: true, failed: 0 } satisfies OlderLoaded,
   cacheClear: null,
+  accountRemove: { revoked: true },
 };
 // Commands that fail instead, with the error Rust would give.
 const errors: Record<string, { kind: string; message: string }> = {
   threadGet: { kind: "not_found", message: "not found: thread" },
+  messageSearchDocument: { kind: "network", message: "could not reach Gmail" },
   messageBcc: { kind: "network", message: "could not reach Gmail" },
 };
 const called = vi.fn();
@@ -86,8 +89,16 @@ const { useThreadAction } = await import("../features/mailbox/ui/useThreadAction
 const { useEmailChange } = await import("../features/reader/ui/useEmailChange");
 const { useOlderMail } = await import("../features/mailbox/ui/useOlderMail");
 const { ALL_INBOXES } = await import("../features/mailbox/model/views");
-const { keys, useAccounts, useClearCache, useLicense, useMessageBcc, useThread } =
-  await import("../shared/lib/queries");
+const {
+  keys,
+  searchDocumentQuery,
+  useAccounts,
+  useClearCache,
+  useLicense,
+  useMessageBcc,
+  useThread,
+} = await import("../shared/lib/queries");
+const { useRemoveAccount } = await import("../features/accounts/ui/useRemoveAccount");
 
 function wrapper() {
   const client = createQueryClient();
@@ -463,5 +474,28 @@ describe("the license", () => {
     } finally {
       delete errors.licenseStatus;
     }
+  });
+});
+
+// Find reads every email of a conversation: one that isn't downloaded would
+// otherwise keep it waiting for the connection, saying nothing (review).
+describe("an email's text for Find", () => {
+  it("fails at once while the computer is offline", async () => {
+    onlineManager.setOnline(false);
+    const client = createQueryClient();
+    await expect(client.fetchQuery(searchDocumentQuery(7 as MessageId))).rejects.toThrow();
+    expect(called.mock.calls.filter(([name]) => name === "messageSearchDocument")).toHaveLength(1);
+  });
+
+  it("goes when its account is removed", async () => {
+    const client = createQueryClient();
+    client.setQueryData(keys.searchDocument(7 as MessageId), "<p>The deposit</p>");
+    const { result } = renderHook(() => useRemoveAccount(() => {}), {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      ),
+    });
+    await act(() => result.current.mutateAsync(1 as AccountId));
+    expect(client.getQueryData(keys.searchDocument(7 as MessageId))).toBeUndefined();
   });
 });

@@ -21,6 +21,7 @@ export function useRemoveAccount(onRemoved: (id: AccountId) => void) {
       // Conversations and messages that were open belong to nobody now.
       qc.removeQueries({ queryKey: ["thread"] });
       qc.removeQueries({ queryKey: ["message"] });
+      qc.removeQueries({ queryKey: ["searchDocument"] });
       void qc.invalidateQueries();
     },
   });

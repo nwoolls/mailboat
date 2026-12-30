@@ -79,6 +79,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::category_counts,
             commands::message_open,
             commands::message_print,
+            commands::message_search_document,
             commands::window_print,
             commands::threads_set_read,
             commands::threads_set_archived,
