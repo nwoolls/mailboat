@@ -12,6 +12,7 @@ import {
   draftSelection,
   labelKey,
   suggestedName,
+  savedHint,
 } from "./savedSearches";
 
 const folder = (over: Partial<SavedSearch> = {}): SavedSearch => ({
@@ -89,6 +90,18 @@ describe("countOf", () => {
   it("is the folder's own count, or none", () => {
     expect(countOf([{ id: 1, count: 4 }], folder())).toBe(4);
     expect(countOf([], folder())).toBe(0);
+  });
+});
+
+describe("savedHint", () => {
+  const work = { email: "alex@northwind.example" };
+  it("names the one account, and says why there's no count", () => {
+    expect(savedHint({ local: true }, undefined)).toBeUndefined();
+    expect(savedHint({ local: true }, work)).toBe("Searches alex@northwind.example only");
+    expect(savedHint({ local: false }, undefined)).toBe("Searches Gmail, so it shows no count");
+    expect(savedHint({ local: false }, work)).toBe(
+      "Searches alex@northwind.example only\nSearches Gmail, so it shows no count",
+    );
   });
 });
 

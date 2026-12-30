@@ -100,6 +100,22 @@ export function suggestedName(query: string, labels: Label[]): string {
   return query.trim().slice(0, 100);
 }
 
+/**
+ * A saved search's tooltip in the sidebar: the one account it covers, when
+ * it covers one of several (`account`), and why it has no count when only
+ * Gmail can answer it.
+ */
+export function savedHint(
+  folder: Pick<SavedSearch, "local">,
+  account: Pick<Account, "email"> | undefined,
+): string | undefined {
+  const lines = [
+    account && `Searches ${account.email} only`,
+    !folder.local && "Searches Gmail, so it shows no count",
+  ].filter(Boolean);
+  return lines.length > 0 ? lines.join("\n") : undefined;
+}
+
 /** The number a folder's row shows (zero shows none). */
 export function countOf(counts: SavedSearchCount[], folder: SavedSearch): number {
   return counts.find((c) => c.id === folder.id)?.count ?? 0;

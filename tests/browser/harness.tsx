@@ -143,10 +143,10 @@
  *                                 (with `&accounts=2`, a second account's
  *                                 only)
  *   &saved=marks                  (shell, with `&accounts=2`) five saved
- *                                 searches whose marks should line up: a
- *                                 ring with a three-digit count, a ring
- *                                 with a two-digit one, a ring and a
- *                                 cloud, none, and a cloud alone
+ *                                 searches: one account's with a
+ *                                 three-digit count, with a two-digit one
+ *                                 and with a cloud, then every account's
+ *                                 with a count and with a cloud
  *   &bcc=unknown                  (shell) Send again couldn't read Bcc
  *                                 (Send again needs `&conversation=all`,
  *                                 whose emails include yours)

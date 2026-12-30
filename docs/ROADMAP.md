@@ -14699,6 +14699,8 @@ Releasing).*
         them for the cards, `docs/FEATURES.md` and the README
         (`docs/DEVELOPMENT.md` → Releasing → What's new pages). It also
         adds a feature card for What's new itself once the app shows it.
+      - Saved searches: retake the pictures and loops that show a ring on a
+        saved search's row, or a cloud beside it.
       - Move to: a `docs/FEATURES.md` line, `v` in the README's shortcuts, and
         a feature card or a line on the labels one. Nothing new leaves the
         computer. The demo's labels are enough for a picture.
@@ -15142,20 +15144,19 @@ shouldn't wait for one, it moves out again, with a note.*
       Maya Chen").
       Not yet tried against real Gmail.
 
-- [ ] Saved searches without their marks in the sidebar *(owner,
-      2026-12-30)*. A saved search for one account has that account's ring
-      on its row, and one that Gmail answers has a cloud (0.5.0). The owner
-      doesn't like how they look: they take room from the name, no other
-      sidebar row has them, and they sit away from the right edge when the
-      count is short or missing. That gap is there on purpose: when the
-      marks sat right against the count, a count of 1 and a count of 10 put
-      them in different places from row to row. A new design has to avoid
-      both problems. The marks will probably go. Mockups first,
-      to see whether another design is worth keeping, with every mix of
-      ring, cloud and count, long names, and a narrow sidebar. If they go,
-      the account still shows in the list's heading, and a screen reader
-      should still hear what the marks say now.
+- [x] Saved searches without the account's ring in the sidebar *(owner,
+      2026-12-30)*. A saved search for one account had that account's ring
+      on its row, and one that Gmail answers had a cloud beside it (0.5.0).
+      The owner didn't like how they looked: they took room from the name,
+      no other sidebar row has them, and they sat away from the right edge
+      when the count was short or missing. That gap was there on purpose:
+      when the marks sat right against the count, a count of 1 and a count
+      of 10 put them in different places from row to row.
       Permission: none. Effort: low
+      Built on 2026-12-30, from mockup E (owner). The ring is gone. The cloud
+      stays, in the count's place, since a search that Gmail answers never
+      has a count. The row's tooltip names the one account and says why
+      there's no count. A screen reader hears the same as before.
 
 ## 1.0.0
 

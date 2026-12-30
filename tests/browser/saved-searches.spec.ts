@@ -103,23 +103,22 @@ test("Delete happens at once, and Undo brings it back", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Travel" }).first()).toBeVisible();
 });
 
-test("a row's mark stays under the pointer, clear of its ⋮, so its tooltip can show", async ({
+test("a cloud sits in the count's place, and gives way to the ⋮ as a count does", async ({
   page,
 }) => {
   await page.goto("/tests/browser/harness.html?mode=shell&rows=1&saved=1");
   const row = page.getByRole("button", { name: "Attachments" }).first();
-  const mark = row.locator("[data-row-badge]");
-  const menu = page.getByRole("button", { name: "Attachments: saved search options" });
-  for (const state of ["resting", "hovered", "selected"]) {
-    if (state === "hovered") await row.hover();
-    if (state === "selected") await row.click();
-    await expect(mark, state).toBeVisible();
-    await expect(mark.locator("[title]"), state).toHaveAttribute("title", /Gmail/);
-    if (state === "resting") continue;
-    const a = (await mark.boundingBox())!;
-    const b = (await menu.boundingBox())!;
-    expect(a.x + a.width, `${state}: the mark ends before the ⋮`).toBeLessThanOrEqual(b.x);
-  }
+  const cloud = row.locator("[data-row-end] svg");
+  const dots = page.getByRole("button", { name: "Attachments: saved search options" });
+  await expect(cloud).toBeVisible();
+  await row.hover();
+  await expect(dots).toHaveCSS("opacity", "1");
+  await expect(cloud).toBeHidden();
+  // The tooltip is the whole row's, so it shows with the cloud covered.
+  await expect(page.locator("[title]", { has: row })).toHaveAttribute(
+    "title",
+    "Searches Gmail, so it shows no count",
+  );
 });
 
 test("a selected saved search keeps its count; the ⋮ shows only under the pointer", async ({
@@ -137,48 +136,42 @@ test("a selected saved search keeps its count; the ⋮ shows only under the poin
   await expect(row.getByText("2", { exact: true })).toBeHidden();
 });
 
-test("a saved search for one account shows its ring beside the cloud, close to the count", async ({
+test("a saved search for one account says so in its tooltip and to screen readers", async ({
   page,
 }) => {
-  await page.goto("/tests/browser/harness.html?mode=shell&rows=1&saved=1&accounts=2");
-  const row = page.getByRole("button", { name: "Attachments" }).first();
-  const ring = row.locator("[data-account-mark]");
-  await expect(ring).toHaveAttribute("title", "Searches alex@northwind.example only");
-  // The ring itself says the same, not just the address.
-  await expect(ring.locator("span[title]")).toHaveAttribute(
+  await page.goto("/tests/browser/harness.html?mode=shell&rows=1&saved=marks&accounts=2");
+  const hint = (name: RegExp) =>
+    page.locator("[title]", { has: page.getByRole("button", { name }) });
+  await expect(hint(/^Receipts ?, searches alex@northwind\.example only/)).toHaveAttribute(
     "title",
     "Searches alex@northwind.example only",
   );
-  await expect(row.locator('[title="Searches Gmail"]')).toBeVisible();
-  // Close to the row's right edge: only a three-digit count's room after
-  // the marks (which also clears the ⋮).
-  const r = (await row.boundingBox())!;
-  const m = (await row.locator("[data-row-badge]").boundingBox())!;
-  expect(r.x + r.width - (m.x + m.width)).toBeLessThanOrEqual(44);
+  await expect(
+    hint(/^Attachments ?, searches alex@northwind\.example only ?, searches Gmail$/),
+  ).toHaveAttribute(
+    "title",
+    "Searches alex@northwind.example only\nSearches Gmail, so it shows no count",
+  );
+  // One for every account that the app can count has nothing to add.
+  const travel = page.getByRole("button", { name: "Travel" }).first();
+  await expect(travel).toBeVisible();
+  await expect(page.locator("[title]", { has: travel })).toHaveCount(0);
 });
 
-test("a saved search's marks line up from row to row, whatever the count", async ({ page }) => {
+test("counts and clouds end at the same edge as the other rows' counts", async ({ page }) => {
   await page.goto("/tests/browser/harness.html?mode=shell&rows=1&saved=marks&accounts=2");
   await page.mouse.move(900, 500);
-  const row = (name: string) => page.getByRole("button", { name }).first();
-  const right = async (name: string, mark: string) => {
-    const b = (await row(name).locator(mark).boundingBox())!;
+  const right = async (name: string) => {
+    const end = page.getByRole("button", { name }).first().locator("[data-row-end]");
+    const b = (await end.boundingBox())!;
     return Math.round(b.x + b.width);
   };
-  await expect(row("Receipts").getByText("248", { exact: true })).toBeVisible();
-  const ring = "[data-account-mark]";
-  const cloud = '[title="Searches Gmail"]';
-  // A three-digit count, a two-digit one, and none (a cloud beside the
-  // ring instead) leave each ring in the same place.
-  const at = await right("Receipts", ring);
-  expect(await right("Follow up", ring)).toBe(at);
-  expect(await right("Attachments", ring)).toBe(at);
-  // A row with no marks keeps its count where the others' are.
-  await expect(row("Travel").locator(ring)).toHaveCount(0);
-  expect(await right("Travel", "text=7")).toBe(await right("Follow up", "text=26"));
-  expect(await right("Attachments", cloud)).toBeGreaterThan(at);
-  // A cloud sits in the same place with or without a ring before it.
-  expect(await right("Shipping", cloud)).toBe(await right("Attachments", cloud));
+  await expect(
+    page.getByRole("button", { name: "Receipts" }).first().getByText("248", { exact: true }),
+  ).toBeVisible();
+  const at = await right("Receipts");
+  for (const name of ["Follow up", "Attachments", "Travel", "Shipping"])
+    expect(await right(name), name).toBe(at);
 });
 
 test("the heading names a saved search's one account, and Edit search can change it", async ({
@@ -195,9 +188,9 @@ test("the heading names a saved search's one account, and Edit search can change
   await expect(accounts).toHaveValue("2");
   await accounts.selectOption({ label: "All accounts" });
   await page.getByRole("button", { name: "Save", exact: true }).click();
-  // Saved for every account: no account in the heading, no ring on the row.
+  // Saved for every account: no account in the heading or on the row.
   await expect(heading).toHaveText("Attachments");
-  await expect(row.locator("[data-account-mark]")).toHaveCount(0);
+  await expect(row).not.toContainText("alex@northwind.example");
 });
 
 test("deleting the saved search being edited ends the edit", async ({ page }) => {
