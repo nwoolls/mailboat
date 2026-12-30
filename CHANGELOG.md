@@ -38,11 +38,10 @@
 
 ### Fixes
 
-- Reaching the end of a list in All accounts no longer makes the app stop answering.
 - A long right-click menu no longer runs off the top of the window. In a window too short for it, the menu scrolls.
 - The note above a muted conversation lines up with the AI summary and the emails below it.
 - Two files with the same name, saved to Downloads at the same moment, no longer replace each other.
-- If you change a conversation in the window while a notification button or an AI app changes it too, and Gmail refuses both changes, the conversation now goes back to how it was.
+- If you change a conversation in the window while an AI app changes it too, and Gmail refuses both changes, the conversation now goes back to how it was.
 
 ### Security and privacy
 
