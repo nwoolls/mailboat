@@ -14658,6 +14658,15 @@ Releasing).*
       To do: leave out a field that repeats the prompt's own text, with a
       test for both forms.
 
+- [ ] Reactions don't line up with the open email above them *(owner,
+      2026-12-30, 0.7.0-beta.7)*. They always start under the sender's name
+      (`pl-14` in `Reactions.tsx`), which is right on a closed email, but an
+      open email's text starts further left, under the sender's picture. In
+      Gmail the two line up.
+      To do: on an open email, start them at the text's left edge. Look at
+      the empty space above them too: on a one-word email it was much taller
+      than Gmail's, and the cause isn't known yet.
+
 ### If there's room
 
 - [x] Contact photos next to people. The People API returns contacts'
@@ -15231,8 +15240,8 @@ shouldn't wait for one, it moves out again, with a note.*
       only if their saved preview says "reacted via Gmail", so not in another
       language. Not handled: the conversation's count
       and preview in the list still include the reaction. It was tested
-      with made-up emails in Google's documented format, not yet with a real
-      reaction.
+      with made-up emails in Google's documented format. On 2026-12-30 a real
+      one, sent from the app, showed in Gmail and in the other account.
 
 - [x] Send an emoji reaction *(moved from Later, owner, 2026-12-29; follows
       "Gmail's emoji reactions" above)*. Design picked by the owner from
