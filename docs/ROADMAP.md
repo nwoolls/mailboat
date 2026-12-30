@@ -14715,14 +14715,15 @@ Releasing).*
       the glow stands still, and look at the other animated styles
       (`AsciiGlow.tsx`, the toys) for the same.
 
-- [ ] On KDE, the window's title bar shows Wayland's own icon instead of the
-      app's *(found with 0.7.0-beta.7 in the Fedora VM, 2026-12-30)*. The
-      taskbar and the notifications show the right one. It is the same
+- [ ] On Linux, the window's title bar shows a generic icon instead of the
+      app's *(found with 0.7.0-beta.7 in the Fedora VM, and by the owner in
+      the Ubuntu VM, 2026-12-30)*: Wayland's own on KDE, a blank page on
+      GNOME. The taskbar or dock and the notifications show the right one. It is the same
       started from a terminal or through the menu entry. Probably the menu
       entry's file name (`Mailboat.desktop`) doesn't match the name the
       window gives itself, which looks to be `mailboat`; not confirmed.
-      To do: check the window's name in KDE, and make the two match without
-      breaking the taskbar pin or the default email app setting.
+      To do: check the window's name on both, and make the two match without
+      breaking the taskbar or dock pin or the default email app setting.
 
 ### If there's room
 
