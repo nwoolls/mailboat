@@ -34,7 +34,7 @@ for (const key of ["=", "+"]) {
     await expect(toast).toContainText("Conversation marked not important");
     const both = [`important=true:${first}`, `important=false:${first}`];
     await expect.poll(() => sent(page)).toEqual(both);
-    await toast.getByRole("button", { name: "Undo", exact: true }).click();
+    await toast.getByRole("button", { name: "Undo", exact: true }).last().click();
     await expect.poll(() => sent(page)).toEqual([...both, `important=true:${first}`]);
   });
 }

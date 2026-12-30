@@ -14447,13 +14447,20 @@ Releasing).*
       moves up just enough and covers the pointer. In a shorter window it
       scrolls, and the arrow keys keep the highlighted item in view. An open
       menu also moves back inside when the window is made smaller.
-- [ ] Another toast takes Undo send away *(found in the Send and archive
+- [x] Another toast takes Undo send away *(found in the Send and archive
       review, 2026-12-28)*. The app shows one toast at a time, so a second
       message sent, an archive, or an earlier message's "Message sent"
       replaces "Sending…" while its Undo could still stop it. The message
       then goes with no way left to undo it. Any send does this, not only
-      Send and archive. To decide: keep Undo send's toast apart from the
-      others, or hold the others back until its wait is over.
+      Send and archive.
+      Fixed on 2026-12-29: toasts stack instead (owner, mockup C). Three
+      show in a column with the newest at the bottom, and older ones wait
+      behind the top one until the pointer or the keyboard is on the
+      toasts. Each keeps its own Undo, and ⌘Z undoes the newest first.
+      "Sending…" is tucked away only when other toasts whose Undo runs out,
+      or the newest one, need the room, and "Message sent" takes its place.
+      Pointing at the toasts keeps them up, except the ones whose Undo runs
+      out, such as "Sending…". Lines without an Undo replace each other.
 
 - [x] A message that went out can say it couldn't be sent *(code review of
       reactions, 2026-12-29)*. If Gmail takes a message and its answer is cut
@@ -14716,6 +14723,10 @@ Releasing).*
         the account). All of it shows in demo mode: Lena
         Fischer's "Photos for the launch page" needs a reply, and two emails
         to Ben Adler and Sam Okafor wait for an answer.
+      - Stacked toasts: the `docs/FEATURES.md` line on Undo says that
+        several can wait at once and `⌘Z` undoes the newest first. Nothing
+        new leaves the computer. It shows in demo mode by archiving a few
+        conversations quickly.
       - Save all attachments: a `docs/FEATURES.md` line. Nothing new leaves
         the computer. No demo email has two files, so a picture needs one.
       - The line above Send (no subject, missing attachment, Reply all
