@@ -113,6 +113,10 @@ Newer features to try in the demo:
   at Casa Azul" has one over several days: with AI on for tasks and events,
   the form opens with May 16 to May 23. From mid-May to mid-November that is
   too far off for the app to be sure of the year, so choose the days yourself.
+- **The notification area (Windows).** Turn on Settings → General → "Keep
+  running when the window closes". The icon appears, with a dot by the choice
+  in Settings → Notifications → "Unread dot". Closing the window hides it, and
+  the "still running" notification shows once each time the demo runs.
 - **The update notice.** About 20 seconds after the demo opens, if Settings
   → About → "Check for updates automatically" is on (it is at first), the
   notice offers an update; "Check for updates" offers it at any time. The

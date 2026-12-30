@@ -74,6 +74,10 @@ zbus = "5"
 gtk = "0.19"
 
 [target.'cfg(windows)'.dependencies]
+# The app's icon in the notification area (src/tray.rs), Tauri's own: this
+# crate only turns its feature on. Named here, it would break Linux builds
+# (see the crate).
+windows-tray = { path = "../crates/windows-tray" }
 # New-mail notifications that report a click or a button, also from the
 # notification center (src/notifications.rs). Already in the build through
 # the notification plugin, at the same version.
@@ -98,6 +102,7 @@ windows = { version = "0.101", features = [
   "Win32_UI_Shell",
   "Win32_UI_Shell_Common",
   "Win32_UI_Shell_PropertiesSystem",
+  "Win32_UI_WindowsAndMessaging",
 ] }
 
 [target.'cfg(target_os = "macos")'.dependencies]

@@ -2290,13 +2290,22 @@ const answer = (cmd: string, args: unknown): unknown => {
         claudeDesktopConnected: false,
       };
     case "settings_set":
+      (window as unknown as { __savedSettings?: unknown }).__savedSettings = (
+        args as { settings: unknown }
+      ).settings;
       nudgesOn = (args as { settings: { nudges?: typeof nudgesOn } }).settings.nudges ?? nudgesOn;
       return null;
     case "settings_get":
       // The Settings pages need every setting: Rust's defaults, kept
       // current by a core test. Elsewhere only what the modes rely on.
+      // `&keepRunning`: Windows' "Keep running when the window closes" on.
       if (settingsMode() || onboardingParams.has("nudges"))
-        return { ...settingsDefaults, taskApp, nudges: nudgesOn };
+        return {
+          ...settingsDefaults,
+          taskApp,
+          nudges: nudgesOn,
+          keepRunning: onboardingParams.has("keepRunning"),
+        };
       // `&categories=…`: Inbox categories on, every category shown;
       // `&settingsDelay=ms`: answered late, as on a slow start.
       if (categoriesMode) {

@@ -1,4 +1,5 @@
-//! The unread count on the Dock icon, for the accounts in All accounts.
+//! The unread count on the Dock icon, for the accounts in All accounts, and
+//! the dot on Windows' notification-area icon (`tray`).
 //! What it counts is a setting (`AppSettings::dock_badge`).
 //!
 //! Mail changes in many places (sync, actions, another copy of the app), so
@@ -32,6 +33,8 @@ pub fn watch(app: AppHandle, db: Arc<Db>) {
         let mut shown = None;
         loop {
             tick.tick().await;
+            #[cfg(windows)]
+            crate::tray::update(&app);
             let resend = RESEND.load(Ordering::Relaxed);
             let Ok(version) = write_version(&db) else {
                 continue;
@@ -46,6 +49,8 @@ pub fn watch(app: AppHandle, db: Arc<Db>) {
             if shown == Some(badge) && !resend {
                 continue;
             }
+            #[cfg(windows)]
+            crate::tray::set_unread(&app, badge.is_some());
             if let Some(window) = app.get_webview_window("main") {
                 if resend {
                     // Cleared first, as the same count again may change

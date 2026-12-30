@@ -14798,6 +14798,9 @@ Releasing).*
       - Use this account: a `docs/FEATURES.md` line, and a policy sentence
         if it helps: an account that's off isn't contacted, and its mail and
         sign-in stay on the computer.
+      - Keep running on Windows: a `docs/FEATURES.md` line beside the Mac's.
+        Nothing new leaves the computer. A picture needs the demo on
+        Windows.
       - Find in this conversation: a `docs/FEATURES.md` line, and a picture
         from the demo (search "Lisbon in May?" for "tomas").
 
@@ -14890,7 +14893,7 @@ shouldn't wait for one, it moves out again, with a note.*
       out follows it too, as it follows the switch for all accounts. The
       notice in the window still shows, and so do sign-in codes there.
 
-- [ ] Keep running in the notification area on Windows *(moved from
+- [x] Keep running in the notification area on Windows *(moved from
       0.6.0's "Keep running when the window closes", owner, 2026-12-11)*:
       a setting, off by default, that makes closing the window keep the
       app running with an icon in the notification area (open the window,
@@ -14899,6 +14902,15 @@ shouldn't wait for one, it moves out again, with a note.*
       convention, so it's a choice and not the default as on the Mac.
       Mockup first.
       *(moved from "Later / unscheduled", owner, 2026-12-28)*
+      Built on 2026-12-30 from the mockup, as the owner chose. The switch is
+      in Settings → General → System. A click on the icon opens the window,
+      and its menu has only Open and Quit, since the taskbar icon's menu has
+      the rest. A blue dot on the icon means unread mail, by the same setting
+      as the unread badge. The first time the window closes this way, a
+      notification says the app is still running and how to quit it. It works
+      in demo mode on Windows.
+      - [x] Try it in the Windows VM (owner, 2026-12-30: the setting, the
+        icon, its menu and the notification work)
 
 - [x] Warn when an attachment seems to be missing *(app survey, owner,
       2026-12-28)*. The app warns before sending when the text the person

@@ -31,6 +31,7 @@ mod tasks;
 mod theme;
 mod tooltips;
 mod trackpad;
+mod tray;
 mod updates;
 mod window_place;
 
@@ -389,7 +390,7 @@ pub fn run() {
         .manage(menu::MenuBar::default())
         .manage(ai::AiState::new())
         .manage(login_item::Offered(mode.is_normal()))
-        // macOS: closing the window keeps the app running (keep_running.rs).
+        // Closing the window can keep the app running (keep_running.rs).
         .on_window_event(|window, event| {
             if matches!(event, tauri::WindowEvent::Focused(true)) {
                 license::came_back();
@@ -635,6 +636,8 @@ pub fn run() {
             updates::watch(app.handle().clone());
             sync_demo_changes(app.handle());
             open_window(app, mode)?;
+            #[cfg(windows)]
+            tray::follow(app.handle(), saved.keep_running);
             // AI apps reach the app through a socket in the normal data
             // folder; another mode's copy leaves it to the normal one.
             if mode.is_normal() {

@@ -15,6 +15,10 @@ use crate::mail::images::RemoteImages;
 use crate::model::AccountId;
 
 const KEY: &str = "app";
+/// Whether the app has said it's still running after its window closed: a
+/// key of its own, as "Restore default settings" shouldn't make it say so
+/// again.
+const TOLD_RUNNING_KEY: &str = "toldStillRunning";
 
 /// Light or dark, or following macOS (the default).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -179,6 +183,10 @@ pub struct AppSettings {
     pub task_app: Option<TaskApp>,
     /// Mail that needs a reply and mail waiting on one (`nudges`).
     pub nudges: NudgeSettings,
+    /// Closing the window keeps the app running, with an icon in the
+    /// notification area. Only on Windows: macOS always does, in the Dock,
+    /// and on Linux closing the window quits.
+    pub keep_running: bool,
 }
 
 /// Which conversations the To Reply and Waiting views look for (`nudges`).
@@ -363,6 +371,7 @@ impl Default for AppSettings {
             inbox_categories: Vec::new(),
             task_app: None,
             nudges: NudgeSettings::default(),
+            keep_running: false,
         }
     }
 }
@@ -405,6 +414,17 @@ pub fn save(conn: &Connection, settings: &AppSettings) -> Result<()> {
         params![KEY, json],
     )?;
     Ok(())
+}
+
+/// Whether this is the first time the window closed with the app running
+/// on (`AppSettings::keep_running`), when the app says where it went. True
+/// only once.
+pub fn first_close(conn: &Connection) -> Result<bool> {
+    let added = conn.execute(
+        "INSERT INTO app_settings (key, value) VALUES (?1, '1') ON CONFLICT (key) DO NOTHING",
+        [TOLD_RUNNING_KEY],
+    )?;
+    Ok(added > 0)
 }
 
 #[cfg(test)]
@@ -486,6 +506,8 @@ mod tests {
         // Worked out on the computer from mail it already has.
         "nudges.reply",
         "nudges.waiting",
+        // The app goes on doing what it does while its window is open.
+        "keepRunning",
     ];
 
     #[test]
@@ -531,6 +553,16 @@ mod tests {
              check that a line in `privacy.ts` covers it) if it decides what leaves the computer or how \
              long data is kept, else to NOT_ABOUT_PRIVACY."
         );
+    }
+
+    #[test]
+    fn the_app_says_only_once_that_it_is_still_running() {
+        let db = Db::open_in_memory().unwrap();
+        let conn = db.conn();
+        assert!(first_close(&conn).unwrap());
+        assert!(!first_close(&conn).unwrap());
+        save(&conn, &defaults_from(&load(&conn).unwrap())).unwrap();
+        assert!(!first_close(&conn).unwrap());
     }
 
     #[test]
@@ -585,6 +617,7 @@ mod tests {
                 reply: false,
                 waiting: false,
             },
+            keep_running: true,
         };
         save(&conn, &off).unwrap();
         save(&conn, &off).unwrap();

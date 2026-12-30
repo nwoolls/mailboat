@@ -280,9 +280,10 @@ export function PrivacySection({ onSelect }: { onSelect: (section: SettingsSecti
 }
 
 /**
- * The settings kept by the operating system: Open at login
- * (`openAtLoginRow`) and which app opens `mailto:` links
- * (`defaultMailAppRow`). Each row shows once the system has answered.
+ * How the app runs next to the system. Open at login (`openAtLoginRow`) and
+ * which app opens `mailto:` links (`defaultMailAppRow`) are kept by the
+ * system, and each row shows once it has answered. Keep running when the
+ * window closes is the app's own setting, on Windows only.
  * Open at login is hidden where it isn't offered; Default email reader
  * always shows, saying so where it isn't.
  */
@@ -294,7 +295,10 @@ function SystemGroup() {
   const descriptionId = useId();
   const loginRow = login && openAtLoginRow(login);
   const mailAppRow = mailApp && defaultMailAppRow(mailApp);
-  if (!loginRow && !mailAppRow) return null;
+  const settings = useAppSettings().data;
+  const save = useSaveAppSettings();
+  const keepRunning = PLATFORM === "windows" && settings;
+  if (!loginRow && !mailAppRow && !keepRunning) return null;
   return (
     <Group title="System">
       {loginRow && (
@@ -316,6 +320,20 @@ function SystemGroup() {
                   }),
               })
             }
+          />
+        </Row>
+      )}
+      {keepRunning && (
+        <Row
+          label="Keep running when the window closes"
+          description="Mail and notifications keep coming. Its icon stays in the notification area."
+          descriptionId={`${descriptionId}-running`}
+        >
+          <Toggle
+            label="Keep running when the window closes"
+            describedBy={`${descriptionId}-running`}
+            on={keepRunning.keepRunning}
+            onChange={(on) => save.mutate({ ...keepRunning, keepRunning: on })}
           />
         </Row>
       )}
@@ -783,36 +801,55 @@ export function NotificationsSection() {
           </Row>
         )}
       </Group>
-      <Group title={PLATFORM === "linux" ? "Dock or launcher" : "Dock"}>
-        <Row
-          label="Unread count"
-          description={
-            PLATFORM === "linux"
-              ? "The same count as the sidebar. Some desktops don’t show a count."
-              : "The same count as the sidebar."
-          }
-        >
-          <Segmented
-            label={PLATFORM === "linux" ? "Unread count" : "Unread count on the Dock"}
-            value={settings?.dockBadge ?? "inbox"}
-            options={DOCK_BADGES}
-            disabled={!settings}
-            onChange={(dockBadge) =>
-              settings &&
-              save.mutate(
-                { ...settings, dockBadge },
-                {
-                  onError: (e) =>
-                    showToast({ tone: "error", message: `Couldn’t save: ${errorText(e)}` }),
-                },
-              )
-            }
-          />
-        </Row>
-      </Group>
+      {/* On Windows it's the dot on the notification-area icon, which is only
+          there while the app keeps running. */}
+      {(PLATFORM !== "windows" || settings?.keepRunning) && (
+        <Group title={UNREAD_MARK.group}>
+          <Row label={UNREAD_MARK.row} description={UNREAD_MARK.description}>
+            <Segmented
+              label={UNREAD_MARK.control}
+              value={settings?.dockBadge ?? "inbox"}
+              options={DOCK_BADGES}
+              disabled={!settings}
+              onChange={(dockBadge) =>
+                settings &&
+                save.mutate(
+                  { ...settings, dockBadge },
+                  {
+                    onError: (e) =>
+                      showToast({ tone: "error", message: `Couldn’t save: ${errorText(e)}` }),
+                  },
+                )
+              }
+            />
+          </Row>
+        </Group>
+      )}
     </>
   );
 }
+
+/** The unread mark outside the window: a count, or on Windows a dot. */
+const UNREAD_MARK = {
+  mac: {
+    group: "Dock",
+    row: "Unread count",
+    description: "The same count as the sidebar.",
+    control: "Unread count on the Dock",
+  },
+  windows: {
+    group: "Notification area",
+    row: "Unread dot",
+    description: "Shows on the icon when there’s unread mail.",
+    control: "Unread dot in the notification area",
+  },
+  linux: {
+    group: "Dock or launcher",
+    row: "Unread count",
+    description: "The same count as the sidebar. Some desktops don’t show a count.",
+    control: "Unread count",
+  },
+}[PLATFORM];
 
 const NOTIFICATION_CONTENT: { value: NotificationContent; label: string }[] = [
   { value: "everything", label: "Everything" },

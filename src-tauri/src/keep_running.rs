@@ -1,8 +1,9 @@
 //! On macOS, closing the window keeps the app running, as Apple Mail does:
 //! sync, notifications and the Dock badge go on, and clicking the Dock icon
 //! (or a notification) opens the window again. Quit (⌘Q, or the Dock
-//! icon's menu) ends the app. Elsewhere, closing the window still quits
-//! (Windows' choice waits on a mockup: docs/ROADMAP.md, 0.6.0).
+//! icon's menu) ends the app. On Windows it's a setting, off by default,
+//! with an icon in the notification area to open the window again (`tray`).
+//! Otherwise, and on Linux, closing the window quits.
 //!
 //! The window is hidden rather than closed, so it opens again as it was. A
 //! window in full screen leaves full screen first and hides once it has:
@@ -88,7 +89,8 @@ fn on_exited(exit: &mut Option<Exit>) -> bool {
 }
 
 /// The main window's close button, ⌘W or File → Close Window: hides it on
-/// macOS instead of closing it.
+/// macOS, and on Windows while the app has its icon in the notification
+/// area, instead of closing it.
 pub fn on_window_event(window: &Window, event: &WindowEvent) {
     #[cfg(target_os = "macos")]
     if let WindowEvent::CloseRequested { api, .. } = event {
@@ -108,7 +110,17 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
             }
         }
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
+    if let WindowEvent::CloseRequested { api, .. } = event {
+        let app = window.app_handle();
+        if window.label() != "main" || !crate::tray::is_there(app) {
+            return;
+        }
+        api.prevent_close();
+        let _ = window.hide();
+        crate::tray::say_still_running(app);
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
     let _ = (window, event);
 }
 
@@ -120,7 +132,7 @@ pub fn keep_shown() {
     on_brought_back(&mut EXIT.lock().unwrap());
 }
 
-/// Brings the main window back: shown, out of the Dock, in front.
+/// Brings the main window back: shown, out of the Dock or taskbar, in front.
 pub fn show_window(app: &AppHandle) {
     #[cfg(target_os = "macos")]
     keep_shown();

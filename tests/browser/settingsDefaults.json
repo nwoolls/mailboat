@@ -39,5 +39,6 @@
   "nudges": {
     "reply": true,
     "waiting": true
-  }
+  },
+  "keepRunning": false
 }
