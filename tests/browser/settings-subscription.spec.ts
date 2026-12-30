@@ -283,14 +283,12 @@ test("a refused license takes a new key, which wakes the sync", async ({ page })
   await expect.poll(() => order(page)).toContain("sync_now:null");
 });
 
-test("removing this computer asks first, and says when Freemius can't be reached", async ({
-  page,
-}) => {
-  await openSubscription(page, "&license=active&deactivate=offline");
+test("removing this computer asks first, and says when it fails", async ({ page }) => {
+  await openSubscription(page, "&license=active&deactivate=fails");
   await page.getByRole("button", { name: /^Remove this (Mac|computer)$/ }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("button", { name: /^Remove this (Mac|computer)$/ }).click();
-  await expect(dialog).toContainText("Can’t reach Freemius right now.");
+  await expect(dialog.getByRole("alert")).toHaveText("database error");
   expect(await order(page)).toContain("license_deactivate");
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await expect(dialog).toHaveCount(0);

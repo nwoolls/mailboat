@@ -86,19 +86,19 @@ async fn sandbox_activate_check_again_and_deactivate() {
 #[ignore]
 async fn sandbox_a_fourth_computer_is_refused() {
     let (endpoint, key, http) = setup();
-    let mut ids = Vec::new();
-    for _ in 0..3 {
-        let a = store::activate(&http, &endpoint, &key, store::device_label())
-            .await
-            .expect("one of three");
-        ids.push(a.activation_id);
+    let mut taken = Vec::new();
+    for _ in 0..4 {
+        taken.push(store::activate(&http, &endpoint, &key, store::device_label()).await);
     }
-    let fourth = store::activate(&http, &endpoint, &key, store::device_label()).await;
-    for id in &ids {
+    // Before anything can fail the test: a place whose number is lost can be
+    // freed only in the customer portal.
+    for id in taken.iter().flatten() {
         store::deactivate(&http, &endpoint, &key, id)
             .await
             .expect("cleanup");
     }
+    let fourth = taken.pop().unwrap();
+    assert!(taken.iter().all(|t| t.is_ok()), "one of three was refused");
     let err = fourth.expect_err("a fourth activation");
     println!("fourth: kind {}, says: {err}", err.kind());
     assert_eq!(err.kind(), "license");

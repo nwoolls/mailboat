@@ -3,12 +3,13 @@
 //! hour after one that couldn't reach the store), so a computer that slept
 //! through a check makes it soon after waking. Started only in a build that has
 //! the paid client and the store's organization; without a license on this
-//! computer it asks the store nothing.
-
+//! computer it asks the store nothing. It also gives back places that couldn't
+//! be given back when this computer left them (`mail_core::license::give_back`).
 //!
 //! The commands the license screens call live here too. In a build without
 //! the paid option they report it unavailable and change nothing.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -178,7 +179,9 @@ async fn activate_with(
 ) -> mail_core::Result<()> {
     let endpoint = endpoint.ok_or_else(unavailable)?;
     let http = pinned::client()?;
-    license::activate(db, secrets, &http, endpoint, key).await?;
+    let done = license::activate(db, secrets, &http, endpoint, key).await;
+    GIVE_BACK.store(true, Ordering::Relaxed);
+    done?;
     Ok(())
 }
 
@@ -189,7 +192,9 @@ async fn deactivate_with(
 ) -> mail_core::Result<()> {
     let endpoint = endpoint.ok_or_else(unavailable)?;
     let http = pinned::client()?;
-    license::deactivate(db, secrets, &http, endpoint).await
+    let done = license::deactivate(db, secrets, &http, endpoint).await;
+    GIVE_BACK.store(true, Ordering::Relaxed);
+    done
 }
 
 /// Demo mode's stand-in for the store, so the paid screens can be seen and
@@ -354,9 +359,8 @@ pub async fn license_activate(
     Ok(info(&state.db)?)
 }
 
-/// Frees this computer's place on the license with the store, then forgets the
-/// license here. If the store can't be reached, the license stays and the
-/// error says so.
+/// Stops using the license here and gives this computer's place back to the
+/// store. If the store can't be reached, the watcher gives it back later.
 #[tauri::command]
 #[specta::specta]
 pub async fn license_deactivate(
@@ -452,9 +456,9 @@ pub async fn route_switch(
         }
         config.name.clone()
     } else {
-        // The user's own client, set up before anything changes. The store
-        // treats an activation it no longer knows as freed; any other
-        // answer stops the switch with the license kept.
+        // The user's own client, set up before anything changes. An outage
+        // at the store doesn't stop the switch: this computer's place is
+        // then given back later.
         let own = state.oauth_config()?;
         if has_license_here(&state.db) {
             let endpoint = Endpoint::built_in();
@@ -569,6 +573,20 @@ fn should_sync(last: bool, before: bool, after: bool) -> bool {
     last != after || before != after
 }
 
+/// Whether there may be places to give back: at the start, and after each
+/// command that can leave one. The keychain is read only then, not at every
+/// look.
+static GIVE_BACK: AtomicBool = AtomicBool::new(true);
+
+/// When to try again the places that couldn't be given back.
+const GIVE_BACK_EVERY: Duration = Duration::from_secs(60 * 60);
+
+/// Whether to try giving places back at `now`: when a command or the start
+/// `asked`, or when the next try after one that left some (`again`) has come.
+fn give_back_due(asked: bool, again: Option<Instant>, now: Instant) -> bool {
+    asked || again.is_some_and(|at| now >= at)
+}
+
 /// Keeps the license current while the app runs: asks the store when a check
 /// is due (looking every 5 minutes), and as someone comes back to the app
 /// while its last answer wasn't a yes.
@@ -581,6 +599,7 @@ pub fn watch(app: AppHandle, db: Arc<Db>, secrets: Arc<dyn SecretStore>) {
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let mut last = license::allows_paid_client(&db, Some(&endpoint));
         let mut tries = Tries::default();
+        let mut give_back_again = None;
         loop {
             let look = next_look(&mut tick, &BACK, &STORE_OPENED, &mut tries).await;
             let before = license::allows_paid_client(&db, Some(&endpoint));
@@ -616,6 +635,18 @@ pub fn watch(app: AppHandle, db: Arc<Db>, secrets: Arc<dyn SecretStore>) {
                 }
             }
             last = after;
+            // At the regular look only, so that someone trying a key again
+            // right after a failure isn't raced.
+            let regular = look == Look::Regular;
+            let asked = regular && GIVE_BACK.swap(false, Ordering::Relaxed);
+            if regular && give_back_due(asked, give_back_again, Instant::now()) {
+                let left = match pinned::client() {
+                    Ok(http) => license::give_back(&db, secrets.as_ref(), &http, &endpoint).await,
+                    Err(e) => Err(e),
+                };
+                give_back_again =
+                    (!matches!(left, Ok(false))).then(|| Instant::now() + GIVE_BACK_EVERY);
+            }
             // Also tells when the 7 days run out with no check at all.
             publish(&app, &db, false);
         }
@@ -643,8 +674,7 @@ fn changed(before: Option<&LicenseInfo>, after: Option<&LicenseInfo>) -> bool {
 /// "Delete all data": gives up this device's place on the license if the store
 /// can be reached, then forgets the license either way. A build without the
 /// paid option, which never saves a license, doesn't touch the keychain;
-/// one with it also removes a key left without its record (after the cache
-/// was started over).
+/// one with it also gives back places left without a license.
 pub async fn forget(db: &Db, secrets: &dyn SecretStore) -> mail_core::error::Result<()> {
     let endpoint = Endpoint::built_in();
     if endpoint.is_none() && !license::has_record(db)? {
@@ -967,6 +997,15 @@ mod tests {
                 store(440),
             ]
         );
+    }
+
+    #[test]
+    fn places_are_given_back_when_asked_and_hourly_while_some_are_left() {
+        let now = Instant::now();
+        assert!(give_back_due(true, None, now));
+        assert!(!give_back_due(false, None, now));
+        assert!(!give_back_due(false, Some(now + GIVE_BACK_EVERY), now));
+        assert!(give_back_due(false, Some(now), now));
     }
 
     #[test]

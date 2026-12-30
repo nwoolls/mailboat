@@ -27,7 +27,7 @@
 use jiff::{civil::DateTime, tz::TimeZone, Timestamp};
 use serde::Deserialize;
 
-use super::store::{Activated, Answer, Build, Granted, CANT_USE_HERE, NOT_RECOGNIZED};
+use super::store::{Answer, Build, Granted, CANT_USE_HERE, NOT_RECOGNIZED};
 use super::Endpoint;
 use crate::auth::pinned::net_error;
 use crate::error::{CoreError, Result};
@@ -35,7 +35,7 @@ use crate::error::{CoreError, Result};
 /// The store's name, as the screens show it.
 pub const NAME: &str = "Freemius";
 
-/// The keychain entry that holds the license key.
+/// The keychain entry that holds the license keys (`license::places`).
 pub const KEY_SECRET: &str = "freemius-license-key";
 
 /// Freemius's API. Its sandbox is the same address and product: only the
@@ -231,18 +231,19 @@ pub async fn validate(
     })
 }
 
-/// Counts this device against the license, then asks about the license, since
-/// Freemius's first answer doesn't say whether it has ended or how many
-/// computers it covers. After a no, or no answer, the place is given back. If
-/// it can't be after no answer, the activation is returned unconfirmed: the
-/// same random ID would get a second place, so its number is the only way to
-/// use or free this one.
+/// Counts this device against the license and returns its activation ID. That
+/// doesn't say whether the license is good: `validate` does.
+///
+/// Never repeat an activation with the number of an install already made: the
+/// answer is the same install, but Freemius counts a second place that
+/// nothing here can free (seen in the sandbox, 2026-12-30). The same random ID
+/// without the number takes another place too.
 pub async fn activate(
     http: &reqwest::Client,
     endpoint: &Endpoint,
     key: &str,
     label: &str,
-) -> Result<Activated> {
+) -> Result<String> {
     let uid = format!("{:032x}", fastrand::u128(..));
     let response = http
         .post(url(endpoint, "licenses/activate.json"))
@@ -267,29 +268,7 @@ pub async fn activate(
     if !is_number(&new.install_id) {
         return Err(unexpected(200));
     }
-    let activation_id = format!("{}/{uid}", new.install_id);
-    let answer = validate(http, endpoint, key, &activation_id).await;
-    if let Ok(Answer::Granted(key)) = answer {
-        return Ok(Activated {
-            activation_id,
-            key,
-            confirmed: true,
-        });
-    }
-    let freed = deactivate(http, endpoint, key, &activation_id).await;
-    match (answer, freed) {
-        (Err(_), Err(_)) => Ok(Activated {
-            activation_id,
-            key: Granted {
-                display_key: display_key(key),
-                email: None,
-                device_limit: None,
-            },
-            confirmed: false,
-        }),
-        (Err(e), Ok(())) => Err(e),
-        (Ok(_), _) => Err(CoreError::License(CANT_USE_HERE.into())),
-    }
+    Ok(format!("{}/{uid}", new.install_id))
 }
 
 /// Frees this device's place on the license. An install Freemius no longer

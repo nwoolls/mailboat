@@ -134,7 +134,8 @@ export function leavesRows(
     // ID, this computer's number and random ID, and Mac, Windows or Linux) and the watcher
     // in `src-tauri/src/license.rs` (when: a key entered or removed, about
     // once a day, and on coming back to the app while the license isn't
-    // confirmed). Paying happens in the browser.
+    // confirmed). A place that couldn't be given back when the paid route was
+    // left is still given back afterward, which this page doesn't show. Paying happens in the browser.
     ...(store !== "none"
       ? [
           {

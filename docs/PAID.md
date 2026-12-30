@@ -95,9 +95,10 @@ people already using the free route.
   its mail, doesn't sync, and shows "Sign in to finish switching". When
   it signs in, the old client's refresh token is revoked (best effort, as
   when an account is removed).
-- Leaving the paid route takes this computer off the license first. If
-  Freemius can't be reached or refuses, nothing changes. The app treats an
-  activation Freemius no longer knows as already freed. If the app stops
+- Leaving the paid route takes this computer off the license first. An
+  outage at Freemius doesn't stop the switch: the app gives the place back
+  later (see "Places on a license" below; before 2026-12-30 the switch
+  stopped with an error). If the app stops
   after the license is left but before the accounts move, they stay on the
   paid route without a license, and switching again finishes the move. The
   subscription itself carries on until it's canceled on Freemius.
@@ -114,7 +115,8 @@ people already using the free route.
   subscription. *(Built 2026-12-17 as Settings →
   Subscription, which on the paid route shows the license's state, its
   key, a key to enter when it's ending or ended, Polar's customer portal,
-  and "Remove this Mac" (or "this computer"), which needs Polar to answer.
+  and "Remove this Mac" (or "this computer"), which needed Polar to answer
+  (it no longer waits for the store, since 2026-12-30).
   Also the email address the license was bought with, and how many
   computers it covers, from Polar's answer. The plan's name, price and
   renewal date aren't in that answer, and reading them needs a server of
@@ -340,9 +342,36 @@ no secret; a fourth computer is refused, and removing one frees its place; a
 wrong key and a removed computer get a clear no. When every place is taken,
 activating a computer already counted is refused too, so the app keeps its
 activation and checks it instead. With places left, activating again takes
-another one, even with the same random ID. So when Freemius has counted a
-computer but can then neither be asked about it nor told to free it, the app
-keeps the activation without a yes and asks about it again later.
+another one, even with the same random ID. With the install's number as well,
+the answer is the same install, but Freemius still counts a second place, and
+freeing the install frees only one of them. The app never sends that.
+
+#### Places on a license
+
+Freemius counts a computer as soon as it's activated, and only the number in
+its answer can check or free that place. So the app keeps a list of its places
+in the keychain, each with its key, and adds one before it asks whether the
+license is good (owner, 2026-12-30, after asking two independent agents).
+
+- The license in the database names the place in use. A place becomes the
+  license only after Freemius says yes to it, so a try that fails never
+  touches a license that works.
+- The other places are to be given back. The app tries right away, when it
+  starts, and every hour while any is left. In the background it only gives
+  places back; it never turns one into a license.
+- Entering the same key again asks about its place on the list first, instead
+  of taking another.
+- "Remove this Mac" and the switch to the free route don't wait for Freemius.
+
+What remains:
+
+- If Freemius's answer to an activation is lost, or the app stops or can't
+  save it, a place is taken that the app can't find. Delete all data without
+  a connection, or never opening the app again, can also leave one taken.
+  Freemius's help says that customers can remove a computer in its
+  portal. How it names each computer there is still to be seen.
+- While Freemius can't be reached, someone new can't start on the paid route.
+  They can try again later or use the free one.
 
 Still to see in the sandbox:
 
@@ -352,7 +381,8 @@ Still to see in the sandbox:
   same (it decides whether the banner's Renew on Freemius leads anywhere)
 - whether a 100% discount code gives a key that lasts
 - whether a second trial is refused for the same customer
-- what the customer portal shows, and how to cancel there
+- what the customer portal shows, how to cancel there, and whether someone can
+  tell their computers apart and remove one
 
 Before the first paid beta: give the store a support address of its own,
 since Freemius shows it to customers.
@@ -416,6 +446,7 @@ old one in one of the two.
 | Trial | 14 days, no card | A card up front converts by habit, which is the pushy pattern to avoid |
 | Devices per license | 3 | 2: tighter against sharing, more "out of activations" emails |
 | Free licenses | 100% discount codes | Keys granted by hand: depends on Freemius allowing it, and a second path |
+| An activation Freemius didn't confirm | A list of places in the keychain, apart from the license | Saved as the license, waiting for its first yes: one license can't hold a working one and a new try. In memory only: quitting loses the place. 7 days' access at once: someone could finish setting up on a key that turns out to have ended |
 | Accounts per app | All on one route | Mixed: flexible, but narrow uses and harder to explain |
 | Version | 1.0.0 | Another 0.x minor: taking money is when people expect stability |
 

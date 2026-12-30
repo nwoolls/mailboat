@@ -906,10 +906,9 @@ without the note. On either route, **Back** at the foot of the steps list
 returns to the route screen while nothing is committed: it goes away once a
 key is activated or an account signs in.
 
-A clean start deletes the database, and with it the activation, but doesn't
-free the computer's place with Freemius. Before starting a clean copy again,
-remove the computer in Freemius's customer portal, or the license runs
-out of places after 3 runs. `crates/core/tests/license_live.rs`
+A clean start deletes the database, and with it the license, but the keychain
+still lists the computer's place with Freemius. The next clean start gives it
+back as it opens, as long as it's built with the same product. `crates/core/tests/license_live.rs`
 also runs the license code against the sandbox with a real sandbox key, by
 hand (its first lines say how). It reads the key from a file only you can
 read, so the key is never typed into a command or printed, and it removes every

@@ -1005,8 +1005,8 @@ function threadsChanged(ids: number[], what: string) {
  * `&paid`: the license as the onboarding sees it, changed by activating.
  * `&license=<state>` (shell): a paid build whose account signed in on the
  * paid route, with its license in that state (`active`, `unverified`,
- * `refused`, `ended`, `endedRefused` or `none`); `&deactivate=offline`:
- * removing this computer can't reach Freemius; `&freeAccounts`: the accounts
+ * `refused`, `ended`, `endedRefused` or `none`); `&deactivate=fails`:
+ * removing this computer fails; `&freeAccounts`: the accounts
  * are on the free route (the user's own client); `&limit=<n>|none`: the computers the license
  * covers (5 by default); `&licenseUnread`: reading the license fails; `&activate=held`: an accepted key waits for
  * `window.__releaseActivate()`; `&paused`: the account's sync stopped for
@@ -1137,8 +1137,8 @@ const answer = (cmd: string, args: unknown): unknown => {
     }
     case "license_deactivate":
       record("license_deactivate");
-      if (onboardingParams.get("deactivate") === "offline")
-        throw { kind: "network", message: "network error" };
+      if (onboardingParams.get("deactivate") === "fails")
+        throw { kind: "database", message: "database error" };
       harnessLicense = {
         ...harnessLicense,
         state: "none",
