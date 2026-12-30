@@ -61,16 +61,22 @@ export function useSendReaction() {
           drop();
           const maybe = e instanceof IpcError && e.kind === "maybe_sent";
           const why = e instanceof Error ? e.message : String(e);
-          showToast({
-            tone: "error",
-            message: maybe ? `Your ${emoji} may have been sent` : `Couldn’t send ${emoji}: ${why}`,
-          });
+          showToast(
+            {
+              tone: "error",
+              message: maybe
+                ? `Your ${emoji} may have been sent`
+                : `Couldn’t send ${emoji}: ${why}`,
+            },
+            shownAs,
+          );
         } finally {
           over();
         }
       };
       const timer = window.setTimeout(() => void send(), holdMs);
-      showToast({
+      const shownAs = showToast({
+        timed: true,
         message: `Reacted with ${emoji}`,
         ms: holdMs,
         action: {

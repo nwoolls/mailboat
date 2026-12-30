@@ -137,8 +137,8 @@ import { type ActionDone, useThreadAction } from "../features/mailbox/ui/useThre
 import { anchorBelow, Menu, type MenuAnchor, MenuItem, MenuSeparator } from "../shared/ui/Menu";
 import { MoreIcon } from "../shared/ui/icons";
 import { commandIcon } from "./commandIcons";
-import { dismissToast, showToast, toastUndo, useToast } from "../shared/lib/toast";
-import { Toast } from "../shared/ui/Toast";
+import { newestUndo, runToast, showToast } from "../shared/lib/toast";
+import { Toasts } from "../shared/ui/Toasts";
 import {
   ALL_INBOXES,
   inAllAccounts,
@@ -781,7 +781,6 @@ export function Shell() {
   const [rangeEndState, setRangeEnd] = useState<ThreadId | null>(null);
   const rangeEnd = rangeEndState !== null && checked.has(rangeEndState) ? rangeEndState : null;
   const targets = actionTargets(threads, checked, chosenId);
-  const toast = useToast();
   const [labelAnchor, setLabelAnchor] = useState<MenuAnchor | null>(null);
   // A conversation's right-click menu, at the pointer.
   // A conversation's right-click menu: where, and which row was clicked.
@@ -1391,13 +1390,13 @@ export function Shell() {
         if (restored.length > 0)
           setSelectedId((current) => selectionAfterUndo(openBefore, restored, current));
       };
-      // Said as Undo is pressed, not once Gmail answers: by then the toast
-      // can be a later action's, with an Undo of its own. After the toast
-      // Undo was pressed on is dismissed, so this one stays.
+      // Said as Undo is pressed, not once Gmail answers.
       const say = (line: string | null) => {
-        if (line) queueMicrotask(() => showToast({ message: line }));
+        if (line) showToast({ message: line });
       };
       let answered = false;
+      // The action's toast, whose place a refusal takes.
+      let shownAs: number | undefined;
       const done = mutateThreads({
         ids,
         action,
@@ -1415,51 +1414,58 @@ export function Shell() {
             // What Undo also takes back waits for this toast's too, or has
             // gone by now; with it goes all there is to undo here.
             const held = !undoPressed && (also?.hold() ?? true);
-            showToast({
-              tone: "error",
-              message: partlyRefusedMessage(
-                action,
-                result.refused.length,
-                result.changed.length + result.refused.length,
-                result.error.message,
-              ),
-              // Undo here puts back what went through, as the toast it
-              // replaces would have.
-              action:
-                message && !fromUndo && !undoPressed && held
-                  ? {
-                      label: "Undo",
-                      undo: true,
-                      run: () => {
-                        also?.undo();
-                        // After the toast is dismissed (the button and z
-                        // do it as Undo runs), so the line Undo shows stays
-                        // (code review).
-                        queueMicrotask(() => undoOf(result));
-                        if (undoneByEmail(action)) say(undoMessage(action, result.changed));
-                        // Only a conversation that went through comes back.
-                        reopen(leaving.filter((id) => result.changed.includes(id)));
-                      },
-                    }
-                  : undefined,
-            });
+            showToast(
+              {
+                tone: "error",
+                message: partlyRefusedMessage(
+                  action,
+                  result.refused.length,
+                  result.changed.length + result.refused.length,
+                  result.error.message,
+                ),
+                // Undo here puts back what went through, as the toast it
+                // replaces would have.
+                timed: also !== undefined && held,
+                action:
+                  message && !fromUndo && !undoPressed && held
+                    ? {
+                        label: "Undo",
+                        undo: true,
+                        run: () => {
+                          also?.undo();
+                          undoOf(result);
+                          if (undoneByEmail(action)) say(undoMessage(action, result.changed));
+                          // Only a conversation that went through comes back.
+                          reopen(leaving.filter((id) => result.changed.includes(id)));
+                        },
+                      }
+                    : undefined,
+              },
+              shownAs,
+            );
           }
           return result;
         },
         (error: Error) => {
           // It waits for this toast's Undo, unless it has gone by now.
           const made = !undoPressed && also?.hold() ? also : null;
-          showToast({
-            tone: "error",
-            message: `${also?.refused ?? `Couldn’t ${actionVerb(action)}`}: ${error.message}`,
-            action: made ? { label: "Undo", undo: true, run: made.undo } : undefined,
-          });
+          showToast(
+            {
+              tone: "error",
+              message: `${also?.refused ?? `Couldn’t ${actionVerb(action)}`}: ${error.message}`,
+              timed: made !== null,
+              action: made ? { label: "Undo", undo: true, run: made.undo } : undefined,
+            },
+            shownAs,
+          );
           return null;
         },
       );
       if (message && !said)
-        showToast({
+        shownAs = showToast({
           message,
+          // What was added with it is sent once its Undo is over.
+          timed: also !== undefined,
           action: !fromUndo
             ? {
                 label: "Undo",
@@ -1489,7 +1495,6 @@ export function Shell() {
   useEffect(() => {
     actNow.current = act;
   });
-  const lastUndo = toastUndo(toast);
   const { startNew: openNew, startFromTemplate: openFromTemplate } = compose;
   const startNew = useCallback(() => {
     const account = accountForNew(
@@ -1532,21 +1537,25 @@ export function Shell() {
     fromUndo = false,
   ) => {
     if (change.ids.length === 0) return;
+    let shownAs: number | undefined;
     // Undo goes to Gmail only once this has finished, so the two can't
     // arrive in the wrong order (code review).
     const done = mutateEmails({ threadId, change }).then(
       () => true,
       (error: Error) => {
-        showToast({
-          tone: "error",
-          message: `Couldn’t ${emailChangeVerb(change)}: ${error.message}`,
-        });
+        showToast(
+          {
+            tone: "error",
+            message: `Couldn’t ${emailChangeVerb(change)}: ${error.message}`,
+          },
+          shownAs,
+        );
         return false;
       },
     );
     const message = emailChangeMessage(change);
     if (message)
-      showToast({
+      shownAs = showToast({
         message,
         action: !fromUndo
           ? {
@@ -1680,7 +1689,12 @@ export function Shell() {
         false,
         also,
       );
-    } else showToast({ message: added, action: { label: "Undo", undo: true, run: waiting.undo } });
+    } else
+      showToast({
+        message: added,
+        timed: true,
+        action: { label: "Undo", undo: true, run: waiting.undo },
+      });
   };
   const submitTask = async (form: OpenForm, task: NewEmailTask, archive: boolean) =>
     formAdded(form, await addTask(task, form.refused?.id ?? null), archive);
@@ -1954,12 +1968,15 @@ export function Shell() {
     const before = seen ? Promise.resolve(seen) : emails();
     setSentAway((all) => [...all, away]);
     if (leavesView(archive, selection.view)) moveOn([id]);
-    const notArchived = (why: string) => {
+    const notArchived = (why: string, sending: number) => {
       back();
-      showToast({
-        tone: "error",
-        message: `Message sent, but couldn’t archive the conversation: ${why}`,
-      });
+      showToast(
+        {
+          tone: "error",
+          message: `Message sent, but couldn’t archive the conversation: ${why}`,
+        },
+        sending,
+      );
     };
     let cameIn = false;
     // One that arrived while it was being sent hasn't been seen. Checked
@@ -1970,19 +1987,22 @@ export function Shell() {
       cameIn = has.some((m) => m.unread && !had.some((h) => h.id === m.id));
       if (cameIn) throw new Error("a new email came in");
     };
-    const archiveSent = async () => {
+    const archiveSent = async (sending: number) => {
       let waiting = true;
       const archived = mutateThreads({ ids: [id], action: archive, check: nothingNew }).then(
         () => {
           back();
-          if (waiting) showToast({ message: "Message sent and conversation archived" });
+          if (waiting) showToast({ message: "Message sent and conversation archived" }, sending);
         },
         (error: Error) => {
-          if (!cameIn) return notArchived(error.message);
+          if (!cameIn) return notArchived(error.message, sending);
           back();
-          showToast({
-            message: "Message sent. A new email came in, so the conversation stays in the Inbox.",
-          });
+          showToast(
+            {
+              message: "Message sent. A new email came in, so the conversation stays in the Inbox.",
+            },
+            sending,
+          );
         },
       );
       // Offline, the archive waits for the connection. The reply has gone,
@@ -1992,7 +2012,7 @@ export function Shell() {
       }).then(() => "late" as const);
       if ((await Promise.race([archived, late])) === "late") {
         waiting = false;
-        showToast({ message: "Message sent" });
+        showToast({ message: "Message sent" }, sending);
       }
     };
     compose.send(draft, {
@@ -2391,15 +2411,14 @@ export function Shell() {
         return;
       }
       // Undo the last archive, trash or label change: z (as in Gmail) or ⌘Z.
+      const undo = isEditable(e.target) ? undefined : newestUndo();
       if (
-        !isEditable(e.target) &&
-        lastUndo &&
+        undo &&
         ((e.key === "z" && !e.metaKey && !e.ctrlKey && !e.altKey) ||
           (e.key === "z" && primaryKey(e) && !e.shiftKey))
       ) {
         e.preventDefault();
-        lastUndo.run();
-        dismissToast();
+        runToast(undo);
         return;
       }
       const plain = !isEditable(e.target) && !e.metaKey && !e.ctrlKey && !e.altKey;
@@ -2605,7 +2624,6 @@ export function Shell() {
     checked,
     targets,
     act,
-    lastUndo,
     toggleSidebar,
     toggleReader,
     startNew,
@@ -3612,7 +3630,7 @@ export function Shell() {
         />
       )}
       {shortcutsOpen && <ShortcutsHelp onClose={() => setShortcutsOpen(false)} />}
-      <Toast toast={toast} onDismiss={dismissToast} />
+      <Toasts />
     </div>
   );
 }
