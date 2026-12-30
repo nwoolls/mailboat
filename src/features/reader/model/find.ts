@@ -5,8 +5,12 @@ import type { MessageId } from "../../../platform/tauri/bindings";
  * matches in it, and the step from one match to the next.
  */
 
-/** An email's text, and where each piece of it is in the document. */
-export type EmailText = { text: string; pieces: { node: Text; at: number }[] };
+/**
+ * An email's text, and where each piece of it is in the document: `nth`
+ * counts the document's pieces of text, hidden ones too, so it's the same
+ * before the email opens and after.
+ */
+export type EmailText = { text: string; pieces: { node: Text; at: number; nth: number }[] };
 
 /** Between blocks: not white space, so no match runs from one into the next. */
 const EDGE = "\u0000";
@@ -43,7 +47,7 @@ export function emailText(doc: Document): EmailText {
     for (const node of parent.childNodes) {
       if (node.nodeType === 3) {
         if (!seen.visible || !seen.sized) continue;
-        pieces.push({ node: node as Text, at: text.length });
+        pieces.push({ node: node as Text, at: text.length, nth: 0 });
         text += plain((node as Text).data);
       } else if (node.nodeType === 1) {
         const el = node as HTMLElement;
@@ -67,7 +71,15 @@ export function emailText(doc: Document): EmailText {
       }
     }
   };
-  if (doc.body) walk(doc.body, { visible: true, sized: true });
+  if (doc.body) {
+    walk(doc.body, { visible: true, sized: true });
+    const all = doc.createTreeWalker(doc.body, 4 /* text */);
+    let nth = 0;
+    for (const piece of pieces) {
+      while (all.nextNode() && all.currentNode !== piece.node) nth++;
+      piece.nth = nth++;
+    }
+  }
   return { text, pieces };
 }
 
@@ -133,6 +145,29 @@ export function stepMatch(counts: Counts, at: Place | null, by: 1 | -1): Place |
   return null;
 }
 
+/**
+ * Where an email's picked match is once its text has been read again (it
+ * opened, or shows other parts at a new width). If it's gone, the match
+ * after it, or before it going back: -1 or the number of matches when there's
+ * none that way.
+ */
+export function sameMatch(
+  was: { text: EmailText; matches: [number, number][] },
+  index: number,
+  now: { text: EmailText; matches: [number, number][] },
+  by: 1 | -1,
+): number {
+  const start = was.matches[index]?.[0];
+  if (start === undefined) return index < 0 ? -1 : now.matches.length;
+  const from = was.text.pieces.findLast((p) => p.at <= start)!;
+  const to = now.text.pieces.find((p) => p.nth >= from.nth);
+  const place = !to ? Infinity : to.nth === from.nth ? to.at + start - from.at : to.at;
+  const next = now.matches.findIndex(([at]) => at >= place);
+  const after = next < 0 ? now.matches.length : next;
+  const same = to?.nth === from.nth && now.matches[after]?.[0] === place;
+  return same || by === 1 ? after : after - 1;
+}
+
 /** The first match in an open email: where a search starts. */
 export function firstMatch(counts: Counts, open: ReadonlySet<MessageId>): Place | null {
   const found = counts.find(([email, n]) => n > 0 && open.has(email));
@@ -144,7 +179,7 @@ export function matchLabel(counts: Counts, at: Place | null): string {
   let total = 0;
   let before: number | null = null;
   for (const [email, n] of counts) {
-    if (at?.email === email && at.index < n) before = total + at.index;
+    if (at?.email === email && at.index >= 0 && at.index < n) before = total + at.index;
     total += n;
   }
   if (total === 0) return "No matches";

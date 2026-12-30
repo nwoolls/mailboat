@@ -233,9 +233,9 @@ const longBody = (text: string) => {
  */
 const findable: Record<number, string> = {
   10: `<p>The owner wants a <b>dep</b>osit by Friday.</p><img src="https://images.x.example/cabin.png" width="40" height="40">`,
-  11: `<style>.pre{display:none}</style><p class="pre">About the deposit</p><p>Count me in.</p>`,
+  11: `<style>.pre{display:none}</style><p class="pre">About the deposit</p><p>Count me in.</p><p>The kayak rack</p><p class="pre">kayak</p><p>My kayak</p>`,
   12: `<p>Is there parking? Tomás asked.</p>`,
-  13: `<p>I can pay the Deposit tonight.</p>${"<p>We can settle up later.</p>".repeat(60)}`,
+  13: `<style>@media(max-width:400px){.wide{display:none}}</style><p>I can pay the Deposit tonight.</p><p class="wide">Map of the lake</p>${"<p>We can settle up later.</p>".repeat(60)}`,
   14: `<p>Everyone owes Priya for the deposit.</p>${"<p>See you there.</p>".repeat(60)}<details><summary>Small print</summary><p>The DEPOSIT comes back.</p></details><p style="width:3000px;text-align:right">deposit paid</p>`,
 };
 const findableDocument = (id: number) =>
@@ -3221,6 +3221,12 @@ mockIPC(
     const opened = (window as unknown as { __openedHeld?: (() => void)[] }).__openedHeld;
     if (cmd === "message_open" && opened)
       return new Promise((done) => opened.push(() => done(answer(cmd, args))));
+    // `window.__searchFails = id`: that email's text can't be had for Find.
+    if (cmd === "message_search_document") {
+      const failing = (window as unknown as { __searchFails?: number }).__searchFails;
+      if (failing === (args as { messageId: number }).messageId)
+        return Promise.reject({ kind: "network", message: "offline" });
+    }
     // `&openDelay=ms`: each email's text answers late.
     const openDelay = Number(new URLSearchParams(location.search).get("openDelay") ?? 0);
     if (cmd === "message_open" && openDelay > 0)

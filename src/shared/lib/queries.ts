@@ -380,12 +380,14 @@ export function useThread(id: ThreadId | null) {
 /**
  * An email's document for Find in this conversation, which may never have
  * been opened: reading it fetches no image and doesn't mark it as opened, as
- * `messageOpen` does.
+ * `messageOpen` does. Offline, one not downloaded fails at once: a retry
+ * would wait for the connection, and Find for it (`useFind` asks again then).
  */
 export function searchDocumentQuery(id: MessageId) {
   return queryOptions({
     queryKey: keys.searchDocument(id),
     queryFn: () => unwrap(commands.messageSearchDocument(id)),
+    retry: (failures) => failures < 1 && onlineManager.isOnline(),
     staleTime: Infinity,
   });
 }

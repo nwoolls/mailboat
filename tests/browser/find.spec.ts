@@ -117,6 +117,23 @@ test("goes on past an email whose only match turns out to be hidden", async ({ p
   await expect(count(page)).toHaveText("2 of 5");
 });
 
+test("going back past a hidden match stays in order within the email", async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => {
+    (window as unknown as { __openedHeld: unknown[] }).__openedHeld = [];
+  });
+  // Three in a closed email, the second one hidden once it opens.
+  await find(page, "kayak");
+  await expect(count(page)).toHaveText("3 matches");
+  await page.keyboard.press("Shift+Enter");
+  await expect(count(page)).toHaveText("3 of 3");
+  await page.keyboard.press("Shift+Enter");
+  await expect(count(page)).toHaveText("2 of 3");
+  await release(page);
+  await expect(count(page)).toHaveText("1 of 2");
+  await expect.poll(() => picked(page)).toEqual(at(11, "kayak"));
+});
+
 test("reads the emails once there's text to find, without opening them", async ({ page }) => {
   const asked = (cmd: string) =>
     page.evaluate(
@@ -135,6 +152,110 @@ test("reads the emails once there's text to find, without opening them", async (
   expect(await asked("message_open")).toBe(before);
 });
 
+const release = (page: Page) =>
+  page.evaluate(() => {
+    const held = (window as unknown as { __openedHeld: (() => void)[] }).__openedHeld;
+    for (const answer of held) answer();
+  });
+
+for (const hand of ["wheel", "key", "scroll over an email"] as const)
+  test(`a ${hand} meanwhile keeps the reader where it is when the email arrives`, async ({
+    page,
+  }) => {
+    await driveTime(page);
+    await open(page);
+    await page.evaluate(() => {
+      (window as unknown as { __openedHeld: unknown[] }).__openedHeld = [];
+    });
+    await find(page, "tomas");
+    await expect(count(page)).toHaveText("1 match");
+    await page.keyboard.press("Enter");
+    await page.mouse.move(5, 5);
+    await holdTime(page);
+    // Longer than it's waited for, then away from the email.
+    await advance(page, 5000);
+    const reader = page.locator(".reader-scroll");
+    if (hand === "scroll over an email") {
+      const over = await reader.evaluate((el) => {
+        const { left, top, bottom } = el.getBoundingClientRect();
+        for (let y = top + 60; y < bottom; y += 10)
+          if (document.elementFromPoint(left + 60, y)?.localName === "iframe")
+            return { x: left + 60, y };
+        return null;
+      });
+      await page.mouse.move(over!.x, over!.y);
+      await expect(reader.locator("iframe:hover")).toHaveCount(1);
+    }
+    // Each scroll is waited for: its event comes on the real clock. A wheel
+    // makes many, and the first may be what shows the emails' new size.
+    const scrollBy = (by: number) =>
+      reader.evaluate(
+        (el, n) =>
+          new Promise<void>((done) => {
+            el.addEventListener("scroll", () => done(), { once: true });
+            el.scrollTop += n;
+          }),
+        by,
+      );
+    await scrollBy(40);
+    await advance(page, 300);
+    await reader.evaluate((el, how) => {
+      if (how === "wheel") el.dispatchEvent(new WheelEvent("wheel", { bubbles: true }));
+      if (how === "key")
+        el.dispatchEvent(new KeyboardEvent("keydown", { key: "n", bubbles: true }));
+    }, hand);
+    await scrollBy(5000);
+    await advance(page, 100);
+    await release(page);
+    await expect(async () => {
+      await advance(page, 200);
+      expect(await marks(page)).toBe(1);
+    }).toPass();
+    await advance(page, 1000);
+    expect((await picked(page))?.shown).toBe(false);
+  });
+
+test("a new width searches the emails again, and stays put", async ({ page }) => {
+  await open(page);
+  await find(page, "map of the lake");
+  await expect(count(page)).toHaveText("1 of 1");
+  await page.setViewportSize({ width: 380, height: 700 });
+  await expect(count(page)).toHaveText("No matches");
+  // Back again, but no longer the one picked.
+  await page.setViewportSize({ width: 1200, height: 700 });
+  await expect(count(page)).toHaveText("1 match");
+  await page.keyboard.press("Enter");
+  await expect(count(page)).toHaveText("1 of 1");
+});
+
+test("offline, an email that can't be had is left out until the connection is back", async ({
+  page,
+}) => {
+  await open(page, "&network=app");
+  await page.evaluate(() => {
+    (window as unknown as { __searchFails?: number }).__searchFails = 12;
+    window.dispatchEvent(new Event("offline"));
+  });
+  await find(page, "tomas");
+  await expect(count(page)).toHaveText("No matches");
+  await page.evaluate(() => {
+    (window as unknown as { __searchFails?: number }).__searchFails = undefined;
+    window.dispatchEvent(new Event("online"));
+  });
+  await expect(count(page)).toHaveText("1 match");
+});
+
+test("⌘F is for the conversation showing, whatever is picked in the list", async ({ page }) => {
+  await open(page);
+  await page
+    .getByRole("option")
+    .nth(2)
+    .click({ modifiers: ["Shift"] });
+  await expect(page.locator('[role="option"][aria-selected="true"]')).toHaveCount(3);
+  await page.keyboard.press("Meta+f");
+  await expect(field(page)).toBeFocused();
+});
+
 test("an email that arrives late still comes into view", async ({ page }) => {
   await driveTime(page);
   await open(page);
@@ -144,14 +265,14 @@ test("an email that arrives late still comes into view", async ({ page }) => {
   await find(page, "tomas");
   await expect(count(page)).toHaveText("1 match");
   await page.keyboard.press("Enter");
+  // Off the emails: the clock's jumps make the reader's own scrolls look like
+  // a wheel over one.
+  await page.mouse.move(5, 5);
   await holdTime(page);
   // Longer than it's waited for.
   await advance(page, 5000);
   expect(await picked(page)).toBeNull();
-  await page.evaluate(() => {
-    const held = (window as unknown as { __openedHeld: (() => void)[] }).__openedHeld;
-    for (const release of held) release();
-  });
+  await release(page);
   await expect
     .poll(async () => {
       await advance(page, 200);
@@ -165,9 +286,15 @@ test("closing the picked match's email leaves the reader where it is", async ({ 
   await find(page, "deposit");
   await expect.poll(() => picked(page)).toEqual(at(13, "Deposit"));
   const card = cards(page).nth(3);
-  await card.locator("button[aria-expanded]").first().click();
+  const header = card.locator("button[aria-expanded]").first();
+  await header.scrollIntoViewIfNeeded();
+  const top = () => page.locator(".reader-scroll").evaluate((el) => el.scrollTop);
+  const before = await top();
+  // Its left end: the bar is over the middle, and Playwright would scroll.
+  await header.click({ position: { x: 20, y: 20 } });
   await expect(card).toContainText("1 match");
   await expect(count(page)).toHaveText("3 of 6");
+  expect(await top()).toBe(before);
   await field(page).click();
   await page.keyboard.press("Enter");
   await expect.poll(() => picked(page)).toEqual(at(14, "deposit"));
@@ -316,6 +443,25 @@ test("without painted marks (macOS before 14.2), the match is selected", async (
   await expect.poll(selected).toBe("|deposit");
   await expect(field(page)).toBeFocused();
 
+  // One the person makes in the same email stays when the marks are drawn
+  // again (here, for a new width), until the next step.
+  await page.evaluate(() => {
+    const frame = [...document.querySelectorAll<HTMLIFrameElement>(".reader-scroll iframe")][1]!;
+    frame
+      .contentWindow!.getSelection()!
+      .selectAllChildren(frame.contentDocument!.querySelectorAll("p")[1]!);
+    // Searched again: the first email's text is another one now.
+    const other = document.querySelector<HTMLIFrameElement>(".reader-scroll iframe")!;
+    other.contentDocument!.querySelector("p")!.textContent = "Paid";
+  });
+  await page.setViewportSize({ width: 1100, height: 700 });
+  await expect(count(page)).toHaveText("3 of 5");
+  expect(await selected()).toBe("|See you there.");
+  await page.keyboard.press("Enter");
+  await expect(count(page)).toHaveText("4 of 5");
+  await expect.poll(selected).toBe("|DEPOSIT");
+  await page.setViewportSize({ width: 1200, height: 700 });
+
   // Only that selection goes with the bar, not one made since.
   await page.keyboard.press("Escape");
   await expect.poll(selected).toBe("|");
@@ -330,5 +476,5 @@ test("without painted marks (macOS before 14.2), the match is selected", async (
   await page.keyboard.insertText("zebra");
   await expect(count(page)).toHaveText("No matches");
   await page.keyboard.press("Escape");
-  expect(await selected()).toBe("I can pay the Deposit tonight.|");
+  expect(await selected()).toBe("Paid|");
 });

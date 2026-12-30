@@ -567,7 +567,8 @@ pub async fn open_body(db: &Db, gmail: &GmailClient, message: MessageId) -> Resu
 /// person hasn't opened: only its text is asked for, if it isn't cached. No
 /// image is fetched, remote or attached, and the email isn't marked as opened
 /// (`mail::prefetch::mark_done`), as showing it does. `gmail` is only needed
-/// for the fetch, so a cached email is read without a sign-in.
+/// for the fetch, so a cached email is read without a sign-in, one marked
+/// to be fetched again too (as `open_body` does when its fetch fails).
 pub async fn document_to_search(
     db: &Db,
     gmail: Result<GmailClient>,
@@ -576,7 +577,13 @@ pub async fn document_to_search(
     let cached = store::get_body(&db.conn(), message)?;
     let body = match cached {
         Some(body) => body,
-        None => open_body(db, &gmail?.interactive(), message).await?,
+        None => match gmail {
+            Ok(gmail) => open_body(db, &gmail.interactive(), message).await?,
+            Err(e) => {
+                let stale = store::get_stale_body(&db.conn(), message)?;
+                stale.ok_or(e)?
+            }
+        },
     };
     let none = HashMap::new();
     Ok(crate::mail::safe_message(&body, false, &none, &none, true).document)

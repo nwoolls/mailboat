@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 import type { MessageId } from "../../../platform/tauri/bindings";
-import { emailText, findMatches, firstMatch, matchLabel, matchRanges, stepMatch } from "./find";
+import {
+  emailText,
+  findMatches,
+  firstMatch,
+  matchLabel,
+  matchRanges,
+  sameMatch,
+  stepMatch,
+} from "./find";
 
 const parsed = (html: string) =>
   emailText(new DOMParser().parseFromString(`<html><body>${html}</body></html>`, "text/html"));
@@ -87,6 +95,29 @@ describe("stepping through the matches", () => {
     expect(stepMatch(counts, { email: b, index: 0 }, 1)).toEqual({ email: c, index: 0 });
     expect(stepMatch(counts, { email: b, index: 0 }, -1)).toEqual({ email: a, index: 0 });
     expect(stepMatch([[a, 0]], { email: a, index: 0 }, 1)).toBeNull();
+  });
+
+  it("keeps to the same match when the email's text is read again", () => {
+    const read = (html: string) => {
+      const text = parsed(html);
+      return { text, matches: findMatches(text.text, "cat") };
+    };
+    const all = read("<p>cat one</p><p>cat two</p><p>cat three, cat four</p>");
+    // The second turns out to be hidden.
+    const less = read(
+      '<p>cat one</p><p style="display:none">cat two</p><p>cat three, cat four</p>',
+    );
+    expect([0, 2, 3].map((i) => sameMatch(all, i, less, -1))).toEqual([0, 1, 2]);
+    expect([0, 1, 2].map((i) => sameMatch(less, i, all, 1))).toEqual([0, 2, 3]);
+    // Gone: the one after it, or before it going back.
+    expect(sameMatch(all, 1, less, 1)).toBe(1);
+    expect(sameMatch(all, 1, less, -1)).toBe(0);
+    const first = read('<p>cat one</p><p style="display:none">cat two</p>');
+    expect(sameMatch(all, 3, first, 1)).toBe(1);
+    expect(sameMatch(all, 3, first, -1)).toBe(0);
+    const last = read('<p style="display:none">cat one</p><p>cat two</p>');
+    expect(sameMatch(all, 0, last, -1)).toBe(-1);
+    expect(matchLabel([[a, 1]], { email: a, index: -1 })).toBe("1 match");
   });
 
   it("starts at the first match in an open email, else at either end", () => {

@@ -2245,9 +2245,15 @@ export function Shell() {
   // The menu bar: built once with the commands, then kept up to date with
   // their names and on/off states. Its clicks come back as events.
   const runRef = useRef(runCommand);
+  const findShownRef = useRef(() => {});
   const commandsRef = useRef(allCommands);
   useEffect(() => {
     runRef.current = runCommand;
+    findShownRef.current = () => {
+      // In the conversation showing, also with others picked in the list.
+      if (selectedId !== null && readerOpen) openFind(selectedId);
+      else runCommand("find");
+    };
     commandsRef.current = allCommands;
   });
   const menuStatesKey = JSON.stringify(menuStates(allCommands));
@@ -2297,6 +2303,7 @@ export function Shell() {
             c.id !== "sidebar" &&
             c.id !== "reader" &&
             c.id !== "palette" &&
+            c.id !== "find" &&
             accelMatches(e, c.accel),
         );
         if (command) {
@@ -2328,7 +2335,7 @@ export function Shell() {
       // ⌘F (Ctrl+F): likewise, before the web view's own.
       if (accelMatches(e, "Cmd+F")) {
         e.preventDefault();
-        runRef.current("find");
+        findShownRef.current();
         return;
       }
       // ⌘G and ⇧⌘G: the next and previous match, as in a browser.
@@ -2653,6 +2660,7 @@ export function Shell() {
     openSettings,
     commandsRef,
     runRef,
+    findShownRef,
     single,
     peekShown,
     closePeek,
