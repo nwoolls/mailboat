@@ -1119,6 +1119,7 @@ dependencies = [
  "tokio",
  "windows 0.101.0",
  "windows-registry 0.101.0",
+ "windows-tray",
  "zbus 5.19.2",
 ]
 
@@ -6692,6 +6693,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "186ef23b1710095987bf5281bd19e3669934d4353946f24cbdcfd0ed4f2deff6"
 dependencies = [
  "windows-core 0.101.0",
+]
+
+[[package]]
+name = "windows-tray"
+version = "0.0.0"
+dependencies = [
+ "tauri",
 ]
 
 [[package]]

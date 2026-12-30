@@ -60,6 +60,8 @@ mod icon {
 
     use crate::keep_running::show_window;
     use crate::state::AppState;
+    // Turns on Tauri's `tray-icon` feature.
+    use windows_tray as _;
 
     const ID: &str = "main";
     const OPEN: &str = "tray-open";

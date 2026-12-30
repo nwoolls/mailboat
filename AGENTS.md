@@ -454,6 +454,8 @@ the version is recorded in `package.json` (`packageManager`, `engines`).
 ```
 crates/core/   Pure Rust, no Tauri: db, gmail client, sync, auth, mail sanitizing.
                All sync/storage/query logic lives here and is tested here.
+crates/windows-tray/
+               No code: turns on Tauri's tray feature for Windows only.
 src-tauri/     Thin Tauri layer: commands, events, capabilities, app setup.
 src/           React UI, MonoCode layout: app/, features/<name>/{model,ui}, platform/, shared/.
 ```

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/core", "src-tauri"]
+members = ["crates/core", "crates/windows-tray", "src-tauri"]
 # A copy of another project's crate (see the patch below): not ours to lint
 # or test.
 exclude = ["vendor/libsqlite3-sys"]
