@@ -20,7 +20,7 @@ import type { SettingsSectionId } from "./sections";
 export type PrivacyRow = {
   id:
     | "google"
-    | "polar"
+    | "store"
     | "mailServers"
     | "images"
     | "unsubscribe"
@@ -75,21 +75,21 @@ export function cloudUses(ai: AiSettings): string[] {
   return uses;
 }
 
-/** Whether the app is in touch with Polar; "unread" when the license couldn't be read. */
-export type PolarUse = "none" | "used" | "unread";
+/** Whether the app is in touch with the store; "unread" when the license couldn't be read. */
+export type StoreUse = "none" | "used" | "unread";
 
 /**
  * Used on the paid route, or with a license here (a key entered, then the
  * switch to that route left undone). Never in a build without the paid
  * option, nor before someone chooses it. `failed`: reading the license
  * failed, which only a build with the paid option can do, so the page says
- * so rather than leave Polar out.
+ * so rather than leave the store out.
  */
-export function polarUse(
+export function storeUse(
   license: LicenseInfo | undefined,
   accounts: readonly { oauthClient: string }[],
   failed: boolean,
-): PolarUse {
+): StoreUse {
   const paid = subscriptionRoute(license, accounts) === "paid";
   if (!license) return failed || paid ? "unread" : "none";
   return license.available && (license.state !== "none" || paid) ? "used" : "none";
@@ -99,14 +99,14 @@ export function polarUse(
  * `accountIds` are the accounts that exist now: AI apps count only those,
  * and drafts only for accounts they can also read, as the server does.
  * `mailServers` is how many addresses send through their own mail server,
- * or `null` when they couldn't be read. `polar` is `polarUse`. `someOff`:
+ * or `null` when they couldn't be read. `store` is `storeUse`. `someOff`:
  * an account is off in Settings → Accounts.
  */
 export function leavesRows(
   settings: AppSettings_Serialize,
   accountIds: readonly number[],
   mailServers: number | null = 0,
-  polar: PolarUse = "none",
+  store: StoreUse = "none",
   someOff = false,
 ): PrivacyRow[] {
   const uses = cloudUses(settings.ai);
@@ -130,21 +130,21 @@ export function leavesRows(
         : null,
       change: null,
     },
-    // `mail_core::license::polar` (what's sent: the key, the IDs Polar gave
-    // the store and this computer, and Mac, Windows or Linux) and the watcher
+    // `mail_core::license::freemius` (what's sent: the key, the product's
+    // ID, this computer's number and random ID, and Mac, Windows or Linux) and the watcher
     // in `src-tauri/src/license.rs` (when: a key entered or removed, about
     // once a day, and on coming back to the app while the license isn't
     // confirmed). Paying happens in the browser.
-    ...(polar !== "none"
+    ...(store !== "none"
       ? [
           {
-            id: "polar" as const,
+            id: "store" as const,
             where: `${STORE_NAME}, which sells the subscription`,
             gets: "Your license key and type of computer, to check your subscription. Nothing from your Google accounts.",
-            now: polar === "unread" ? "Your license couldn't be read." : null,
+            now: store === "unread" ? "Your license couldn't be read." : null,
             // Settings lists Subscription only once the license is read.
             change:
-              polar === "unread"
+              store === "unread"
                 ? null
                 : { section: "subscription" as const, label: "Subscription" },
           },
@@ -271,7 +271,7 @@ export function staysOnThisComputer(
     AppSettings_Serialize,
     "notificationContent" | "newMailNotifications" | "imageCacheMb" | "ai"
   >,
-  polar: PolarUse = "none",
+  store: StoreUse = "none",
 ): readonly StaysLine[] {
   // Settings saved without the field get the default, which keeps them.
   const keep = settings.ai.keepSummaries ?? true;
@@ -286,7 +286,7 @@ export function staysOnThisComputer(
     // `mail_core::license::Record`: the key is in the keychain; what
     // Settings → Subscription shows of it is kept with the mail.
     {
-      title: polar === "none" ? "Passwords and sign-ins" : "Passwords, sign-ins and license key",
+      title: store === "none" ? "Passwords and sign-ins" : "Passwords, sign-ins and license key",
       text: "Kept in the system keychain.",
     },
     // `mail::shipment`: found when an email opens; Track package and View

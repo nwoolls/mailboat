@@ -155,19 +155,19 @@ demo's web storage is its own and isn't kept.
 To see the paid option's first launch, start the demo with
 `MAILBOAT_DEMO_PAID=first-run bun run demo`. It opens on the welcome, with no
 accounts, and works in any build, with or without the paid client (owner,
-2026-12-16). Polar is a stand-in that asks no one and opens no page, and
+2026-12-16). Freemius is a stand-in that asks no one and opens no page, and
 answers by a word in the key: one with `UNKNOWN` isn't recognized, one with
 `LIMIT` or `ENDED` can't be used on this computer, one with `OFFLINE` can't
-reach Polar, and any other key is accepted (`MADEUP-1C285B2D-6CE6-4D2A-9C55-0E8D2A6B1F37`,
-say). Each **Sign in with Google** then adds the next of the demo's accounts.
-The other route's card leads to the usual Google Cloud setup, which the demo
-can't finish. Once a key is in, Settings → Subscription shows the license,
-and **Remove this Mac** gives it up.
+reach Freemius, and any other key is accepted (`MADEUP-1F37`, say). Each
+**Sign in with Google** then adds the next of the demo's accounts. The other
+route's card leads to the usual Google Cloud setup, which the demo can't
+finish. Once a key is in, Settings → Subscription shows the license, and
+**Remove this Mac** gives it up.
 
 `MAILBOAT_DEMO_PAID=ended bun run demo` starts with the demo's accounts on
 the paid route and the subscription ended, so their sync is paused and the
-banner above the mail shows. A key entered from the banner's Enter a key (any key the demo's stand-in
-for Polar accepts) brings the sync back.
+banner above the mail shows. A key entered from the banner's Enter a key (any
+key the demo's stand-in for Freemius accepts) brings the sync back.
 
 `MAILBOAT_DEMO_PAID=update bun run demo` starts as a copy whose built-in
 secret was turned off (docs/PAID.md → Rotating the secret): the "update is
@@ -780,7 +780,7 @@ made for each build, so neither value is in the program as plain text. Without
 the channel's secret, a build offers only the free route, as a copy built from
 the public code does, and never falls back to the other channel's. The Linux
 build job joins the `release` environment only to get these secrets and the
-Polar variables below. Set a
+store's variables below. Set a
 channel's secret only once the paid option is ready for it, since any build
 made with it carries the client, and set it again when its secret is rotated:
 
@@ -789,43 +789,44 @@ gh secret set PAID_GOOGLE_CLIENT_JSON --env release ... < client_secret_….json
 gh secret set BETA_PAID_GOOGLE_CLIENT_JSON --env release ... < client_secret_….json
 ```
 
-The same pick step passes the channel's Polar store to the build (see below
-for what each setting does): `PAID_POLAR_ORGANIZATION`, `PAID_POLAR_API`,
-`PAID_POLAR_CHECKOUT` and `PAID_POLAR_PORTAL` for the stable channel, and the
+The same pick step passes the channel's store on Freemius to the build (see
+below for what each setting does): `PAID_STORE_PRODUCT`,
+`PAID_STORE_CHECKOUT` and `PAID_STORE_PORTAL` for the stable channel, and the
 same names with `BETA_` before them for the beta channel. Give the beta
-channel the same values as the stable one: betas use the real store, since
-with the sandbox anyone could stay on betas and never pay (owner,
-2026-12-23). They're variables of
-the `release` environment, not secrets, since an organization ID and two
-public pages aren't secret. A variable left unset stays out of the build.
-Without an organization, a build checks no license and never uses the paid
-client, even with the client's secret set. Each value must be one word of
-letters, digits and the characters an address uses, or the step fails.
-Replace each value in quotes with your own, and keep the quotes, since a
-checkout link can contain `&`:
+channel the same values as the stable one: betas use the real store (owner,
+2026-12-23), and the step refuses a sandbox link. They're variables of the
+`release` environment, not secrets, since a product ID and two public pages
+aren't secret. A variable left unset stays out of the build. Without a
+product, a build checks no license and never uses the paid client, even with
+the client's secret set. Each value must be one word of letters, digits and
+the characters an address uses, or the step fails. Replace each value in
+quotes with your own, and keep the quotes, since a checkout link can contain
+`&`:
 
 ```sh
-gh variable set PAID_POLAR_ORGANIZATION --env release --body "ORGANIZATION_ID"
-gh variable set PAID_POLAR_CHECKOUT --env release --body "CHECKOUT_LINK"
-gh variable set PAID_POLAR_PORTAL --env release --body "CUSTOMER_PORTAL"
-gh variable set BETA_PAID_POLAR_ORGANIZATION --env release --body "ORGANIZATION_ID"
-gh variable set BETA_PAID_POLAR_CHECKOUT --env release --body "CHECKOUT_LINK"
-gh variable set BETA_PAID_POLAR_PORTAL --env release --body "CUSTOMER_PORTAL"
+gh variable set PAID_STORE_PRODUCT --env release --body "PRODUCT_ID"
+gh variable set PAID_STORE_CHECKOUT --env release --body "CHECKOUT_LINK"
+gh variable set PAID_STORE_PORTAL --env release --body "CUSTOMER_PORTAL"
+gh variable set BETA_PAID_STORE_PRODUCT --env release --body "PRODUCT_ID"
+gh variable set BETA_PAID_STORE_CHECKOUT --env release --body "CHECKOUT_LINK"
+gh variable set BETA_PAID_STORE_PORTAL --env release --body "CUSTOMER_PORTAL"
 ```
 
-The price is set only on Polar. With the organization, the checkout and the
-portal set, the pick step asks Polar's public API what the store's monthly and
-yearly products cost and passes that to the build. It stops the build if Polar
-can't be reached, or doesn't have exactly one public price a month and one a
-year in US dollars. After a price change on Polar, the app shows the new price
-from the next release on: copies already installed show the old one until they
-update, and Polar's checkout always shows the real one.
+The checkout is the live link of the plan's free trial (Freemius's
+dashboard → Plans → Get Checkout), in the form
+`https://checkout.freemius.com/app/<product>/plan/<plan>/?trial=free`. The
+step refuses a sandbox link and another product's.
 
-Two things it can't check. The checkout link must offer both products, since
-the cards show both prices and Polar's public API doesn't say what a link
-offers: open the link before a release that changes it. And each system's
-build asks Polar for itself, so don't change a price while a release is
-building.
+The price is set only on Freemius. With the product and the checkout set, the
+pick step reads the plan's monthly and yearly price from the checkout page
+and passes them to the build. It reads the page because Freemius's API gives
+prices only to a secret token. The page's format isn't documented, so
+Freemius may change it, and the step then stops the build. It also stops if
+the page can't be opened, or doesn't have exactly one price a month and one a
+year in US dollars. After a price change, the app shows the new price from the
+next release on: copies already installed show the old one until they update,
+and Freemius's checkout always shows the real one. Each system's build reads
+the page for itself, so don't change a price while a release is building.
 
 To build the paid client into a copy on your own machine, copy the client's
 JSON to a path that doesn't contain its client ID and point
@@ -838,47 +839,47 @@ variables in plain text under `target/`, but records a watched file only by
 its modification time. CI checks this build path with a made-up client
 (`scripts/check-paid-build.sh`).
 
-The license (`mail_core::license`) is checked with the Polar organization the
-build names: `PAID_POLAR_ORGANIZATION` (its ID), and `PAID_POLAR_API` for
-Polar's sandbox (`https://sandbox-api.polar.sh`; Polar's own API when unset).
-Both are read while building, never when the app runs, so an installed copy
-can't be pointed at another Polar store. A license is kept with the store it
-was activated with: a build for another store (the sandbox, say) neither
-honors it nor sends its key there. A build without an organization checks no
-license, and so never uses the paid client. To try the paid route against the
-sandbox (put the sandbox organization's ID in place of the made-up one):
+The license (`mail_core::license`) is checked with the Freemius product the
+build names, `PAID_STORE_PRODUCT` (its ID). It's read while building, never
+when the app runs, so an installed copy can't be pointed at another store. A
+license is kept with the product it was activated with: a build for another
+one neither honors it nor sends its key there. A build without a product
+checks no license, and so never uses the paid client.
+
+Freemius's sandbox has no address or product of its own: only the checkout
+link differs, and it opens only while you're signed in to the Freemius
+dashboard. A key bought there works in any build with the same product. To
+try the paid route (put the product's ID in place of the made-up one):
 
 ```sh
 PAID_GOOGLE_CLIENT_FILE=~/paid-client.json \
-PAID_POLAR_ORGANIZATION=00000000-0000-4000-8000-000000000000 \
-PAID_POLAR_API=https://sandbox-api.polar.sh \
+PAID_STORE_PRODUCT=1000 \
 bun tauri dev
 ```
 
 Two more addresses are read while building, for the screens' links:
-`PAID_POLAR_CHECKOUT`, one of the store's checkout links (where "Start free
-trial" goes), and `PAID_POLAR_PORTAL`, its customer portal (where people find
+`PAID_STORE_CHECKOUT`, the plan's checkout link (where "Start free
+trial" goes), and `PAID_STORE_PORTAL`, the customer portal (where people find
 their key and remove computers). Each is used only in a build with the
-organization, and only on HTTPS; without one, its link isn't shown.
+product, and only on HTTPS; without one, its link isn't shown.
 
-`PAID_POLAR_MONTHLY_PRICE` and `PAID_POLAR_YEARLY_PRICE` are the price the two
+`PAID_STORE_MONTHLY_PRICE` and `PAID_STORE_YEARLY_PRICE` are the price the two
 routes' cards show, read while building too, in US dollars without the sign
-(`3` or `3.50`). A release gets them from Polar (above); a local build is given
-them by hand. Without both, or without the checkout, the cards say "then a
-subscription" instead.
+(`3` or `3.50`). A release gets them from the checkout page (above); a local
+build is given them by hand. Without both, or without the checkout, the cards
+say "then a subscription" instead.
 
 To go through the paid route's first launch against the sandbox, start a
-clean copy with all of them (the made-up values stand for the sandbox's own:
-a checkout link from Products → Checkout Links, and the portal at
-`https://sandbox.polar.sh/<the organization's slug>/portal`):
+clean copy with all of them (the made-up values stand for your own: the
+sandbox's Free Trial Link from Plans → Get Checkout → No-code Sandbox Links,
+and the portal at `https://customers.freemius.com/store/<store ID>`):
 
 ```sh
 PAID_GOOGLE_CLIENT_FILE=~/paid-client.json \
-PAID_POLAR_ORGANIZATION=00000000-0000-4000-8000-000000000000 \
-PAID_POLAR_API=https://sandbox-api.polar.sh \
-PAID_POLAR_CHECKOUT=https://sandbox-api.polar.sh/v1/checkout-links/polar_cl_MADEUP/redirect \
-PAID_POLAR_PORTAL=https://sandbox.polar.sh/madeup-store/portal \
-PAID_POLAR_MONTHLY_PRICE=3 PAID_POLAR_YEARLY_PRICE=30 \
+PAID_STORE_PRODUCT=1000 \
+PAID_STORE_CHECKOUT="https://checkout.freemius.com/app/1000/plan/1/?sandbox=true&trial=free" \
+PAID_STORE_PORTAL=https://customers.freemius.com/store/1 \
+PAID_STORE_MONTHLY_PRICE=3 PAID_STORE_YEARLY_PRICE=30 \
 bun run clean-start
 ```
 
@@ -886,16 +887,15 @@ bun run clean-start
    with the other card's.
 2. **Start free trial** opens the checkout in the browser and the key screen
    in the app, with a note to finish the checkout there and a link to open
-   it again (a build without `PAID_POLAR_CHECKOUT` offers **Enter a license
-   key** instead). Finish the checkout (the sandbox's 100% code, or its test
-   card), copy the key from the page Polar shows afterward or from the
-   portal, and paste it. Polar's email has no key in it, only a link to
-   that page.
-3. **Activate** checks the key with Polar, then shows "You're all set".
-   A key Polar doesn't know says so; a key already on 3 computers, or one
+   it again (a build without `PAID_STORE_CHECKOUT` offers **Enter a license
+   key** instead). Finish the checkout (the trial asks for no card), copy
+   the key from Freemius's email, and paste it. The page after the checkout
+   doesn't show the key.
+3. **Activate** checks the key with Freemius, then shows "You're all set".
+   A key Freemius doesn't know says so; a key already on 3 computers, or one
    whose subscription ended, says it can't be used here. A line with two
    different keys in it, or several words and no key, is refused before
-   Polar is asked.
+   Freemius is asked.
 4. **Add a Gmail account**, then **Sign in with Google**: the browser shows
    Google's usual sign-in for the verified client, with no warning and no
    test-user step.
@@ -906,51 +906,21 @@ returns to the route screen while nothing is committed: it goes away once a
 key is activated or an account signs in.
 
 A clean start deletes the database, and with it the activation, but doesn't
-free the computer's place with Polar. Before starting a clean copy again,
-remove the computer in the sandbox's customer portal, or the license runs
+free the computer's place with Freemius. Before starting a clean copy again,
+remove the computer in Freemius's customer portal, or the license runs
 out of places after 3 runs. `crates/core/tests/license_live.rs`
 also runs the license code against the sandbox with a real sandbox key, by
-hand (its first lines say how). It reads the key from the clipboard, so the
-key is never typed into a command or printed, and it removes every
+hand (its first lines say how). It reads the key from a file only you can
+read, so the key is never typed into a command or printed, and it removes every
 activation it makes.
 
 ### Trying a trial's end in the sandbox
 
-`docs/PAID.md` → When a subscription ends records what Polar does when a
-trial with no card ends, as tried on Polar's own pages on 2026-12-25. These
-steps try the same thing in the app:
+This hasn't been tried on Freemius yet. `docs/PAID.md` → Moving to Freemius
+lists what is still to see there (a trial's end, a canceled subscription, a
+refund, a failed payment). The steps will go here once it has been tried.
 
-1. In the sandbox, set a product's trial length (in the product's
-   settings) to the shortest Polar allows (a day, if it allows one;
-   otherwise the usual 14 days), and make a checkout link for it (Products →
-   Checkout Links).
-2. Start a clean copy as in the first-launch command above, with
-   `PAID_POLAR_CHECKOUT` set to that link. Like a normal copy, a clean
-   copy checks with Polar once a day, and also when you come back to the
-   app while Polar's last answer wasn't a yes.
-3. **Start free trial**, and finish the checkout with no card and no
-   discount code (a 100% discount code gives a subscription that never
-   ends). Copy the key from the page Polar shows afterward or from the
-   portal, paste it, then add a Gmail account.
-4. Wait until Polar says the trial ended (its email, or the subscription in
-   the sandbox's dashboard).
-5. Leave the copy running until Settings → Subscription reads "Ending" (or
-   "Ended", 7 days after Polar's last yes). It can read Active for up to a
-   day after the trial ends, until the next daily check. Don't use **Remove
-   this Mac** to hurry it: that forgets the key and the activation, and the
-   app then has nothing to ask Polar about in step 6.
-6. **Renew on Polar**, then **Reactivate subscription** on Polar's page (the
-   page gives the last date for this, which was 14 days after the trial's
-   end when this was tried), and pay with the sandbox's test card. Enter an
-   address that matches its ZIP code. Then go back to the app: within about
-   two minutes it should read Active on its own, with the same key.
-7. For a subscription that's over for good, cancel it in the sandbox's
-   dashboard, and choose to end it immediately. The app notices at its next
-   daily check, as in step 5. **Renew on Polar** then leads to a page with
-   nothing to press, and **Subscribe again** appears in the app. It opens
-   the checkout and the key field, for the new key.
-
-After a trial or subscription ends, the banner shows only 7 days after Polar
+After a trial or subscription ends, the banner shows only 7 days after Freemius
 last accepted the key, or at once after **Remove this Mac**. To see it
 without either, use the demo (`MAILBOAT_DEMO_PAID=ended bun run demo`).
 

@@ -6,11 +6,11 @@ import { accountsRoute, plainError, type Route } from "../../onboarding/model/on
 
 /**
  * The paid option's license (docs/PAID.md → The license), as the screens
- * need it. Rust keeps it and checks it with Polar; this only reads it.
+ * need it. Rust keeps it and checks it with the store; this only reads it.
  */
 
 /**
- * Whether the license lets the paid route sign in now: Polar's last yes is
+ * Whether the license lets the paid route sign in now: the store's last yes is
  * less than 7 days old, whatever it said since.
  */
 export function isLicensed(info: LicenseInfo | undefined): boolean {
@@ -42,7 +42,7 @@ function day(ms: number): string {
 /** Midnight before `t`, local time. */
 const start = (t: number) => new Date(t).setHours(0, 0, 0, 0);
 
-/** "today", "yesterday" or "on Dec 14", for when Polar last answered. */
+/** "today", "yesterday" or "on Dec 14", for when the store last answered. */
 function when(ms: number, now: number): string {
   const days = Math.round((start(now) - start(ms)) / 86_400_000);
   if (days <= 0) return "today";
@@ -214,7 +214,7 @@ export function switchProgress(
   };
 }
 
-/** How many computers the license covers, as Polar says, in words. */
+/** How many computers the license covers, as the store says, in words. */
 export function covers(limit: number | null): string {
   if (limit === null) return "";
   return `Your license covers ${limit === 1 ? "1 computer" : `up to ${limit} computers`}. `;

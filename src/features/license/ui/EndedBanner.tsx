@@ -30,8 +30,8 @@ export function EndedBanner({
   onEnterKey: () => void;
 }) {
   const [switching, setSwitching] = useState(false);
-  // Which button opened Polar's page while this banner has been up: Renew on
-  // Polar, or Open Polar with no license here. Opening one says nothing about
+  // Which button opened the store's page while this banner has been up: "Renew"
+  // or, with no license here, "Open". Opening one says nothing about
   // the other, so removing this computer after a renewal starts over.
   const [opened, setOpened] = useState<"renew" | "look" | null>(null);
   const banner = endedBanner(info, accounts);

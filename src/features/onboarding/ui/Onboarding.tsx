@@ -68,7 +68,7 @@ export function Onboarding({
   const projectId = setup?.projectId ?? progress.projectId;
   // Whether the last move went back, so the stage slides in from the left.
   const [back, setBack] = useState(false);
-  // Whether the paid route was chosen by starting a trial and Polar's
+  // Whether the paid route was chosen by starting a trial and the store's
   // checkout opened, for the key screen's note; not saved, since it's only
   // true right after the click. Each choice counts, so a browser that
   // answers late can't bring the note back after another choice.

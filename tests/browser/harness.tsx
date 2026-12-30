@@ -78,7 +78,7 @@
  *     &paid                       a build with the paid option, no license
  *                                 yet; a key with UNKNOWN in it isn't
  *                                 recognized, one with LIMIT can't be used
- *                                 here, one with OFFLINE can't reach Polar,
+ *                                 here, one with OFFLINE can't reach Freemius,
  *                                 any other is accepted. `&checkout=0`: a
  *                                 build without the checkout's address.
  *                                 `&price`: a build that knows the price.
@@ -89,7 +89,7 @@
  *                                 sign-in says so, as syncing and saving a
  *                                 draft do in the shell
  *     &signIn=held                the sign-in waits for `__releaseSignIn()`
- *     &browser=0                  Polar's pages can't be opened
+ *     &browser=0                  Freemius's pages can't be opened
  *     &browser=held               opening one waits for `__releaseBrowser(n)`
  *   ?mode=shell                   the whole window (`Shell`) with one account
  *                                 (`&rows=1`: the demo's Inbox listed in every
@@ -1006,7 +1006,7 @@ function threadsChanged(ids: number[], what: string) {
  * `&license=<state>` (shell): a paid build whose account signed in on the
  * paid route, with its license in that state (`active`, `unverified`,
  * `refused`, `ended`, `endedRefused` or `none`); `&deactivate=offline`:
- * removing this computer can't reach Polar; `&freeAccounts`: the accounts
+ * removing this computer can't reach Freemius; `&freeAccounts`: the accounts
  * are on the free route (the user's own client); `&limit=<n>|none`: the computers the license
  * covers (5 by default); `&licenseUnread`: reading the license fails; `&activate=held`: an accepted key waits for
  * `window.__releaseActivate()`; `&paused`: the account's sync stopped for
@@ -1022,7 +1022,7 @@ let harnessLicense = {
     shellLicense === "unverified" || shellLicense === "refused"
       ? Date.now() + 3 * DAY
       : (null as number | null),
-  displayKey: shellLicense && shellLicense !== "none" ? "****-1F37" : (null as string | null),
+  displayKey: shellLicense && shellLicense !== "none" ? "****1F37" : (null as string | null),
   email: shellLicense && shellLicense !== "none" ? "billing@x.example" : (null as string | null),
   deviceLimit:
     shellLicense && shellLicense !== "none" && shellLimit !== "none"
@@ -1036,7 +1036,7 @@ let harnessLicense = {
 
 // Switching route (`route_switch`): the client the shell's accounts are on
 // (`&freeAccounts`: the user's own), and those waiting to sign in on it.
-// `&switch=offline`: Polar can't be reached to leave the license.
+// `&switch=offline`: Freemius can't be reached to leave the license.
 let shellClient = onboardingParams.has("freeAccounts") ? "default" : "paid";
 const movingIds = new Set<number>();
 /** A made-up picture: a square of one color, as a `data:` URL. */
@@ -1193,7 +1193,7 @@ const answer = (cmd: string, args: unknown): unknown => {
         if (onboardingParams.get("switch") === "offline")
           throw {
             kind: "network",
-            message: "network error: Polar couldn't be reached",
+            message: "network error: Freemius couldn't be reached",
           };
         harnessLicense = {
           ...harnessLicense,

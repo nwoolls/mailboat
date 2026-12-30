@@ -5,16 +5,14 @@
 //! with these items. What else changes with the store is listed in
 //! docs/PAID.md → Changing the store.
 
-pub use super::polar::{
+pub use super::freemius::{
     activate, deactivate, looks_like_key, validate, API, BUILD, KEY_SECRET, NAME,
 };
 
 /// What a build is told about the store; each is none when it wasn't set.
 pub struct Build {
-    /// The API's address, when it isn't the store's usual one.
-    pub api: Option<&'static str>,
     /// Which of the store's sellers this is.
-    pub organization: Option<&'static str>,
+    pub seller: Option<&'static str>,
     /// Where the trial starts.
     pub checkout: Option<&'static str>,
     /// Where people find their key, change their plan and remove computers.

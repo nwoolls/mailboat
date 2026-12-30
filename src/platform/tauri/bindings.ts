@@ -1057,7 +1057,7 @@ export const events = {
 };
 
 /* Constants */
-export const STORE_NAME = "Polar" as const;
+export const STORE_NAME = "Freemius" as const;
 
 /* Types */
 export type Account = {

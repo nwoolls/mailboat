@@ -6,12 +6,12 @@
 //! that ran out, this device removed), which then takes the same path once the
 //! 7 days are over.
 //!
-//! Only a build with the paid client and the store's organization
+//! Only a build with the paid client and the seller's ID at the store
 //! (`store::BUILD`) has an `Endpoint`, and nothing here contacts the store
 //! before someone activates a key: the free route makes no request it didn't
 //! make before.
 
-mod polar;
+mod freemius;
 pub mod store;
 
 use rusqlite::{params, Connection, OptionalExtension};
@@ -40,41 +40,26 @@ pub const BACK_FROM_STORE_EVERY: i64 = 5 * 1000;
 /// The store, as this build talks to it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Endpoint {
-    /// The API's address: the store's own, or its sandbox for a test build.
+    /// The API's address.
     pub api: String,
-    /// Which of the store's sellers this is (Polar's organization ID).
+    /// Which of the store's sellers this is (Freemius's product ID).
     pub organization_id: String,
 }
 
 impl Endpoint {
     /// The build's, set while building (`store::BUILD`).
-    /// None in a build without the paid client, or without an organization.
+    /// None in a build without the paid client, or without a seller.
     /// It can't be changed when the app runs: a license from a store of
     /// someone's own would otherwise pass.
     pub fn built_in() -> Option<Endpoint> {
-        Self::from_parts(
-            crate::auth::paid::available(),
-            store::BUILD.api,
-            store::BUILD.organization,
-        )
+        Self::from_parts(crate::auth::paid::available(), store::BUILD.seller)
     }
 
-    fn from_parts(
-        paid_client: bool,
-        api: Option<&str>,
-        organization: Option<&str>,
-    ) -> Option<Endpoint> {
-        if !paid_client {
-            return None;
-        }
-        let organization = organization.map(str::trim).filter(|o| !o.is_empty())?;
-        let api = api
-            .map(str::trim)
-            .filter(|a| !a.is_empty())
-            .unwrap_or(store::API);
-        api.starts_with("https://").then(|| Endpoint {
-            api: api.to_string(),
-            organization_id: organization.to_string(),
+    fn from_parts(paid_client: bool, seller: Option<&str>) -> Option<Endpoint> {
+        let seller = seller.map(str::trim).filter(|s| !s.is_empty())?;
+        paid_client.then(|| Endpoint {
+            api: store::API.to_string(),
+            organization_id: seller.to_string(),
         })
     }
 }
@@ -174,11 +159,11 @@ fn key_shaped(word: &str) -> &str {
     }
 }
 
-/// `word` without what wraps it: punctuation after it (this assumes that no key
-/// of the store's ends in punctuation; Polar's end in a UUID), then quotes and
-/// brackets only in matching pairs, from the outside in. A prefix may itself
+/// `word` without what wraps it: punctuation after it, then quotes and
+/// brackets only in matching pairs, from the outside in. A key may itself
 /// start with punctuation, so nothing in front is dropped without its partner
-/// after.
+/// after. A key that ends in punctuation of its own and is wrapped in more is
+/// cut short, and then isn't found: pasted alone, it is.
 fn bare(word: &str) -> &str {
     const PAIRS: [(char, char); 7] = [
         ('(', ')'),
@@ -697,6 +682,8 @@ pub async fn erase(
 /// Forgets the license here without telling the store.
 pub fn forget(db: &Db, secrets: &dyn SecretStore) -> Result<()> {
     secrets.delete(KEY_SECRET)?;
+    // From builds made when Polar was the store.
+    secrets.delete("polar-license-key")?;
     db.conn().execute("DELETE FROM license", [])?;
     Ok(())
 }

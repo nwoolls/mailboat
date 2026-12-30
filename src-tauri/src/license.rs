@@ -202,9 +202,6 @@ pub struct DemoLicense {
     info: Mutex<LicenseInfo>,
 }
 
-/// The address the demo's license was bought with: the demo's first account.
-const DEMO_EMAIL: &str = "alex@rivera.example";
-
 /// How long the stand-in takes to answer, so the screens show checking.
 const DEMO_ANSWER_TIME: Duration = Duration::from_millis(900);
 
@@ -237,8 +234,7 @@ impl DemoLicense {
         {
             let mut info = demo.info.lock().unwrap();
             info.state = LicenseState::EndedRefused;
-            info.display_key = Some("****-1F37".into());
-            info.email = Some(DEMO_EMAIL.into());
+            info.display_key = Some("****1F37".into());
             info.device_limit = Some(3);
             info.checked_at = Some(now_millis() - 9 * 24 * 60 * 60 * 1000);
         }
@@ -299,8 +295,7 @@ impl DemoLicense {
         let mut info = self.info.lock().unwrap();
         info.state = LicenseState::Active;
         info.until = Some(now + license::GRACE);
-        info.display_key = Some(format!("****-{last}"));
-        info.email = Some(DEMO_EMAIL.into());
+        info.display_key = Some(format!("****{last}"));
         info.device_limit = Some(3);
         info.checked_at = Some(now);
         Ok(())
@@ -686,8 +681,8 @@ mod tests {
 
     fn endpoint() -> Endpoint {
         Endpoint {
-            api: "https://sandbox-api.polar.sh".into(),
-            organization_id: "00000000-0000-4000-8000-000000000000".into(),
+            api: license::store::API.into(),
+            organization_id: "1000".into(),
         }
     }
 
@@ -775,8 +770,8 @@ mod tests {
         let db = Db::open_in_memory().unwrap();
         save(&db, &record(DAY, LastAnswer::Granted));
         let other = Endpoint {
-            api: "https://api.polar.sh".into(),
-            organization_id: endpoint().organization_id,
+            api: endpoint().api,
+            organization_id: "1001".into(),
         };
         let i = info_with(&db, Some(&other)).unwrap();
         assert!(i.available);
@@ -1016,16 +1011,16 @@ mod tests {
         ));
         assert_eq!(demo.info().state, LicenseState::None);
 
-        demo.activate("Your key: MADEUP-1C285B2D-6CE6-4D2A-9C55-0E8D2A6B1F37.")
+        demo.activate("Your key: sk_MADEUP+key;0^w%th!marks,a1F37.")
             .await
             .unwrap();
         let info = demo.info();
         assert_eq!(info.state, LicenseState::Active);
-        assert_eq!(info.display_key.as_deref(), Some("****-1F37"));
-        assert_eq!(info.email.as_deref(), Some(DEMO_EMAIL));
+        assert_eq!(info.display_key.as_deref(), Some("****1F37"));
+        // The store's answer doesn't name who bought it.
+        assert_eq!(info.email, None);
         assert_eq!(info.device_limit, Some(3));
         demo.deactivate().await;
         assert_eq!(demo.info().state, LicenseState::None);
-        assert_eq!(demo.info().email, None);
     }
 }

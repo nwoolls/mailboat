@@ -13,8 +13,8 @@ import { activationError } from "../../license/model/license";
 const openStore = (page: StorePage) => void unwrap(commands.licenseOpen(page)).catch(() => {});
 
 /**
- * The paid route's license key: copied from Polar's page after the checkout
- * (its email only links there; Rust picks the key out of a longer paste),
+ * The paid route's license key: from the store's email after the checkout
+ * (Rust picks the key out of a longer paste),
  * then activated on this computer. Once the license is active, a quiet tick
  * and the way on to the accounts.
  */
@@ -25,13 +25,13 @@ export function KeyStage({
   onActivated,
 }: {
   license: LicenseInfo | undefined;
-  /** Polar's checkout was just handed to the browser for a trial. */
+  /** The store's checkout was just handed to the browser for a trial. */
   trial?: boolean;
   onNext: () => void;
   /** A key was accepted. */
   onActivated: () => void;
 }) {
-  // Accepted while Polar's last answer was yes, or it couldn't be asked
+  // Accepted while the store's last answer was yes, or it couldn't be asked
   // since; after a no (`refused`), the field is back for another key.
   if (license?.state === "active" || license?.state === "unverified")
     return <Accepted onNext={onNext} />;
@@ -72,7 +72,8 @@ function Entry({
             <span className="font-semibold">Finish the checkout in your browser.</span>
             <br />
             <span className="text-content/70">
-              Start the trial on {STORE_NAME}’s page, then copy the license key shown there.
+              Start the trial on {STORE_NAME}’s page, then copy the license key from {STORE_NAME}’s
+              email.
             </span>{" "}
             <button
               type="button"
@@ -89,7 +90,7 @@ function Entry({
       </h1>
       {!checkoutOpen && (
         <p className="mt-1 text-content/60">
-          {STORE_NAME} shows you a license key when you start a trial or subscribe.{" "}
+          {STORE_NAME} emails you a license key when you start a trial or subscribe.{" "}
           {license?.checkout && (
             <button
               type="button"
@@ -159,8 +160,7 @@ function Entry({
       <section className="mt-5 border-t border-stroke pt-5">
         <h2 className="text-[13px] font-semibold">Where’s my key?</h2>
         <p className="mt-1.5 text-[13px] leading-relaxed text-content/60">
-          On {STORE_NAME}’s page, right after the checkout. {STORE_NAME}’s email links back to that
-          page.{" "}
+          In the email {STORE_NAME} sends right after the checkout.{" "}
           {license?.portal && (
             <>
               You can also copy the key from{" "}
