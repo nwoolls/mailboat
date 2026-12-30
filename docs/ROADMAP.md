@@ -14525,6 +14525,14 @@ Releasing).*
       every account shown in All accounts, scroll a folder there to its end
       and open another folder.
 
+- [x] In demo mode on a Mac, a notification's Archive says the conversation
+      is no longer in the app *(owner, 2026-12-30)*. A demo account's ID has
+      a colon in it, which the app took for the end of the ID when it read
+      the notification back. A click, Reply and Mark as read had the same
+      problem. Google's own account IDs are digits only, so real mail was
+      never affected.
+      Fixed on 2026-12-30: the app splits the two IDs at the last colon.
+
 ### If there's room
 
 - [x] Contact photos next to people. The People API returns contacts'
