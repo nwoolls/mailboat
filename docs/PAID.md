@@ -132,7 +132,7 @@ people already using the free route.
   them: the app keeps the latest time it has seen.)*
 - A 14-day free trial, with no card asked for. A trial's key ends when the
   trial does. The app then stops accepting it, as with an expired
-  subscription.
+  subscription. (Not seen on Freemius yet: see Moving to Freemius.)
 - Free licenses for the owner, friends and testers are 100% discount codes
   on the normal checkout ("forever" for a subscription), so they get the
   same kind of key as everyone else and the app needs no special path. In
@@ -146,7 +146,8 @@ people already using the free route.
 
 - An ended subscription (canceled on Freemius's site, a failed payment, or a
   trial that ran out) takes the same path once the 7 days are over: the app
-  stops using the paid client for every account.
+  stops using the paid client for every account. (What Freemius says in each
+  case is still to be tried: see Moving to Freemius.)
 - Mail already downloaded stays readable and searchable. Syncing and
   sending through Gmail pause; an account set to send through its own mail
   server (SMTP) still sends that way, since that doesn't use the paid
@@ -407,7 +408,7 @@ old one in one of the two.
 |---|---|---|
 | Where the secret lives | In the official app, obfuscated, used only with a valid license; rotation as the backstop | A server of ours doing the token exchange: every paid user's refresh token would pass through it, which breaks "only Google and your computer", likely changes the CASA assessment, and adds a service that must stay up |
 | Which client betas carry | A beta client in the same verified project, its secret rotated whenever wanted, up to every beta | The stable client: its secret would be public from the first paid beta, and rotating it per beta would mean rotating the stable secret, which paying users depend on, with every beta |
-| Offline grace | 7 days from the last check | 30 days (a lapsed or shared key works for a month); paid-through date only (strict, needs a check near renewal) |
+| Offline grace | 7 days from the last yes | 30 days (a lapsed or shared key works for a month); paid-through date only (strict, needs a check near renewal) |
 | When a subscription ends | Pause sync and sending, keep mail, offer Renew or own credentials | Sign accounts out: cleaner, but the cache feels lost until they choose |
 | Rotation overlap | 30 days | 7 days (more slow updaters hit the message); 90 days (a leaked secret works for a season) |
 | Rotation schedule | Every 6 months | Every 3 months (a rotation every other release); yearly with CASA (copies last longer) |

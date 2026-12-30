@@ -182,7 +182,7 @@ describe("paid-client.sh pick", () => {
       ["another plan's price", { answer: checkoutPage(prices(3, 30, "2")) }],
       ["no plan with the price", { answer: checkoutPage(prices(3, 30, null)) }],
       ["no yearly price", { answer: checkoutPage(prices(3, null)) }],
-      ...[-3, 3.005, 0, "3", null].map((price): [string, Page] => [
+      ...[-3, 3.005, 0, 0.000000001, "3", null].map((price): [string, Page] => [
         `a price of ${JSON.stringify(price)}`,
         { answer: checkoutPage(prices(price, 30)) },
       ]),
@@ -198,6 +198,7 @@ describe("paid-client.sh pick", () => {
     for (const checkout of [
       BETA_CHECKOUT,
       `${CHECKOUT}&sandbox=true`,
+      `${CHECKOUT}&s_ctx_ts=1&s_ctx_secure=made-up`,
       "https://checkout.freemius.com.example/app/1000/plan/1/",
       "https://checkout.freemius.com/app/1000/",
       "https://checkout.freemius.com/app/1000/plan/1/other",

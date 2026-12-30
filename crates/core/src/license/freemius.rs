@@ -100,6 +100,12 @@ struct NewInstall {
     install_id: String,
 }
 
+/// The install whose place was given back.
+#[derive(Deserialize)]
+struct Freed {
+    id: String,
+}
+
 #[derive(Deserialize)]
 struct Failure {
     error: FailureCode,
@@ -308,7 +314,14 @@ pub async fn deactivate(
         .map_err(net_error)?;
     let status = response.status().as_u16();
     if status == 200 {
-        return Ok(());
+        // Freemius answers with the install it freed. A page from something in
+        // between isn't that, and the place may still be taken.
+        let freed: Freed = response.json().await.map_err(|_| unexpected(200))?;
+        return if freed.id == install.id {
+            Ok(())
+        } else {
+            Err(unexpected(200))
+        };
     }
     match refusal(response).await {
         Some(code) if GONE.contains(&code.as_str()) => Ok(()),

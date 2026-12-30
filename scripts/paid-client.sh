@@ -83,16 +83,12 @@ paid_store_pick() {
 # dollars, rather than show none or guess.
 paid_store_prices() {
   local product="$1" checkout="$2" page plan prices
-  if [[ ! "$checkout" =~ ^https://checkout\.freemius\.com/(app|product)/([0-9]+)/plan/([0-9]+)/?(\?.*)?$ ||
+  if [[ ! "$checkout" =~ ^https://checkout\.freemius\.com/(app|product)/([0-9]+)/plan/([0-9]+)/?(\?trial=free)?$ ||
     "${BASH_REMATCH[2]}" != "$product" ]]; then
-    echo "store: the checkout isn't a page for this product's plan (https://checkout.freemius.com/app/<product>/plan/<plan>/)" >&2
+    echo "store: the checkout isn't this product's live page (https://checkout.freemius.com/app/<product>/plan/<plan>/?trial=free)" >&2
     return 1
   fi
   plan="${BASH_REMATCH[3]}"
-  if [[ "$checkout" == *sandbox=* ]]; then
-    echo "store: the checkout is the sandbox's" >&2
-    return 1
-  fi
   # Into a file, which curl empties before each retry: on its output, a
   # failed try's part of an answer would stay ahead of the whole one. This
   # runs in a subshell of its own, so the trap is too.
@@ -111,7 +107,7 @@ paid_store_prices() {
     def price($every):
       if type == "number" and . > 0 and . < 1000000 then . * 100
       else error("no price \($every)") end
-      | if (. - round | fabs) < 0.000001 then round
+      | if (. - round | fabs) < 0.000001 and round > 0 then round
         else error("the price \($every) isn'"'"'t a number of cents") end
       | if . % 100 == 0 then "\(. / 100)"
         else "\(. / 100 | floor).\(. % 100 + 100 | tostring[1:])" end;

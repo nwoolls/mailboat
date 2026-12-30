@@ -59,6 +59,17 @@ fn activated_body() -> serde_json::Value {
     serde_json::json!({ "install_id": NEW_INSTALL, "user_secret_key": "sk_unread" })
 }
 
+/// Freemius gave a place back: its answer is the install it's asked about.
+struct Freed;
+
+impl Respond for Freed {
+    fn respond(&self, request: &Request) -> ResponseTemplate {
+        let asked: serde_json::Value = serde_json::from_slice(&request.body).unwrap();
+        ResponseTemplate::new(200)
+            .set_body_json(serde_json::json!({ "id": asked["install_id"], "license_id": null }))
+    }
+}
+
 /// Freemius says no: `status`, with its reason in JSON.
 fn no(status: u16, code: &str) -> ResponseTemplate {
     ResponseTemplate::new(status).set_body_json(serde_json::json!({
@@ -299,12 +310,12 @@ struct FreedAfterSave {
 }
 
 impl Respond for FreedAfterSave {
-    fn respond(&self, _: &Request) -> ResponseTemplate {
+    fn respond(&self, request: &Request) -> ResponseTemplate {
         let r = record(&self.db.conn()).unwrap();
         let saved = r.is_some_and(|r| is_new(&r.activation_id))
             && self.secrets.get(KEY_SECRET).unwrap().as_deref() == Some("MADEUP-NEW");
         self.saved_first.store(saved, Ordering::SeqCst);
-        ResponseTemplate::new(200)
+        Freed.respond(request)
     }
 }
 
@@ -365,7 +376,7 @@ async fn a_refused_new_key_keeps_the_license_already_here() {
         .await;
     Mock::given(method("POST"))
         .and(path(DEACTIVATE))
-        .respond_with(ResponseTemplate::new(200))
+        .respond_with(Freed)
         .expect(0)
         .mount(&server)
         .await;
@@ -462,7 +473,7 @@ async fn a_key_that_cant_be_saved_gives_its_new_place_back() {
         .and(body_partial_json(
             serde_json::json!({ "license_key": KEY, "install_id": NEW_INSTALL }),
         ))
-        .respond_with(ResponseTemplate::new(200))
+        .respond_with(Freed)
         .expect(1)
         .mount(&server)
         .await;
@@ -674,7 +685,8 @@ async fn a_check_waits_until_one_is_due() {
 
 #[tokio::test]
 async fn deactivating_frees_the_place_then_forgets_the_license() {
-    for answer in [ResponseTemplate::new(200), no(403, "install_not_found")] {
+    let freed = ResponseTemplate::new(200).set_body_json(serde_json::json!({ "id": "2001" }));
+    for answer in [freed, no(403, "install_not_found")] {
         let server = MockServer::start().await;
         Mock::given(method("POST"))
             .and(path(DEACTIVATE))
@@ -936,7 +948,7 @@ async fn a_record_that_cant_be_read_or_saved_gives_the_new_place_back() {
         .and(body_partial_json(
             serde_json::json!({ "license_key": "MADEUP-NEW", "install_id": NEW_INSTALL }),
         ))
-        .respond_with(ResponseTemplate::new(200))
+        .respond_with(Freed)
         .expect(2)
         .mount(&server)
         .await;
@@ -1004,7 +1016,7 @@ async fn a_check_that_waited_for_an_activation_doesnt_ask_about_the_new_license(
     new_install_is_granted(&server).await;
     Mock::given(method("POST"))
         .and(path(DEACTIVATE))
-        .respond_with(ResponseTemplate::new(200))
+        .respond_with(Freed)
         .mount(&server)
         .await;
     Mock::given(method("GET"))
@@ -1201,7 +1213,7 @@ async fn an_ended_license_is_refused_by_its_end_and_not_activated() {
         .and(body_partial_json(
             serde_json::json!({ "license_key": KEY, "install_id": NEW_INSTALL }),
         ))
-        .respond_with(ResponseTemplate::new(200))
+        .respond_with(Freed)
         .expect(1)
         .mount(&server)
         .await;
@@ -1399,7 +1411,7 @@ async fn a_place_that_cant_be_checked_is_given_back_and_nothing_is_saved() {
         .await;
     Mock::given(method("POST"))
         .and(path(DEACTIVATE))
-        .respond_with(ResponseTemplate::new(200))
+        .respond_with(Freed)
         .expect(1)
         .mount(&server)
         .await;
@@ -1415,13 +1427,24 @@ async fn a_place_that_cant_be_checked_is_given_back_and_nothing_is_saved() {
 
 #[tokio::test]
 async fn only_a_missing_install_or_license_counts_as_freed() {
-    // A wrong random ID or key: Freemius may still count this computer.
-    for code in ["site_not_found", "invalid_uid", "invalid_license_key"] {
+    let ok = ResponseTemplate::new(200);
+    for (name, answer) in [
+        // A wrong random ID or key: Freemius may still count this computer.
+        ("site_not_found", no(403, "site_not_found")),
+        ("invalid_uid", no(403, "invalid_uid")),
+        ("invalid_license_key", no(403, "invalid_license_key")),
+        // Not Freemius's answer, or not about this computer.
+        ("a page", ok.clone().set_body_string("<html>OK</html>")),
+        (
+            "another install",
+            ok.set_body_json(serde_json::json!({ "id": "2009" })),
+        ),
+    ] {
         let server = MockServer::start().await;
         let e = endpoint(&server);
         Mock::given(method("POST"))
             .and(path(DEACTIVATE))
-            .respond_with(no(403, code))
+            .respond_with(answer)
             .expect(1)
             .mount(&server)
             .await;
@@ -1429,8 +1452,8 @@ async fn only_a_missing_install_or_license_counts_as_freed() {
         deactivate(&db, &secrets, &reqwest::Client::new(), &e)
             .await
             .unwrap_err();
-        assert!(record(&db.conn()).unwrap().is_some(), "{code}");
-        assert!(secrets.get(KEY_SECRET).unwrap().is_some(), "{code}");
+        assert!(record(&db.conn()).unwrap().is_some(), "{name}");
+        assert!(secrets.get(KEY_SECRET).unwrap().is_some(), "{name}");
     }
 }
 
@@ -1440,13 +1463,16 @@ async fn each_activation_has_a_random_id_of_its_own_that_later_requests_repeat()
     for _ in 0..2 {
         let server = MockServer::start().await;
         let e = endpoint(&server);
-        for at in [ACTIVATE, DEACTIVATE] {
-            Mock::given(method("POST"))
-                .and(path(at))
-                .respond_with(ResponseTemplate::new(200).set_body_json(activated_body()))
-                .mount(&server)
-                .await;
-        }
+        Mock::given(method("POST"))
+            .and(path(ACTIVATE))
+            .respond_with(ResponseTemplate::new(200).set_body_json(activated_body()))
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path(DEACTIVATE))
+            .respond_with(Freed)
+            .mount(&server)
+            .await;
         new_install_is_granted(&server).await;
         let db = Db::open_in_memory().unwrap();
         let secrets = MemoryStore::default();
