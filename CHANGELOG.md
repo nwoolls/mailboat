@@ -1,5 +1,54 @@
 # Changelog
 
+## 0.7.0-beta.7
+
+### New
+
+- **To Reply and Waiting.** The sidebar lists recent questions from people you've written to that you haven't answered after 3 days, and ones you sent that have no answer after 5. The Inbox marks the ones to answer with "Needs reply". Dismiss any of them from the open conversation, or turn either list off in Settings → Viewing.
+- **Emoji reactions.** Gmail's emoji reactions show on the email they answer, with who sent each, instead of as emails of their own. To react to an email, use the smiley beside Reply, or click someone else's reaction. Everyone on the email sees it, and Undo takes it back until it's sent. Reply and Forward answer the email rather than the reaction, and AI and AI apps read reactions as part of the email they answer.
+- **A warning about suspicious mail.** It shows above an email whose sender's address imitates one you know, or whose link goes to a different site than it says. Report the email as spam from there, or dismiss the warning.
+- **Find in a conversation.** Press ⌘F (Ctrl+F on Windows and Linux) to find text in the open conversation. It searches the closed emails too, and opens one when you get to a match there.
+- **Buttons on notifications.** A new-mail notification about one conversation has Archive, Mark as read and Reply. On Windows, clicking it now opens the conversation too.
+- **Send and archive.** Send a reply or forward and archive its conversation in one step, from the arrow beside Send or with ⇧⌘↩ (Ctrl+Shift+Enter on Windows and Linux).
+- **Keep running on Windows.** The app can keep running when you close its window, with an icon in the notification area to open or quit it. Turn it on in Settings → General.
+
+### Accounts
+
+- Settings → Accounts has three new switches for each account:
+  - Turn an account off without removing it. It stops syncing and its mail is hidden, but stays on your computer.
+  - Leave an account out of All accounts. It keeps its own folders, and search still finds its mail.
+  - Turn notifications off for one account.
+- Mail you sent from another address of your account now shows as "me", with your own picture.
+
+### Reading and organizing
+
+- Mark a conversation as important, or not important, from its menus, ⌘K or with Gmail's keys: `=` or `+` for important, `-` for not important.
+- An email with two or more attachments has a Save all button that saves them all to Downloads.
+- The toolbar's More menu now has Send again, Create a task and Create an event, and shows each item's shortcut key.
+- A calendar event made from an email can now be over several days. When AI fills in the form, it takes both days from a range like "16–23 May".
+- The notices at the bottom of the window now stack, so you can still undo sending an email after you archive something or send another. ⌘Z (Ctrl+Z on Windows and Linux) undoes the newest first.
+
+### Writing
+
+- Send now asks first when a new message has no subject, when you mention an attachment that isn't there, and when you reply to everyone on an email you were Bcc'd on.
+- If a conversation already has a saved draft reply, Reply opens that draft instead of starting another.
+- If the connection to Gmail breaks while a message is being sent, the app now says it may have been sent, so you can check before sending it again.
+- A reply that couldn't be sent, or whose send was undone, no longer replaces another reply started in the same conversation meanwhile.
+- A reply's saved draft can no longer be opened, and sent a second time, while the reply is being sent.
+
+### Fixes
+
+- Reaching the end of a list in All accounts no longer makes the app stop answering.
+- A long right-click menu no longer runs off the top of the window. In a window too short for it, the menu scrolls.
+- The note above a muted conversation lines up with the AI summary and the emails below it.
+- Two files with the same name, saved to Downloads at the same moment, no longer replace each other.
+- If you change a conversation in the window while a notification button or an AI app changes it too, and Gmail refuses both changes, the conversation now goes back to how it was.
+
+### Security and privacy
+
+- On Linux, a malformed message from another program can no longer stop the app's desktop notifications or make it use up memory.
+- The libraries the app uses for network connections and for unpacking updates are up to date.
+
 ## 0.7.0-beta.6
 
 ### New

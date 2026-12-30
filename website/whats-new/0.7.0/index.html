@@ -6,7 +6,7 @@
     <title>What's new in Mailboat 0.7.0</title>
     <meta
       name="description"
-      content="Unsubscribe in one click, a list of your subscriptions, contact photos, a Move to menu, tasks and events from emails, importing from Apple Mail, and more in Mailboat 0.7.0."
+      content="Unsubscribe in one click, a list of your subscriptions, contact photos, a Move to menu, tasks and events from emails, emoji reactions, a list of emails to answer, importing from Apple Mail, and more in Mailboat 0.7.0."
     />
     <meta name="color-scheme" content="light dark" />
     <link rel="icon" href="../../images/icon.svg" type="image/svg+xml" />
@@ -27,7 +27,8 @@
       <p class="lead">
         Leave mailing lists in one click, see the mailing lists you get mail from in one place, see
         people's photos next to their mail, file a conversation in one step, turn an email into a
-        task or a calendar event, and bring your old mail over from Apple Mail.
+        task or a calendar event, react with an emoji, find the emails that still need an answer,
+        and bring your old mail over from Apple Mail.
       </p>
 
       <h2>Unsubscribe in one click</h2>
@@ -117,16 +118,91 @@
         Right-click an email and choose Create an event… to add it to the Google Calendar of the
         account the email is in. The form starts with the email's subject, people and text. Apple
         Intelligence, Claude or ChatGPT can suggest the title, time and place. The people are listed
-        as guests, and are only invited if you check Invite.
+        as guests, and are only invited if you check Invite. An event can be over several days.
       </p>
       <figure>
         <img
           src="event.webp"
           width="1512"
-          height="920"
+          height="1040"
           alt="The New event form over a dentist's reminder: the title, day and time filled in with Apple Intelligence, the guest, and Add to Calendar."
         />
       </figure>
+
+      <h2>To Reply and Waiting</h2>
+      <p>
+        To Reply, in the sidebar, lists recent questions from people you've written to that you
+        haven't answered after 3 days. Waiting lists questions you sent that have no answer after 5
+        days. The Inbox marks the ones to answer with "Needs reply". You can dismiss any of them
+        from the open conversation, or turn either list off in Settings → Viewing.
+      </p>
+      <figure>
+        <img
+          src="to-reply.webp"
+          width="1512"
+          height="728"
+          alt="An email with a question from 4 days ago, with a line above it: Needs a reply, and a No reply needed button."
+        />
+      </figure>
+
+      <h2>Emoji reactions</h2>
+      <p>
+        Gmail's emoji reactions show on the email they answer, with who sent each, instead of as
+        emails of their own. To send one, use the smiley beside Reply, or click someone else's
+        reaction to add the same one. Everyone on the email sees it, and Undo takes it back until
+        it's sent.
+      </p>
+      <figure>
+        <img
+          src="reactions.webp"
+          width="1512"
+          height="742"
+          alt="Two emoji reactions under an email, and the smiley's menu of emojis open on the next one."
+        />
+      </figure>
+
+      <h2>Suspicious mail</h2>
+      <p>
+        A warning shows above an email whose sender's address imitates one you know, or whose link
+        goes to a different site than it says. You can report the email as spam from there, or
+        dismiss the warning.
+      </p>
+      <figure>
+        <img
+          src="suspicious.webp"
+          width="1512"
+          height="800"
+          alt="A red warning above an email whose sender's address imitates a client's, with Report spam and Dismiss."
+        />
+      </figure>
+
+      <h2>Find in a conversation</h2>
+      <p>
+        Press ⌘F (Ctrl+F on Windows and Linux) to find text in the open conversation. It searches
+        the closed emails too, and opens one when you get to a match there.
+      </p>
+      <figure>
+        <img
+          src="find.webp"
+          width="1512"
+          height="1312"
+          alt="The find bar over a conversation: one match is marked in the open email, and a closed email says it has 1 match."
+        />
+      </figure>
+
+      <h2>Notification buttons</h2>
+      <p>
+        A new-mail notification about one conversation has buttons to archive it, mark it as read or
+        reply. On Windows, clicking the notification now opens the conversation too.
+      </p>
+
+      <h2>More control over each account</h2>
+      <p>
+        Settings → Accounts has three new switches for each account. Turn an account off without
+        removing it: it stops syncing and its mail is hidden, but stays on your computer. Leave an
+        account out of All accounts: it keeps its own folders, and search still finds its mail. Or
+        turn off notifications for just that account.
+      </p>
 
       <h2>Import from Apple Mail</h2>
       <p>
@@ -156,6 +232,36 @@
 
       <h2>Smaller changes</h2>
       <ul>
+        <li>
+          Send a reply or forward and archive its conversation in one step, from the arrow beside
+          Send or with ⇧⌘↩ (Ctrl+Shift+Enter on Windows and Linux).
+        </li>
+        <li>
+          Send asks first when a new message has no subject, when you mention an attachment that
+          isn't there, and when you reply to everyone on an email you were Bcc'd on.
+        </li>
+        <li>An email with two or more attachments has a Save all button.</li>
+        <li>
+          Mark a conversation as important, or not important, from its menus, in ⌘K, or with Gmail's
+          keys: = or + for important, - for not important.
+        </li>
+        <li>
+          Notices at the bottom of the window now stack, so each keeps its own Undo. ⌘Z (Ctrl+Z on
+          Windows and Linux) undoes the newest first.
+        </li>
+        <li>
+          On Windows, the app can keep running when you close its window, with an icon in the
+          notification area. Turn it on in Settings → General.
+        </li>
+        <li>
+          The toolbar's More menu has Send again, Create a task and Create an event, and shows each
+          item's shortcut key.
+        </li>
+        <li>Mail you sent from another address of your account shows as "me".</li>
+        <li>
+          If the connection to Gmail breaks while a message is being sent, the app says it may have
+          been sent, so you can check before sending it again.
+        </li>
         <li>
           This page opens in the app: from the update notice's What's new, Settings → About, the
           Help menu and ⌘K. After an update, the app shows it once when it starts. You can turn that
