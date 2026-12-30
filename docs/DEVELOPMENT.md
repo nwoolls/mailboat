@@ -110,6 +110,10 @@ Newer features to try in the demo:
 - **Events.** Right-click "Reminder: your cleaning on Thursday" and choose
   Create an event…. It goes on the demo's own calendar. Adding, Undo and the
   line on the email work; Open event says there's nothing to open.
+- **The notification area (Windows).** Turn on Settings → General → "Keep
+  running when the window closes". The icon appears, with a dot while the
+  demo has unread mail. Closing the window hides it, and the "still running"
+  notification shows once each time the demo runs.
 - **The update notice.** About 20 seconds after the demo opens, if Settings
   → About → "Check for updates automatically" is on (it is at first), the
   notice offers an update; "Check for updates" offers it at any time. The

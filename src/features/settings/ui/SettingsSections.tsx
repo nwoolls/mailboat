@@ -280,9 +280,10 @@ export function PrivacySection({ onSelect }: { onSelect: (section: SettingsSecti
 }
 
 /**
- * The settings kept by the operating system: Open at login
- * (`openAtLoginRow`) and which app opens `mailto:` links
- * (`defaultMailAppRow`). Each row shows once the system has answered.
+ * How the app runs next to the system. Open at login (`openAtLoginRow`) and
+ * which app opens `mailto:` links (`defaultMailAppRow`) are kept by the
+ * system, and each row shows once it has answered. Keep running when the
+ * window closes is the app's own setting, on Windows only.
  * Open at login is hidden where it isn't offered; Default email reader
  * always shows, saying so where it isn't.
  */
@@ -294,7 +295,10 @@ function SystemGroup() {
   const descriptionId = useId();
   const loginRow = login && openAtLoginRow(login);
   const mailAppRow = mailApp && defaultMailAppRow(mailApp);
-  if (!loginRow && !mailAppRow) return null;
+  const settings = useAppSettings().data;
+  const save = useSaveAppSettings();
+  const keepRunning = PLATFORM === "windows" && settings;
+  if (!loginRow && !mailAppRow && !keepRunning) return null;
   return (
     <Group title="System">
       {loginRow && (
@@ -316,6 +320,20 @@ function SystemGroup() {
                   }),
               })
             }
+          />
+        </Row>
+      )}
+      {keepRunning && (
+        <Row
+          label="Keep running when the window closes"
+          description="Mail and notifications keep coming. Its icon stays in the notification area."
+          descriptionId={`${descriptionId}-running`}
+        >
+          <Toggle
+            label="Keep running when the window closes"
+            describedBy={`${descriptionId}-running`}
+            on={keepRunning.keepRunning}
+            onChange={(on) => save.mutate({ ...keepRunning, keepRunning: on })}
           />
         </Row>
       )}

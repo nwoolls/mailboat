@@ -512,6 +512,8 @@ async fn delete_everything(
     let defaults = AppSettings::default();
     crate::theme::apply(app, defaults.theme);
     crate::dock::set_icon(app, crate::app_icon::png(defaults.app_icon.as_deref()));
+    #[cfg(windows)]
+    crate::tray::follow(app, defaults.keep_running);
     Ok(())
 }
 
@@ -2579,6 +2581,8 @@ pub fn settings_set(
     )?;
     crate::theme::apply(&app, settings.theme);
     crate::dock::set_icon(&app, crate::app_icon::png(settings.app_icon.as_deref()));
+    #[cfg(windows)]
+    crate::tray::follow(&app, settings.keep_running);
     Ok(())
 }
 

@@ -1297,6 +1297,12 @@ export type AppSettings_Deserialize = {
 	taskApp?: TaskApp | null,
 	/**  Mail that needs a reply and mail waiting on one (`nudges`). */
 	nudges?: NudgeSettings,
+	/**
+	 *  Closing the window keeps the app running, with an icon in the
+	 *  notification area. Only on Windows: macOS always does, in the Dock,
+	 *  and on Linux closing the window quits.
+	 */
+	keepRunning?: boolean,
 };
 
 export type AppSettings_Serialize = {
@@ -1367,6 +1373,12 @@ export type AppSettings_Serialize = {
 	taskApp: TaskApp | null,
 	/**  Mail that needs a reply and mail waiting on one (`nudges`). */
 	nudges: NudgeSettings,
+	/**
+	 *  Closing the window keeps the app running, with an icon in the
+	 *  notification area. Only on Windows: macOS always does, in the Dock,
+	 *  and on Linux closing the window quits.
+	 */
+	keepRunning: boolean,
 };
 
 /**  What applying a rule to mail already received changed. */
