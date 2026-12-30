@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 /**
  * `scripts/paid-client.sh pick` (the release workflow): the channel, and the
- * channel's Polar store passed on to the build through GITHUB_ENV.
+ * channel's store passed on to the build through GITHUB_ENV.
  */
 const script = resolve(__dirname, "paid-client.sh");
 const dirs: string[] = [];
@@ -14,37 +14,37 @@ afterEach(() => {
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
 
-const ORG = "00000000-0000-4000-8000-000000000000";
-const BETA_ORG = "11111111-1111-4111-8111-111111111111";
+const PRODUCT = "1000";
+const BETA_PRODUCT = "1001";
 
-/** What the stand-in for Polar answers (null: it can't be reached). */
-interface Polar {
+/** What the stand-in for the checkout page answers (null: it can't be reached). */
+interface Page {
   answer?: string | null;
 }
 
-const product = (every: string, cents: unknown, extra = {}, price = {}) => ({
-  visibility: "public",
-  is_archived: false,
-  recurring_interval: every,
-  recurring_interval_count: 1,
-  prices: [
-    {
-      amount_type: "fixed",
-      price_currency: "usd",
-      price_amount: cents,
-      is_archived: false,
-      ...price,
-    },
-  ],
-  ...extra,
+/** The checkout page, with what the script reads as Freemius writes it. */
+const checkoutPage = (pricing: unknown, currency = "usd") => {
+  const attribute = (name: string, value: string) =>
+    `<b ng-init="context.${name} = ${value.replaceAll('"', "&quot;")}"></b>\n`;
+  return (
+    "<html>\n" +
+    attribute("currency", `'${currency}'`) +
+    attribute("currencySymbol", "'$'") +
+    // Near misses, which the page has too.
+    attribute("pricingItemsByCurrencyAndLicenses", '{"usd":{"3":{"monthly_price":99}}}') +
+    attribute("pricing", JSON.stringify(pricing)) +
+    "</html>"
+  );
+};
+const prices = (monthly: unknown, yearly: unknown, plan: unknown = "1") => ({
+  plan_id: plan,
+  licenses: 3,
+  monthly_price: monthly,
+  annual_price: yearly,
+  lifetime_price: null,
 });
-const answer = (organization: string, products: unknown[]) =>
-  JSON.stringify({ organization: { id: organization }, products });
 
-const usualAnswer = (organization: string) =>
-  answer(organization, [product("month", 300), product("year", 3050)]);
-
-function pick(env: Record<string, string>, polar: Polar = {}, githubEnvPath?: string) {
+function pick(env: Record<string, string>, checkout: Page = {}, githubEnvPath?: string) {
   const dir = mkdtempSync(join(tmpdir(), "paid-client-"));
   dirs.push(dir);
   const output = join(dir, "output");
@@ -56,9 +56,10 @@ function pick(env: Record<string, string>, polar: Polar = {}, githubEnvPath?: st
   const asked = join(dir, "asked");
   const reply = join(dir, "reply");
   writeFileSync(asked, "");
-  const stable = env.GITHUB_REF_NAME === "v1.0.0" && env.GITHUB_EVENT_NAME === "push";
-  const usual = usualAnswer(stable ? ORG : BETA_ORG);
-  if (polar.answer !== null) writeFileSync(reply, polar.answer ?? usual);
+  // The page of whichever plan the build's channel links to.
+  const plan = env.GITHUB_REF_NAME === "v1.0.0" && env.GITHUB_EVENT_NAME === "push" ? "1" : "2";
+  const usual = checkoutPage(prices(3, 30.5, plan));
+  if (checkout.answer !== null) writeFileSync(reply, checkout.answer ?? usual);
   writeFileSync(
     join(dir, "curl"),
     `#!/bin/sh\nfor a; do [ "$last" = -o ] && out=$a; last=$a; done\nprintf '%s' "$a" >"${asked}"\nexec cp "${reply}" "$out"\n`,
@@ -83,23 +84,22 @@ function pick(env: Record<string, string>, polar: Polar = {}, githubEnvPath?: st
 }
 
 const stableTag = { GITHUB_EVENT_NAME: "push", GITHUB_REF_TYPE: "tag", GITHUB_REF_NAME: "v1.0.0" };
+const CHECKOUT = "https://checkout.freemius.com/app/1000/plan/1/?trial=free";
+const BETA_CHECKOUT = "https://checkout.freemius.com/app/1001/plan/2/?trial=free";
 const store = {
-  PAID_POLAR_ORGANIZATION: ORG,
-  PAID_POLAR_CHECKOUT: "https://buy.polar.example/polar_cl_stable",
-  PAID_POLAR_PORTAL: "https://polar.example/store/portal",
-  BETA_PAID_POLAR_ORGANIZATION: BETA_ORG,
-  BETA_PAID_POLAR_API: "https://sandbox-api.polar.example",
-  BETA_PAID_POLAR_CHECKOUT:
-    "https://sandbox-api.polar.example/v1/checkout-links/polar_cl_beta/redirect",
-  BETA_PAID_POLAR_PORTAL: "https://sandbox.polar.example/store/portal",
+  PAID_STORE_PRODUCT: PRODUCT,
+  PAID_STORE_CHECKOUT: CHECKOUT,
+  PAID_STORE_PORTAL: "https://customers.example/store/1",
+  BETA_PAID_STORE_PRODUCT: BETA_PRODUCT,
+  BETA_PAID_STORE_CHECKOUT: BETA_CHECKOUT,
+  BETA_PAID_STORE_PORTAL: "https://customers.example/store/2",
 };
 const betaEnv =
-  `PAID_POLAR_ORGANIZATION=${BETA_ORG}\n` +
-  "PAID_POLAR_API=https://sandbox-api.polar.example\n" +
-  "PAID_POLAR_CHECKOUT=https://sandbox-api.polar.example/v1/checkout-links/polar_cl_beta/redirect\n" +
-  "PAID_POLAR_PORTAL=https://sandbox.polar.example/store/portal\n" +
-  "PAID_POLAR_MONTHLY_PRICE=3\n" +
-  "PAID_POLAR_YEARLY_PRICE=30.50\n";
+  `PAID_STORE_PRODUCT=${BETA_PRODUCT}\n` +
+  `PAID_STORE_CHECKOUT=${BETA_CHECKOUT}\n` +
+  "PAID_STORE_PORTAL=https://customers.example/store/2\n" +
+  "PAID_STORE_MONTHLY_PRICE=3\n" +
+  "PAID_STORE_YEARLY_PRICE=30.50\n";
 
 describe("paid-client.sh pick", () => {
   it("passes the stable channel's store to a stable tag's build", () => {
@@ -107,13 +107,13 @@ describe("paid-client.sh pick", () => {
     expect(r.status).toBe(0);
     expect(r.output).toBe("channel=stable\n");
     expect(r.env).toBe(
-      `PAID_POLAR_ORGANIZATION=${ORG}\n` +
-        "PAID_POLAR_CHECKOUT=https://buy.polar.example/polar_cl_stable\n" +
-        "PAID_POLAR_PORTAL=https://polar.example/store/portal\n" +
-        "PAID_POLAR_MONTHLY_PRICE=3\n" +
-        "PAID_POLAR_YEARLY_PRICE=30.50\n",
+      `PAID_STORE_PRODUCT=${PRODUCT}\n` +
+        `PAID_STORE_CHECKOUT=${CHECKOUT}\n` +
+        "PAID_STORE_PORTAL=https://customers.example/store/1\n" +
+        "PAID_STORE_MONTHLY_PRICE=3\n" +
+        "PAID_STORE_YEARLY_PRICE=30.50\n",
     );
-    expect(r.asked).toBe("https://api.polar.sh/v1/customer-portal/organizations/store");
+    expect(r.asked).toBe(CHECKOUT);
   });
 
   it("passes the beta channel's store, under the build's names, to a beta tag's build", () => {
@@ -121,9 +121,7 @@ describe("paid-client.sh pick", () => {
     expect(r.status).toBe(0);
     expect(r.output).toBe("channel=beta\n");
     expect(r.env).toBe(betaEnv);
-    expect(r.asked).toBe(
-      "https://sandbox-api.polar.example/v1/customer-portal/organizations/store",
-    );
+    expect(r.asked).toBe(BETA_CHECKOUT);
   });
 
   it("passes the beta channel's store to a run started by hand, even on a stable tag", () => {
@@ -132,7 +130,7 @@ describe("paid-client.sh pick", () => {
     expect(r.output).toBe("channel=beta\n");
     expect(r.env).toBe(betaEnv);
     // Never the other channel's.
-    expect(r.env).not.toContain(ORG);
+    expect(r.env).not.toContain(CHECKOUT);
   });
 
   it("passes nothing when the channel has no store", () => {
@@ -146,103 +144,90 @@ describe("paid-client.sh pick", () => {
     const r = pick({
       ...stableTag,
       ...store,
-      PAID_POLAR_PORTAL: "https://polar.example/p\nOTHER=1",
+      PAID_STORE_PORTAL: "https://customers.example/p\nOTHER=1",
     });
     expect(r.status).toBe(1);
     expect(r.env).toBe("");
   });
 
-  it("asks Polar for the price only with the organization, the checkout and the portal", () => {
-    for (const missing of ["ORGANIZATION", "CHECKOUT", "PORTAL"]) {
-      const r = pick({ ...stableTag, ...store, [`PAID_POLAR_${missing}`]: "" });
+  it("reads the price only with the product and the checkout", () => {
+    for (const missing of ["PRODUCT", "CHECKOUT"]) {
+      const r = pick({ ...stableTag, ...store, [`PAID_STORE_${missing}`]: "" });
       expect(r.status, missing).toBe(0);
       expect(r.asked, missing).toBe("");
       expect(r.env, missing).not.toContain("PRICE");
     }
   });
 
-  it("takes the one public price of each kind, in US dollars", () => {
-    const r = pick(
-      { ...stableTag, ...store },
-      {
-        answer: answer(ORG, [
-          product("month", 305),
-          product("year", 3000),
-          product("year", 9900, { is_archived: true }),
-          product("year", 9900, { visibility: "private" }),
-          product("month", 9900, { recurring_interval_count: 3 }),
-          product("month", 9900, {}, { price_currency: "eur" }),
-          product("month", 9900, {}, { is_archived: true }),
-        ]),
-      },
-    );
-    expect(r.log).not.toContain("couldn't");
-    expect(r.env).toContain("PAID_POLAR_MONTHLY_PRICE=3.05\nPAID_POLAR_YEARLY_PRICE=30\n");
+  it("writes a price in dollars, with cents only when there are some", () => {
+    for (const [monthly, yearly, says] of [
+      [3, 30, "PAID_STORE_MONTHLY_PRICE=3\nPAID_STORE_YEARLY_PRICE=30\n"],
+      [3.05, 30.1, "PAID_STORE_MONTHLY_PRICE=3.05\nPAID_STORE_YEARLY_PRICE=30.10\n"],
+      // Amounts that aren't exact in binary.
+      [8.29, 1.15, "PAID_STORE_MONTHLY_PRICE=8.29\nPAID_STORE_YEARLY_PRICE=1.15\n"],
+    ] as const) {
+      const r = pick({ ...stableTag, ...store }, { answer: checkoutPage(prices(monthly, yearly)) });
+      expect(r.log).not.toContain("couldn't");
+      expect(r.env).toContain(says);
+    }
   });
 
-  it("stops, writing nothing, when Polar doesn't give one price of each kind", () => {
-    const cases: [string, Polar][] = [
+  it("stops, writing nothing, when the page doesn't give one price of each kind", () => {
+    const usual = checkoutPage(prices(3, 30));
+    const cases: [string, Page][] = [
       ["unreachable", { answer: null }],
-      ["not JSON", { answer: "<html>" }],
-      [
-        "another store",
-        { answer: answer(BETA_ORG, [product("month", 300), product("year", 3000)]) },
-      ],
-      ["no yearly price", { answer: answer(ORG, [product("month", 300)]) }],
-      [
-        "two monthly products at the same price",
-        {
-          answer: answer(ORG, [
-            product("month", 300),
-            product("month", 300),
-            product("year", 3000),
-          ]),
-        },
-      ],
-      ["two answers", { answer: usualAnswer(ORG) + usualAnswer(ORG) }],
-      ...[-300, 300.5, 0, "300", null].map((cents): [string, Polar] => [
-        `a price of ${JSON.stringify(cents)}`,
-        { answer: answer(ORG, [product("month", cents), product("year", 3000)]) },
+      ["another page", { answer: "<html>Sign in</html>" }],
+      ["two plans", { answer: usual + usual }],
+      ["not US dollars", { answer: checkoutPage(prices(3, 30), "eur") }],
+      ["another plan's price", { answer: checkoutPage(prices(3, 30, "2")) }],
+      ["no plan with the price", { answer: checkoutPage(prices(3, 30, null)) }],
+      ["no yearly price", { answer: checkoutPage(prices(3, null)) }],
+      ...[-3, 3.005, 0, 0.000000001, "3", null].map((price): [string, Page] => [
+        `a price of ${JSON.stringify(price)}`,
+        { answer: checkoutPage(prices(price, 30)) },
       ]),
-      [
-        "two monthly prices",
-        {
-          answer: answer(ORG, [
-            product("month", 300),
-            product("month", 400),
-            product("year", 3000),
-          ]),
-        },
-      ],
     ];
-    for (const [name, polar] of cases) {
-      const r = pick({ ...stableTag, ...store }, polar);
+    for (const [name, page] of cases) {
+      const r = pick({ ...stableTag, ...store }, page);
       expect(r.status, name).toBe(1);
       expect(r.env, name).toBe("");
     }
-    const r = pick({ ...stableTag, ...store, PAID_POLAR_PORTAL: "https://polar.example/portal" });
-    expect(r.status).toBe(1);
-    expect(r.asked).toBe("");
+  });
+
+  it("refuses a checkout that isn't this product's own, live page", () => {
+    for (const checkout of [
+      BETA_CHECKOUT,
+      `${CHECKOUT}&sandbox=true`,
+      `${CHECKOUT}&s_ctx_ts=1&s_ctx_secure=made-up`,
+      "https://checkout.freemius.com.example/app/1000/plan/1/",
+      "https://checkout.freemius.com/app/1000/",
+      "https://checkout.freemius.com/app/1000/plan/1/other",
+    ]) {
+      const r = pick({ ...stableTag, ...store, PAID_STORE_CHECKOUT: checkout });
+      expect(r.status, checkout).toBe(1);
+      expect(r.asked, checkout).toBe("");
+      expect(r.env, checkout).toBe("");
+    }
   });
 
   it("fails when it can't pass the store to the build", () => {
     const r = pick({ ...stableTag, ...store }, {}, "/nonexistent-dir/env");
     expect(r.status).toBe(1);
     expect(r.log).toContain("couldn't pass the store to the build");
-    expect(r.log).not.toContain("PAID_POLAR_ORGANIZATION set");
+    expect(r.log).not.toContain("PAID_STORE_PRODUCT set");
   });
 });
 
 describe("release.yml", () => {
-  it("gives every build job's pick step both channels' Polar settings", () => {
+  it("gives every build job's pick step both channels' store settings", () => {
     const workflow = readFileSync(resolve(__dirname, "../.github/workflows/release.yml"), "utf8");
     const steps = workflow.split("- name: ").filter((s) => s.startsWith("Pick the paid client"));
     expect(steps).toHaveLength(3);
     for (const step of steps) {
       expect(step).toContain("run: scripts/paid-client.sh pick");
-      for (const name of ["ORGANIZATION", "API", "CHECKOUT", "PORTAL"]) {
+      for (const name of ["PRODUCT", "CHECKOUT", "PORTAL"]) {
         for (const prefix of ["", "BETA_"]) {
-          const v = `${prefix}PAID_POLAR_${name}`;
+          const v = `${prefix}PAID_STORE_${name}`;
           expect(step).toContain(`${v}: \${{ vars.${v} }}`);
         }
       }

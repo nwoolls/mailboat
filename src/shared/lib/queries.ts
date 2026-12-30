@@ -238,7 +238,7 @@ export function useActivateLicense() {
   });
 }
 
-/** Frees this computer's place on the license with Polar, then forgets it here. */
+/** Frees this computer's place on the license with the store, then forgets it here. */
 export function useDeactivateLicense() {
   const qc = useQueryClient();
   return useMutation({

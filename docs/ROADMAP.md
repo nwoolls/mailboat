@@ -4133,11 +4133,23 @@ accounts on both routes in one app), `docs/PAID.md` is newer.*
       the update, so Install no longer stops for it. Never shown on the free
       route. In the demo: `MAILBOAT_DEMO_PAID=update`. Left: the first
       rotation)*
-- [ ] Polar store: monthly and yearly (yearly discounted), license keys
+- [ ] The store (Freemius since 2026-12-30, Polar before): monthly and
+      yearly (yearly discounted), license keys
       for up to 3 devices, any number of accounts, a 14-day trial with no
       card, and 100% discount codes for free licenses (owner, friends,
       testers). A sandbox purchase first, which also confirms a fully
       discounted subscription keeps its key; price decided then
+- [ ] Move the subscription from Polar to Freemius *(owner, 2026-12-30)*.
+      `mail_core::license::freemius` replaces Polar's module, the release
+      workflow's variables are `PAID_STORE_*`, the price is read from
+      Freemius's checkout page, and the key screen says the key comes by
+      email. Where other items in this milestone name Polar, read Freemius,
+      except in notes on what was tried in Polar's sandbox. *(2026-12-30:
+      built, and the license code ran against Freemius's sandbox with a
+      trial's key and a paid one. Left: what a key says after a cancellation,
+      a refund, a failed payment and a trial's end, a 100% code, a second
+      trial and the customer portal (`docs/PAID.md` → Moving to Freemius),
+      then trying the whole route in the app)*
 - [x] Keep what is specific to Polar in one module, so the store can be
       replaced if Polar can't be used *(owner, 2026-12-28)*. Nothing changes
       on screen. What a move to another store still takes is in
@@ -7402,6 +7414,16 @@ the way, and one bug in the app caused flaky failures; all three are in
         this file, and without the key two of its tests fail every time (8
         of 8). The file passed 45 of 45 (5 repeats) and 9 of 9 on the
         slowed page.
+- [ ] `subscription-ended.spec.ts`: "without a checkout in this build,
+      there's no subscribing again" (line 140).
+      - 2026-12-30, local run on branch `freemius-store` with
+        `check:quick` running beside it: after the click on Renew, the
+        store's page was never asked for within 15 s (`license_open:portal`
+        wasn't among the recorded calls). The branch only changes the
+        store's name in this test and its banner. Not reproduced: it then
+        passed 25 runs of 25 on its own and 20 of 20 on the slowed page. The
+        failed run's trace wasn't kept, so the cause isn't known: keep it
+        next time.
 
 ## Bug backlog
 

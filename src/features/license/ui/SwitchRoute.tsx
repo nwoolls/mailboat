@@ -46,7 +46,7 @@ export function SwitchRoute({
   onClose,
 }: {
   to: Route;
-  /** Opened by Start free trial: Continue opens Polar's checkout. */
+  /** Opened by Start free trial: Continue opens the store's checkout. */
   trial?: boolean;
   resume?: boolean;
   onClose: () => void;
@@ -134,7 +134,7 @@ export function SwitchRoute({
     switching.mutate();
   };
   // A key still being checked would decide the license after the dialog
-  // closed, so the dialog stays until Polar answers.
+  // closed, so the dialog stays until the store answers.
   const activating = useIsMutating({ mutationKey: ACTIVATE_LICENSE }) > 0;
   const busy = switching.isPending || activating;
 

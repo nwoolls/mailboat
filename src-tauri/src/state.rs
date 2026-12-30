@@ -114,7 +114,7 @@ pub struct AppState {
     /// Demo mode started like a first launch (`DEMO_PAID=first-run`): no
     /// accounts at first, and each sign-in adds the next demo account.
     pub demo_first_run: bool,
-    /// Demo mode's stand-in for Polar, which asks nothing of anyone
+    /// Demo mode's stand-in for the store, which asks nothing of anyone
     /// (`crate::license::DemoLicense`).
     pub demo_license: Option<Arc<crate::license::DemoLicense>>,
     /// Demo mode as a copy whose paid client Google no longer accepts

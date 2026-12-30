@@ -55,7 +55,7 @@ export function RouteStage({
   price: LicensePrice | null;
   onChoose: (route: Route) => void;
   /**
-   * Starts a trial: opens Polar's checkout, then asks for the key. None in
+   * Starts a trial: opens the store's checkout, then asks for the key. None in
    * a build without the checkout's address, which only takes a key.
    */
   onTrial: (() => void) | null;

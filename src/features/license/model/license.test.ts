@@ -39,17 +39,17 @@ describe("isLicensed", () => {
 });
 
 describe("activationError", () => {
-  it("says Polar can't be reached in words, not the network error", () => {
+  it("says Freemius can't be reached in words, not the network error", () => {
     const e = new IpcError({
       kind: "network",
       message: "network error: error sending request",
     });
     expect(activationError(e)).toBe(
-      "Can’t reach Polar right now. Check your connection, then try again.",
+      "Can’t reach Freemius right now. Check your connection, then try again.",
     );
   });
 
-  it("passes Polar's refusals and other problems on as they are", () => {
+  it("passes Freemius's refusals and other problems on as they are", () => {
     const refused = new IpcError({
       kind: "license",
       message: "This license key wasn't recognized.",
@@ -81,24 +81,24 @@ describe("licenseStatus", () => {
   const dec = (d: number) =>
     new Date(2026, 11, d).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 
-  it("says when Polar last answered an active license", () => {
+  it("says when Freemius last answered an active license", () => {
     expect(licenseStatus(at({}), now)).toMatchObject({
       tone: "ok",
       label: "Active",
       needsKey: false,
     });
-    expect(licenseStatus(at({}), now).text).toBe("Checked with Polar today.");
+    expect(licenseStatus(at({}), now).text).toBe("Checked with Freemius today.");
     const yesterday = new Date(2026, 11, 16, 23, 0).getTime();
     expect(licenseStatus(at({ checkedAt: yesterday }), now).text).toBe(
-      "Checked with Polar yesterday.",
+      "Checked with Freemius yesterday.",
     );
     const earlier = new Date(2026, 11, 14, 8, 0).getTime();
     expect(licenseStatus(at({ checkedAt: earlier }), now).text).toBe(
-      `Checked with Polar on ${dec(14)}.`,
+      `Checked with Freemius on ${dec(14)}.`,
     );
   });
 
-  it("says how long the app keeps working while Polar can't be reached or says no", () => {
+  it("says how long the app keeps working while Freemius can't be reached or says no", () => {
     const offline = licenseStatus(at({ state: "unverified" }), now);
     expect(offline).toMatchObject({ tone: "warn", label: "Active", needsKey: false });
     expect(offline.text).toContain(`until ${dec(24)}`);
@@ -125,12 +125,12 @@ describe("licenseStatus", () => {
       expect(own(state).text).toContain("Your accounts don’t use this license.");
       expect(`${own(state).label} ${own(state).text}`).not.toMatch(/paused|until/i);
     }
-    // Why still differs: Polar can't be reached, or doesn't accept the key.
-    expect(own("unverified").text).toContain("Can’t reach Polar");
+    // Why still differs: Freemius can't be reached, or doesn't accept the key.
+    expect(own("unverified").text).toContain("Can’t reach Freemius");
     expect(own("ended").label).toBe("Not confirmed");
     expect(own("ended").text).toContain("hasn’t confirmed the license for 7 days");
     expect(own("endedRefused").label).toBe("Ended");
-    expect(licenseStatus(at({}), now, false).text).toBe("Checked with Polar today.");
+    expect(licenseStatus(at({}), now, false).text).toBe("Checked with Freemius today.");
   });
 });
 
@@ -189,7 +189,7 @@ describe("endedBanner", () => {
   it("says why sync stopped", () => {
     expect(endedBanner(info("endedRefused"), paid)?.title).toBe("Your subscription has ended");
     expect(endedBanner(info("none"), paid)?.title).toBe("No license on this computer");
-    // Not a refusal: Polar hasn't answered for 7 days, so it may come back.
+    // Not a refusal: Freemius hasn't answered for 7 days, so it may come back.
     const unconfirmed = endedBanner(info("ended"), paid);
     expect(unconfirmed?.title).toBe("Can’t confirm your subscription");
     expect(unconfirmed?.text).toMatch(/paused until it does/);
@@ -232,7 +232,7 @@ describe("switchProgress", () => {
 });
 
 describe("covers", () => {
-  it("says the limit Polar gave, and nothing without one", () => {
+  it("says the limit Freemius gave, and nothing without one", () => {
     expect(covers(3)).toBe("Your license covers up to 3 computers. ");
     expect(covers(1)).toBe("Your license covers 1 computer. ");
     expect(covers(null)).toBe("");

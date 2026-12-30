@@ -78,7 +78,7 @@
  *     &paid                       a build with the paid option, no license
  *                                 yet; a key with UNKNOWN in it isn't
  *                                 recognized, one with LIMIT can't be used
- *                                 here, one with OFFLINE can't reach Polar,
+ *                                 here, one with OFFLINE can't reach Freemius,
  *                                 any other is accepted. `&checkout=0`: a
  *                                 build without the checkout's address.
  *                                 `&price`: a build that knows the price.
@@ -89,7 +89,7 @@
  *                                 sign-in says so, as syncing and saving a
  *                                 draft do in the shell
  *     &signIn=held                the sign-in waits for `__releaseSignIn()`
- *     &browser=0                  Polar's pages can't be opened
+ *     &browser=0                  Freemius's pages can't be opened
  *     &browser=held               opening one waits for `__releaseBrowser(n)`
  *   ?mode=shell                   the whole window (`Shell`) with one account
  *                                 (`&rows=1`: the demo's Inbox listed in every
@@ -1005,8 +1005,8 @@ function threadsChanged(ids: number[], what: string) {
  * `&paid`: the license as the onboarding sees it, changed by activating.
  * `&license=<state>` (shell): a paid build whose account signed in on the
  * paid route, with its license in that state (`active`, `unverified`,
- * `refused`, `ended`, `endedRefused` or `none`); `&deactivate=offline`:
- * removing this computer can't reach Polar; `&freeAccounts`: the accounts
+ * `refused`, `ended`, `endedRefused` or `none`); `&deactivate=fails`:
+ * removing this computer fails; `&freeAccounts`: the accounts
  * are on the free route (the user's own client); `&limit=<n>|none`: the computers the license
  * covers (5 by default); `&licenseUnread`: reading the license fails; `&activate=held`: an accepted key waits for
  * `window.__releaseActivate()`; `&paused`: the account's sync stopped for
@@ -1022,8 +1022,9 @@ let harnessLicense = {
     shellLicense === "unverified" || shellLicense === "refused"
       ? Date.now() + 3 * DAY
       : (null as number | null),
-  displayKey: shellLicense && shellLicense !== "none" ? "****-1F37" : (null as string | null),
-  email: shellLicense && shellLicense !== "none" ? "billing@x.example" : (null as string | null),
+  displayKey: shellLicense && shellLicense !== "none" ? "****1F37" : (null as string | null),
+  // Freemius doesn't give the buyer's address.
+  email: null,
   deviceLimit:
     shellLicense && shellLicense !== "none" && shellLimit !== "none"
       ? Number(shellLimit ?? 5)
@@ -1036,7 +1037,7 @@ let harnessLicense = {
 
 // Switching route (`route_switch`): the client the shell's accounts are on
 // (`&freeAccounts`: the user's own), and those waiting to sign in on it.
-// `&switch=offline`: Polar can't be reached to leave the license.
+// `&switch=fails`: leaving the license fails.
 let shellClient = onboardingParams.has("freeAccounts") ? "default" : "paid";
 const movingIds = new Set<number>();
 /** A made-up picture: a square of one color, as a `data:` URL. */
@@ -1121,8 +1122,7 @@ const answer = (cmd: string, args: unknown): unknown => {
           ...harnessLicense,
           state: "active",
           until: Date.now() + 7 * 86_400_000,
-          displayKey: "****-0001",
-          email: "billing@x.example",
+          displayKey: "****0001",
           deviceLimit: 3,
           checkedAt: Date.now(),
         };
@@ -1137,8 +1137,8 @@ const answer = (cmd: string, args: unknown): unknown => {
     }
     case "license_deactivate":
       record("license_deactivate");
-      if (onboardingParams.get("deactivate") === "offline")
-        throw { kind: "network", message: "network error" };
+      if (onboardingParams.get("deactivate") === "fails")
+        throw { kind: "database", message: "database error" };
       harnessLicense = {
         ...harnessLicense,
         state: "none",
@@ -1190,11 +1190,8 @@ const answer = (cmd: string, args: unknown): unknown => {
           message: "Activate a license key on this computer before signing in this way.",
         };
       if (!paid) {
-        if (onboardingParams.get("switch") === "offline")
-          throw {
-            kind: "network",
-            message: "network error: Polar couldn't be reached",
-          };
+        if (onboardingParams.get("switch") === "fails")
+          throw { kind: "database", message: "database error" };
         harnessLicense = {
           ...harnessLicense,
           state: "none",

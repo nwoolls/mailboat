@@ -790,9 +790,8 @@ export const commands = {
 	 */
 	licenseActivate: (key: string) => typedError<LicenseInfo, AppError>(__TAURI_INVOKE("license_activate", { key })),
 	/**
-	 *  Frees this computer's place on the license with the store, then forgets the
-	 *  license here. If the store can't be reached, the license stays and the
-	 *  error says so.
+	 *  Stops using the license here and gives this computer's place back to the
+	 *  store. If the store can't be reached, the watcher gives it back later.
 	 */
 	licenseDeactivate: () => typedError<LicenseInfo, AppError>(__TAURI_INVOKE("license_deactivate")),
 	/**
@@ -1057,7 +1056,7 @@ export const events = {
 };
 
 /* Constants */
-export const STORE_NAME = "Polar" as const;
+export const STORE_NAME = "Freemius" as const;
 
 /* Types */
 export type Account = {

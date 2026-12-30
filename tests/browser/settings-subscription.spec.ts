@@ -27,8 +27,8 @@ test("Subscription isn't listed without the paid option", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Subscription" })).toHaveCount(0);
 });
 
-test("Settings → Privacy names Polar only with a license here", async ({ page }) => {
-  const row = page.getByText("Polar, which sells the subscription");
+test("Settings → Privacy names Freemius only with a license here", async ({ page }) => {
+  const row = page.getByText("Freemius, which sells the subscription");
   const openPrivacy = async (query: string) => {
     await page.goto(`/tests/browser/harness.html?mode=settings&section=privacy${query}`);
     await expect(page.getByRole("heading", { name: "Leaves this computer" })).toBeVisible();
@@ -127,11 +127,11 @@ test("switching to the paid route: confirm, key, then each account signs in", as
   ]);
   await dialog.getByRole("button", { name: "Done" }).click();
   // Now on the paid route: the license, and the way back.
-  await expect(page.getByText("billing@x.example")).toBeVisible();
+  await expect(page.getByText("****0001")).toBeVisible();
   await expect(page.getByRole("button", { name: "Switch…" })).toBeVisible();
 });
 
-test("the switch can't be closed while Polar checks a key", async ({ page }) => {
+test("the switch can't be closed while Freemius checks a key", async ({ page }) => {
   await openSubscription(page, "&license=none&freeAccounts&activate=held");
   await page.getByRole("button", { name: "I have a license key" }).click();
   const dialog = page.getByRole("dialog");
@@ -147,7 +147,7 @@ test("the switch can't be closed while Polar checks a key", async ({ page }) => 
   await expect(dialog.getByRole("heading", { name: "All set" })).toBeVisible();
 });
 
-test("a free trial opens Polar's checkout as the switch goes on", async ({ page }) => {
+test("a free trial opens Freemius's checkout as the switch goes on", async ({ page }) => {
   await openSubscription(page, "&license=none&freeAccounts");
   await page.getByRole("button", { name: "Start free trial" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Continue" }).click();
@@ -198,12 +198,12 @@ test("without a project set up, switching to your own credentials sets one up fi
   expect(await switchCalls(page)).toEqual([]);
 });
 
-test("when Polar can't be reached, the switch to your own credentials waits", async ({ page }) => {
-  await openSubscription(page, "&license=active&configured&switch=offline");
+test("a switch to your own credentials that fails says so and stays put", async ({ page }) => {
+  await openSubscription(page, "&license=active&configured&switch=fails");
   await page.getByRole("button", { name: "Switch…" }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("button", { name: "Continue" }).click();
-  await expect(dialog.getByRole("alert")).toContainText("Can’t reach Polar right now");
+  await expect(dialog.getByRole("alert")).toHaveText("database error");
   await expect(
     dialog.getByRole("heading", { name: "Use your own Google credentials?" }),
   ).toBeVisible();
@@ -230,7 +230,7 @@ test("a switch finished later picks up where it was left", async ({ page }) => {
   await expect(page.getByText(/still needs to sign in/)).toHaveCount(0);
 });
 
-test("without a limit from Polar, the page names no number", async ({ page }) => {
+test("without a limit from Freemius, the page names no number", async ({ page }) => {
   await openSubscription(page, "&license=active&limit=none");
   await expect(page.getByText(/^Sync and sending pause here/)).toBeVisible();
   await expect(page.getByText(/covers/)).toHaveCount(0);
@@ -247,20 +247,18 @@ test("a computer can't be removed while a new key is being checked", async ({ pa
   await page.evaluate(() =>
     (window as unknown as { __releaseActivate: () => void }).__releaseActivate(),
   );
-  await expect(page.getByText("Checked with Polar today.")).toBeVisible();
+  await expect(page.getByText("Checked with Freemius today.")).toBeVisible();
   await expect(remove).toBeEnabled();
 });
 
-test("an active license shows who it's for, its key, its limit and Polar's page", async ({
-  page,
-}) => {
+test("an active license shows its key, its limit and Freemius's page", async ({ page }) => {
   await openSubscription(page, "&license=active");
-  await expect(page.getByText("Checked with Polar today.")).toBeVisible();
-  await expect(page.getByText("billing@x.example")).toBeVisible();
-  await expect(page.getByText("****-1F37")).toBeVisible();
+  await expect(page.getByText("Checked with Freemius today.")).toBeVisible();
+  await expect(page.getByText("Licensed to")).toHaveCount(0);
+  await expect(page.getByText("****1F37")).toBeVisible();
   await expect(page.getByText(/^Your license covers up to 5 computers\./)).toBeVisible();
   await expect(page.getByRole("button", { name: "Enter a key" })).toHaveCount(0);
-  await page.getByRole("button", { name: "Open Polar" }).click();
+  await page.getByRole("button", { name: "Open Freemius" }).click();
   await expect.poll(() => order(page)).toContain("license_open:portal");
 });
 
@@ -278,23 +276,21 @@ test("a refused license takes a new key, which wakes the sync", async ({ page })
 
   await field.fill("MADE-UP-KEY");
   await page.getByRole("button", { name: "Activate" }).click();
-  await expect(page.getByText("Checked with Polar today.")).toBeVisible();
+  await expect(page.getByText("Checked with Freemius today.")).toBeVisible();
   await expect(field).toHaveCount(0);
   await expect.poll(() => order(page)).toContain("sync_now:null");
 });
 
-test("removing this computer asks first, and says when Polar can't be reached", async ({
-  page,
-}) => {
-  await openSubscription(page, "&license=active&deactivate=offline");
+test("removing this computer asks first, and says when it fails", async ({ page }) => {
+  await openSubscription(page, "&license=active&deactivate=fails");
   await page.getByRole("button", { name: /^Remove this (Mac|computer)$/ }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("button", { name: /^Remove this (Mac|computer)$/ }).click();
-  await expect(dialog).toContainText("Can’t reach Polar right now.");
+  await expect(dialog.getByRole("alert")).toHaveText("database error");
   expect(await order(page)).toContain("license_deactivate");
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await expect(dialog).toHaveCount(0);
-  await expect(page.getByText("Checked with Polar today.")).toBeVisible();
+  await expect(page.getByText("Checked with Freemius today.")).toBeVisible();
 });
 
 test("a removed computer stays on the page, ready for a key", async ({ page }) => {
@@ -308,12 +304,12 @@ test("a removed computer stays on the page, ready for a key", async ({ page }) =
   // The banner above the mail (under Settings) says it too.
   const settings = page.getByRole("region", { name: "Settings: Subscription" });
   await expect(settings.getByText("No license on this computer")).toBeVisible();
-  await expect(page.getByText("billing@x.example")).toHaveCount(0);
+  await expect(page.getByText("****1F37")).toHaveCount(0);
   await expect(settings.getByRole("button", { name: "Enter a key" })).toBeVisible();
   await expect(page.getByRole("button", { name: /^Remove this/ })).toHaveCount(0);
-  // The subscription may be fine: Polar's page is offered, not renewing.
-  await expect(settings.getByRole("button", { name: "Open Polar" })).toBeVisible();
-  await expect(settings.getByRole("button", { name: "Renew on Polar" })).toHaveCount(0);
+  // The subscription may be fine: Freemius's page is offered, not renewing.
+  await expect(settings.getByRole("button", { name: "Open Freemius" })).toBeVisible();
+  await expect(settings.getByRole("button", { name: "Renew on Freemius" })).toHaveCount(0);
 });
 
 test("the key field asks for a new key only while the page shows the old one", async ({ page }) => {
@@ -346,7 +342,7 @@ test("a key being typed stays when a check says the old license still works", as
     w.__setLicenseState("unverified");
     await w.__invalidateAll();
   });
-  await expect(page.getByText("Can’t reach Polar right now.", { exact: false })).toBeVisible();
+  await expect(page.getByText("Can’t reach Freemius right now.", { exact: false })).toBeVisible();
   await expect(page.getByLabel("License key")).toHaveValue("MADE-UP-KEY");
 });
 
@@ -360,7 +356,7 @@ test("Renew tried without luck in Settings: subscribing again opens the key fiel
   await openSubscription(page, "&license=endedRefused");
   const again = inSettings(page, "Subscribe again");
   await expect(again).toHaveCount(0);
-  await inSettings(page, "Renew on Polar").click();
+  await inSettings(page, "Renew on Freemius").click();
   await again.click();
   await expect(page.getByLabel("License key")).toBeFocused();
   expect(await switchCalls(page)).toEqual(["license_open:portal", "license_open:checkout"]);
@@ -369,19 +365,23 @@ test("Renew tried without luck in Settings: subscribing again opens the key fiel
 
 test("Subscribe again comes after the other buttons, for the keyboard too", async ({ page }) => {
   await openSubscription(page, "&license=endedRefused");
-  await inSettings(page, "Renew on Polar").click();
+  await inSettings(page, "Renew on Freemius").click();
   await expect(inSettings(page, "Subscribe again")).toBeVisible();
   const names = await page
     .getByRole("region", { name: "Settings: Subscription" })
     .getByRole("button")
     .allTextContents();
-  const from = names.indexOf("Renew on Polar");
-  expect(names.slice(from, from + 3)).toEqual(["Renew on Polar", "Enter a key", "Subscribe again"]);
+  const from = names.indexOf("Renew on Freemius");
+  expect(names.slice(from, from + 3)).toEqual([
+    "Renew on Freemius",
+    "Enter a key",
+    "Subscribe again",
+  ]);
 });
 
 test("a license that works again takes the line about subscribing again away", async ({ page }) => {
   await openSubscription(page, "&license=endedRefused");
-  await inSettings(page, "Renew on Polar").click();
+  await inSettings(page, "Renew on Freemius").click();
   await expect(inSettings(page, "Subscribe again")).toBeVisible();
   const setState = (state: string) =>
     page.evaluate(async (s) => {
@@ -393,15 +393,15 @@ test("a license that works again takes the line about subscribing again away", a
       await w.__invalidateAll();
     }, state);
   await setState("active");
-  await expect(page.getByText("Checked with Polar today.")).toBeVisible();
+  await expect(page.getByText("Checked with Freemius today.")).toBeVisible();
   await setState("endedRefused");
-  await expect(inSettings(page, "Renew on Polar")).toBeVisible();
+  await expect(inSettings(page, "Renew on Freemius")).toBeVisible();
   await expect(inSettings(page, "Subscribe again")).toHaveCount(0);
 });
 
 test("removing this computer takes the line about subscribing again away", async ({ page }) => {
   await openSubscription(page, "&license=endedRefused");
-  await inSettings(page, "Renew on Polar").click();
+  await inSettings(page, "Renew on Freemius").click();
   await expect(inSettings(page, "Subscribe again")).toBeVisible();
   await page.getByRole("button", { name: /^Remove this (Mac|computer)$/ }).click();
   await page
@@ -419,7 +419,7 @@ for (const [why, query] of [
 ] as const)
   test(`Settings has no line about subscribing again ${why}`, async ({ page }) => {
     await openSubscription(page, `&license=endedRefused${query}`);
-    await inSettings(page, "Renew on Polar").click();
+    await inSettings(page, "Renew on Freemius").click();
     await expect.poll(() => switchCalls(page)).toEqual(["license_open:portal"]);
     // Two frames, so the answer has been drawn.
     await page.evaluate(
@@ -438,7 +438,7 @@ test("a checkout the browser couldn't open says so, and can be tried again", asy
         ).__releaseBrowser(i, ok),
       [n, opened] as const,
     );
-  await inSettings(page, "Renew on Polar").click();
+  await inSettings(page, "Renew on Freemius").click();
   await expect.poll(async () => (await switchCalls(page)).length).toBe(1);
   await answer(0, true);
   const again = inSettings(page, "Subscribe again");

@@ -35,7 +35,7 @@ const THIS = IS_MAC ? "this Mac" : "this computer";
 /**
  * Settings → Subscription. On the paid route (docs/PAID.md → The license):
  * the license's state, a key to enter when there's none or it's ending,
- * Polar's page for the plan, removing this computer from the license, and
+ * The store's page for the plan, removing this computer from the license, and
  * switching to the user's own credentials. On the free route: the two
  * routes side by side, as on the first launch, with the way to switch.
  */
@@ -188,7 +188,7 @@ function LicenseGroup({
   // accepted, Cancel, or leaving Subscription, even if a check meanwhile
   // says the old license still works.
   const keyField = entering || keyWanted;
-  // Renew on Polar opened Polar's page, and the license still needs it. With
+  // "Renew" opened the store's page, and the license still needs it. With
   // no license here (this computer was removed meanwhile), nothing says so.
   const [renewing, setRenewing] = useState(false);
   const renewable = status.needsKey && info.state !== "none";
@@ -209,7 +209,7 @@ function LicenseGroup({
           >
             {status.needsKey && !keyField && (
               <>
-                {/* With no license here, Plan and billing opens Polar. */}
+                {/* With no license here, Plan and billing opens the store. */}
                 {info.portal && renewable && (
                   <Button
                     onClick={() =>
@@ -226,7 +226,7 @@ function LicenseGroup({
             )}
           </Row>
         </div>
-        {/* After the buttons, so Tab reaches it from Renew on Polar. */}
+        {/* After the buttons, so Tab reaches it from "Renew". */}
         <div role="status">
           {paid && renewing && !keyField && info.checkout && (
             <p className="-mt-1.5 px-4 pb-3.5 text-[12px] leading-relaxed text-muted">

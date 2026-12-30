@@ -2,7 +2,7 @@ import { useState } from "react";
 import { commands, type StorePage } from "../../../platform/tauri/bindings";
 import { unwrap } from "../../../platform/tauri/ipc";
 
-/** Opens Polar's page in the browser; false when it couldn't be opened. */
+/** Opens the store's page in the browser; false when it couldn't be opened. */
 export const openStore = (page: StorePage): Promise<boolean> =>
   unwrap(commands.licenseOpen(page)).then(
     () => true,
@@ -10,17 +10,17 @@ export const openStore = (page: StorePage): Promise<boolean> =>
   );
 
 /**
- * Shown once Renew on Polar was pressed: Polar's page can renew for a while
- * after a trial ends, and has nothing to press once a subscription was
- * canceled for good (docs/PAID.md → When a subscription ends). The app
- * can't tell which it is. A new subscription has a new key, so once the
+ * Shown once "Renew" was pressed: the store's page may have nothing to
+ * press, as when a subscription was canceled for good, and the app can't
+ * tell. What Freemius's page offers is still to be tried (docs/PAID.md →
+ * Moving to Freemius). A new subscription has a new key, so once the
  * checkout is open, `onKey` opens the key's field.
  */
 export function SubscribeAgain({
   noLicense = false,
   onKey,
 }: {
-  /** No license on this computer, so Polar's page was opened to look, not to renew. */
+  /** No license on this computer, so the store's page was opened to look, not to renew. */
   noLicense?: boolean;
   onKey: () => void;
 }) {

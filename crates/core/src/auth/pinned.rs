@@ -4,7 +4,7 @@
 //! `webpki-root-certs`), not the ones the operating system trusts. Someone
 //! who adds their own authority to the computer, to read the app's traffic
 //! through a proxy, can't read the paid client's secret on its way to
-//! Google, or answer a license check in Polar's place. A network that
+//! Google, or answer a license check in the store's place. A network that
 //! inspects TLS (some company networks do) stops the paid route for the
 //! same reason (owner, 2026-12-15).
 
@@ -13,7 +13,7 @@ use std::time::Duration;
 use crate::error::{CoreError, Result};
 
 /// What a request on this client says when the server's certificate comes
-/// from an authority the client doesn't trust. Google's and Polar's own
+/// from an authority the client doesn't trust. Google's and the store's own
 /// certificates come from trusted ones, so the likely cause is a network
 /// that inspects secure connections, though the app can't be sure.
 pub const UNTRUSTED_NETWORK: &str =
