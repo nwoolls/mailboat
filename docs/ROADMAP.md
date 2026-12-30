@@ -13628,7 +13628,8 @@ Releasing).*
       store emails offer one-click (which sends nothing there) and the climbing list
       offers the email kind. Tried in the demo of 0.7.0-beta.7 on the Mac,
       2026-12-30: both kinds work, from an email and from Subscriptions, and
-      the unsubscribe email lands in Sent. Not tried on a real list.)*
+      the unsubscribe email lands in Sent. The owner has also left a real
+      list with it.)*
 
 - [x] Subscriptions view, like Gmail's "Manage subscriptions" *(owner,
       2026-12-17: in 0.7.0, its own pull request after the Unsubscribe
