@@ -156,3 +156,56 @@ test("Undo of a send still works after another toast has come", async ({ page })
   );
   expect(order.filter((c) => c.startsWith("message_send"))).toEqual([]);
 });
+
+test("a send that fails says so in view, not behind newer toasts", async ({ page }) => {
+  await inbox(page);
+  await page.evaluate(() => {
+    (window as unknown as { __failSend: string }).__failSend = "No connection";
+  });
+  await page.getByRole("option").first().click();
+  await expect(page.locator("section[data-message-id]").first()).toBeVisible();
+  await page.keyboard.press("r");
+  const editor = page.getByRole("textbox", { name: "Message" });
+  await expect(editor).toBeFocused();
+  await editor.click();
+  await page.keyboard.insertText("The second option, please.");
+  await holdTime(page);
+  await page.keyboard.press("ControlOrMeta+Enter");
+  await expect(card(page, "Sending…")).toBeVisible();
+  await advance(page, 3000);
+  for (let i = 0; i < 3; i++) await archive(page);
+  await advance(page, 2000);
+  const failed = card(page, "Couldn’t send: No connection");
+  await expect(failed).toBeVisible();
+  await expect(failed).not.toHaveAttribute("inert");
+  expect(await tucked(page)).toBe(1);
+});
+
+test("z under a pointer that stays still doesn't leave the rest open", async ({ page }) => {
+  await inbox(page);
+  await holdTime(page);
+  await archive(page);
+  await archive(page);
+  await cards(page).first().hover();
+  await advance(page, 400);
+  await page.keyboard.press("z");
+  await advance(page, 400);
+  await page.keyboard.press("z");
+  await expect(cards(page)).toHaveCount(1);
+  // The pointer is above the one line left.
+  await advance(page, TOAST_MS);
+  await expect(cards(page)).toHaveCount(0);
+});
+
+test("dismissing by keyboard gives focus back", async ({ page }) => {
+  await inbox(page);
+  await archive(page);
+  await holdTime(page);
+  const before = page.locator("[data-toolbar-end] button").first();
+  await before.focus();
+  await expect(before).toBeFocused();
+  await cards(page).getByRole("button", { name: "Dismiss" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(cards(page)).toHaveCount(0);
+  await expect(before).toBeFocused();
+});

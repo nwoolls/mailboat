@@ -2,8 +2,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { accelLabel, IS_MAC } from "../lib/platform";
 import { arrange, dismissToast, newestUndo, runToast, TOAST_MS, useToasts } from "../lib/toast";
 
-export type ToastData = {
-  id: number;
+/** What's asked for; `showToast` adds the rest. */
+export type NewToast = {
   message: string;
   tone?: "error";
   /** The button. `undo` marks an Undo, which z and the system's undo key
@@ -12,10 +12,18 @@ export type ToastData = {
   /** How long it stays up, if not the usual few seconds. */
   ms?: number;
   /** Its Undo works only while it's up (what it's about happens then), so
-   *  the pointer doesn't hold it, and it's never tucked behind others. */
+   *  the pointer doesn't hold it, and it's tucked away after the others. */
   timed?: boolean;
   /** Let a long message wrap instead of being cut off with an ellipsis. */
   wrap?: boolean;
+};
+
+export type ToastData = NewToast & {
+  id: number;
+  /** Counts up with everything shown, a follow-up in place too. */
+  turn: number;
+  /** When it was shown (`performance.now()`). */
+  since: number;
 };
 
 /**
@@ -29,36 +37,41 @@ export function Toasts() {
   const toasts = useToasts();
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
-  // The last one went from under the pointer, which tells nobody it left.
-  if (toasts.length === 0 && (hovered || focused)) {
-    setHovered(false);
-    setFocused(false);
-  }
   const held = hovered || focused;
   const { back } = arrange(toasts);
   const undoKey = newestUndo(toasts)?.id;
   const listRef = useRef<HTMLDivElement>(null);
   useSlide(listRef);
-  // A toast that goes from under the pointer takes its "the pointer left"
-  // with it, which would hold the others open for good.
-  useEffect(() => {
-    if (!hovered) return;
-    const over = (e: MouseEvent) => {
-      if (!listRef.current?.contains(e.target as Node)) setHovered(false);
-    };
-    document.addEventListener("mouseover", over);
-    return () => document.removeEventListener("mouseover", over);
-  }, [hovered]);
-  // The same for the keyboard, when the button it's on goes.
+  const pointer = useRef({ x: 0, y: 0 });
+  // A toast that goes from under the pointer, or with the keyboard on it,
+  // tells nobody that they left, which would hold the others open for good.
   useEffect(() => {
     const list = listRef.current;
-    if (!focused || !list) return;
+    if (!held || !list) return;
+    const over = (e: MouseEvent) => {
+      if (!list.contains(e.target as Node)) setHovered(false);
+    };
     const gone = new MutationObserver(() => {
+      const { x, y } = pointer.current;
+      const { left, right, top, bottom, height } = list.getBoundingClientRect();
+      if (height === 0 || x < left || x > right || y < top || y > bottom) setHovered(false);
       if (!list.contains(document.activeElement)) setFocused(false);
     });
+    document.addEventListener("mouseover", over);
     gone.observe(list, { childList: true, subtree: true });
-    return () => gone.disconnect();
-  }, [focused]);
+    return () => {
+      document.removeEventListener("mouseover", over);
+      gone.disconnect();
+    };
+  }, [held]);
+  // The keyboard goes back to where it was before, when its button goes.
+  const button = useRef<Element | null>(null);
+  const cameFrom = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    if (!button.current || button.current.isConnected) return;
+    button.current = null;
+    if (document.activeElement === document.body) cameFrom.current?.focus({ preventScroll: true });
+  });
 
   return (
     <div
@@ -73,11 +86,22 @@ export function Toasts() {
         className={`relative flex max-w-[min(560px,90vw)] min-w-[min(350px,90vw)] flex-col gap-1.5 ${
           held ? "pointer-events-auto" : ""
         }`}
-        onMouseOver={() => setHovered(true)}
+        onMouseMove={(e) => (pointer.current = { x: e.clientX, y: e.clientY })}
+        onMouseOver={(e) => {
+          pointer.current = { x: e.clientX, y: e.clientY };
+          setHovered(true);
+        }}
         onMouseLeave={() => setHovered(false)}
-        onFocus={() => setFocused(true)}
+        onFocus={(e) => {
+          button.current = e.target;
+          if (!e.currentTarget.contains(e.relatedTarget))
+            cameFrom.current = e.relatedTarget as HTMLElement | null;
+          setFocused(true);
+        }}
         onBlur={(e) => {
-          if (!e.currentTarget.contains(e.relatedTarget)) setFocused(false);
+          if (e.currentTarget.contains(e.relatedTarget)) return;
+          button.current = null;
+          setFocused(false);
         }}
       >
         {toasts.map((toast) => (
@@ -87,11 +111,6 @@ export function Toasts() {
             behind={held || !back.includes(toast) ? 0 : back.length - back.indexOf(toast)}
             held={held}
             undoKey={toast.id === undoKey}
-            // Its button goes with it, and nothing says focus or the pointer left.
-            onPress={() => {
-              setFocused(false);
-              setHovered(false);
-            }}
           />
         ))}
       </div>
@@ -105,20 +124,23 @@ function Card({
   behind,
   held,
   undoKey,
-  onPress,
 }: {
   toast: ToastData;
   behind: number;
   held: boolean;
   undoKey: boolean;
-  onPress: () => void;
 }) {
   // What's left of its time, from the full time again once it says something
-  // else in place (a new object with the same ID).
-  const left = useRef({ toast, ms: toast.ms ?? TOAST_MS });
+  // else in place (a new object with the same ID). Counted from when it was
+  // asked for, not drawn, so a busy window can't offer Undo for too long.
+  const left = useRef<{ toast: ToastData; ms: number } | null>(null);
   const holding = held && !toast.timed;
   useEffect(() => {
-    if (left.current.toast !== toast) left.current = { toast, ms: toast.ms ?? TOAST_MS };
+    if (left.current?.toast !== toast)
+      left.current = {
+        toast,
+        ms: Math.max(0, (toast.ms ?? TOAST_MS) - (performance.now() - toast.since)),
+      };
     if (holding) return;
     const time = left.current;
     const from = performance.now();
@@ -158,10 +180,7 @@ function Card({
             type="button"
             className="flex shrink-0 items-center gap-1.5 rounded-md px-2 py-0.5 font-medium text-accent hover:bg-selection"
             aria-keyshortcuts={undoKey ? (IS_MAC ? "Meta+Z" : "Control+Z") : undefined}
-            onClick={() => {
-              onPress();
-              runToast(toast);
-            }}
+            onClick={() => runToast(toast)}
           >
             {toast.action.label}
             {undo && undoKey && (
@@ -175,10 +194,7 @@ function Card({
           type="button"
           aria-label="Dismiss"
           className="shrink-0 rounded-md px-1.5 py-0.5 text-content/45 hover:bg-selection hover:text-content"
-          onClick={() => {
-            onPress();
-            dismissToast(toast.id);
-          }}
+          onClick={() => dismissToast(toast.id)}
         >
           ✕
         </button>

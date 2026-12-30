@@ -1,9 +1,10 @@
 import { useSyncExternalStore } from "react";
-import type { ToastData } from "../ui/Toasts";
+import type { NewToast, ToastData } from "../ui/Toasts";
 
 /** How long a toast stays up. */
 export const TOAST_MS = 6000;
-/** The most kept at once; past it the oldest goes, unless it's `timed`. */
+/** Past this many, the oldest goes. Ones that are `timed` don't, so there can
+ *  be more of those. */
 const MOST = 8;
 /** How many show; the rest are tucked behind the top one. */
 const SHOWN = 3;
@@ -15,6 +16,7 @@ const SHOWN = 3;
  */
 let toasts: readonly ToastData[] = [];
 let seq = 0;
+let turn = 0;
 const listeners = new Set<() => void>();
 const set = (next: readonly ToastData[]) => {
   toasts = next;
@@ -30,12 +32,20 @@ const stays = (t: ToastData) => Boolean(t.timed || t.action?.undo);
  * ("Sending…" to "Message sent"), whose place and ID it takes if that's
  * still up.
  */
-export function showToast(toast: Omit<ToastData, "id">, instead?: number): number {
+export function showToast(toast: NewToast, instead?: number): number {
   const there = toasts.some((t) => t.id === instead);
-  const shown = { ...toast, id: there ? instead! : ++seq };
+  const shown = {
+    ...toast,
+    id: there ? instead! : ++seq,
+    turn: ++turn,
+    since: performance.now(),
+  };
   const next = there ? toasts.map((t) => (t.id === shown.id ? shown : t)) : [...toasts, shown];
   const kept = next.filter((t) => t === shown || stays(t) || stays(shown));
-  const oldest = kept.length > MOST ? kept.find((t) => !t.timed && t !== shown) : undefined;
+  const oldest =
+    kept.length > MOST
+      ? kept.filter((t) => !t.timed && t !== shown).toSorted((a, b) => a.turn - b.turn)[0]
+      : undefined;
   set(kept.filter((t) => t !== oldest));
   return shown.id;
 }
@@ -60,16 +70,21 @@ export function runToast(toast: ToastData): void {
 }
 
 /**
- * The toasts that show and the ones tucked away, each oldest first. One whose
- * Undo runs out (`timed`) keeps its place: a message about to go out can't
- * be stopped later.
+ * The toasts that show and the ones tucked away, each oldest first. The one
+ * with the latest news always shows, even a follow-up in an old toast's
+ * place. Next come the ones whose Undo runs out (`timed`): a message about to
+ * go out can't be stopped later. Then the latest of the rest.
  */
 export function arrange(all: readonly ToastData[]): { front: ToastData[]; back: ToastData[] } {
-  const timed = all.filter((t) => t.timed).slice(-SHOWN);
-  const room = SHOWN - timed.length;
-  const others = room > 0 ? all.filter((t) => !timed.includes(t)).slice(-room) : [];
-  const shows = (t: ToastData) => timed.includes(t) || others.includes(t);
-  return { front: all.filter(shows), back: all.filter((t) => !shows(t)) };
+  const latest = all.toSorted((a, b) => b.turn - a.turn);
+  const ranked = new Set([
+    ...latest.slice(0, 1),
+    ...latest.filter((t) => t.timed && t.action),
+    ...latest.filter((t) => t.timed),
+    ...latest,
+  ]);
+  const shown = new Set([...ranked].slice(0, SHOWN));
+  return { front: all.filter((t) => shown.has(t)), back: all.filter((t) => !shown.has(t)) };
 }
 
 function subscribe(listener: () => void) {

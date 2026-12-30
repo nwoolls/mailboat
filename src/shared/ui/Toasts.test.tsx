@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { IS_MAC } from "../lib/platform";
-import { showToast, TOAST_MS } from "../lib/toast";
+import { dismissToast, showToast, TOAST_MS } from "../lib/toast";
 import { Toasts } from "./Toasts";
 
 const run = () => {};
@@ -12,6 +12,9 @@ const show = (...args: Parameters<typeof showToast>) => {
   return id;
 };
 const pass = (ms: number) => act(() => void vi.advanceTimersByTime(ms));
+
+/** The page has told of what changed in it. */
+const settle = () => act(async () => {});
 
 beforeEach(() => void vi.useFakeTimers());
 afterEach(() => {
@@ -87,7 +90,7 @@ describe("Toasts", () => {
     expect(screen.queryByText("Archived")).toBeNull();
   });
 
-  it("goes on after a button is pressed under the pointer or by keyboard", () => {
+  it("goes on after a button is pressed under the pointer or by keyboard", async () => {
     render(<Toasts />);
     show({ message: "First", action: undo });
     show({ message: "Second", action: undo });
@@ -95,20 +98,47 @@ describe("Toasts", () => {
     fireEvent.mouseOver(button);
     act(() => button.focus());
     fireEvent.click(button);
+    await settle();
     expect(screen.queryByText("Second")).toBeNull();
     pass(TOAST_MS);
     expect(screen.queryByText("First")).toBeNull();
   });
 
-  it("goes on when the button the keyboard is on goes by itself", async () => {
+  it("goes on when one is undone by key under a pointer that stays still", async () => {
     render(<Toasts />);
+    show({ message: "First", action: undo });
+    const second = show({ message: "Second", action: undo });
+    fireEvent.mouseOver(screen.getByText("Second"));
+    act(() => dismissToast(second));
+    await settle();
+    pass(TOAST_MS);
+    expect(screen.queryByText("First")).toBeNull();
+  });
+
+  it("goes on when the button the keyboard is on goes by itself, and gives focus back", async () => {
+    render(
+      <>
+        <button type="button">Before</button>
+        <Toasts />
+      </>,
+    );
+    act(() => screen.getByText("Before").focus());
     const id = show({ message: "Sending…", timed: true, action: undo });
     show({ message: "Archived", action: undo });
     act(() => screen.getAllByRole("button", { name: "Undo" })[0]!.focus());
     pass(TOAST_MS - 1000);
     show({ message: "Sending…", timed: true }, id);
-    await act(async () => {});
+    await settle();
+    expect(document.activeElement).toBe(screen.getByText("Before"));
     pass(TOAST_MS);
     expect(screen.queryByText("Archived")).toBeNull();
+  });
+
+  it("counts a toast's time from when it was asked for, not drawn", () => {
+    showToast({ message: "Sending…", timed: true, action: undo });
+    vi.advanceTimersByTime(1000);
+    render(<Toasts />);
+    pass(TOAST_MS - 1000);
+    expect(screen.queryByText("Sending…")).toBeNull();
   });
 });

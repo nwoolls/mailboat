@@ -14457,7 +14457,8 @@ Releasing).*
       show in a column with the newest at the bottom, and older ones wait
       behind the top one until the pointer or the keyboard is on the
       toasts. Each keeps its own Undo, and ⌘Z undoes the newest first.
-      "Sending…" is never tucked away, and "Message sent" takes its place.
+      "Sending…" is tucked away only when other toasts whose Undo runs out,
+      or the newest one, need the room, and "Message sent" takes its place.
       Pointing at the toasts keeps them up, except the ones whose Undo runs
       out, such as "Sending…". Lines without an Undo replace each other.
 

@@ -96,7 +96,14 @@ describe("newestUndo", () => {
 });
 
 describe("arrange", () => {
-  const toast = (id: number, timed = false): ToastData => ({ id, message: `${id}`, timed });
+  const toast = (id: number, timed = false, turn = id): ToastData => ({
+    id,
+    message: `${id}`,
+    timed,
+    turn,
+    since: 0,
+    action: undo,
+  });
   const ids = (all: ToastData[]) => {
     const { front, back } = arrange(all);
     return [front.map((t) => t.id), back.map((t) => t.id)];
@@ -110,8 +117,18 @@ describe("arrange", () => {
     ]);
   });
 
-  it("never tucks a timed one behind newer ones", () => {
+  it("keeps timed ones in view beside the newest", () => {
     expect(ids([toast(1, true), toast(2), toast(3), toast(4)])).toEqual([[1, 3, 4], [2]]);
-    expect(ids([1, 2, 3].map((id) => toast(id, true)).concat(toast(4)))).toEqual([[1, 2, 3], [4]]);
+    expect(ids([1, 2, 3].map((id) => toast(id, true)).concat(toast(4)))).toEqual([[2, 3, 4], [1]]);
+    expect(ids([1, 2, 3, 4].map((id) => toast(id, true)))).toEqual([[2, 3, 4], [1]]);
+  });
+
+  it("prefers one that can still be undone to one that's on its way", () => {
+    const going = { ...toast(2, true), action: undefined };
+    expect(ids([toast(1, true), going, toast(3, true), toast(4)])).toEqual([[1, 3, 4], [2]]);
+  });
+
+  it("shows a follow-up in an old toast's place", () => {
+    expect(ids([toast(1, false, 5), toast(2), toast(3), toast(4)])).toEqual([[1, 3, 4], [2]]);
   });
 });

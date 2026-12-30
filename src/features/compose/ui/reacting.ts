@@ -4,7 +4,7 @@ import { commands } from "../../../platform/tauri/bindings";
 import type { MessageId, ThreadId } from "../../../platform/tauri/bindings";
 import { IpcError, unwrap } from "../../../platform/tauri/ipc";
 import { keys } from "../../../shared/lib/queries";
-import { showToast } from "../../../shared/lib/toast";
+import { dismissToast, showToast } from "../../../shared/lib/toast";
 import { composingPrefs } from "./composingPrefs";
 import { track } from "./useCompose";
 
@@ -51,6 +51,8 @@ export function useSendReaction() {
       track(new Promise<void>((done) => (over = done)));
       const send = async () => {
         state = "started";
+        // Nothing left to undo.
+        dismissToast(shownAs);
         try {
           const shows = await unwrap(commands.messageReact(on, emoji));
           // Shown from here until the conversation has it, which can take
@@ -61,15 +63,10 @@ export function useSendReaction() {
           drop();
           const maybe = e instanceof IpcError && e.kind === "maybe_sent";
           const why = e instanceof Error ? e.message : String(e);
-          showToast(
-            {
-              tone: "error",
-              message: maybe
-                ? `Your ${emoji} may have been sent`
-                : `Couldn’t send ${emoji}: ${why}`,
-            },
-            shownAs,
-          );
+          showToast({
+            tone: "error",
+            message: maybe ? `Your ${emoji} may have been sent` : `Couldn’t send ${emoji}: ${why}`,
+          });
         } finally {
           over();
         }
