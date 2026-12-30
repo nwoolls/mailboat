@@ -7384,6 +7384,24 @@ the way, and one bug in the app caused flaky failures; all three are in
         the summary test passed 2 of 2, so its failure wasn't reproduced.
         With the waits, the file passed 45 of 45 (5 repeats, 4 workers) and
         9 of 9 on the slowed page.
+      - 2026-12-30, CI on `main` after #635 (the 0.7.0-beta.7 version),
+        browser tests part 3 of 3
+        ([run](https://github.com/nwoolls/mailboat/actions/runs/52771336385)):
+        the smiley test timed out on the same click with the same error,
+        after "element is not stable" and the reply bar in the way; the
+        other 296 passed.
+      - Fixed 2026-12-30 (branch `landing-ends-early`), in the test. The app
+        keeps the reader on the first unread email until a hand moves it,
+        and Playwright's scroll to the last email counts as one only with
+        the pointer over an email. On a busy page the app hears of that
+        scroll once the pointer is on the header, and puts the reader back
+        while the smiley is being clicked. Told of it at that moment, the
+        smiley test failed 8 of 8 with CI's error. The file's tests now
+        press Shift first, which ends the hold, as any key does: 8 of 8
+        passed with the same timing. The scroll is now always told late in
+        this file, and without the key two of its tests fail every time (8
+        of 8). The file passed 45 of 45 (5 repeats) and 9 of 9 on the
+        slowed page.
 
 ## Bug backlog
 
