@@ -386,7 +386,8 @@ How many reviews (owner, 2026-11-26):
   they look like whack-a-mole (a fix undoes or reworks an earlier fix, each
   round finds new problems in the same area, or the findings come from the
   design rather than the code), and suggest a change of direction or a
-  redesign instead of another round of patches.
+  redesign instead of another round of patches. That usually calls
+  for design input (below).
 
 The owner decides each of these: the number of reviewers, another round, a
 change of direction.
@@ -395,6 +396,44 @@ Pushing, opening or commenting on a pull request, and merging are all writes
 to the shared repository: confirm with the owner first, as always. Dependabot's
 pull requests follow the same path, one at a time, with the full `bun run
 check` run on the branch first when it touches Rust or the build.
+
+### Design input (owner, 2026-12-30)
+
+When a design decision warrants it, ask for independent input before building
+or patching further, without waiting for the owner to suggest it: hand over a
+prompt made from `docs/DESIGN-PROMPT.md`, filled in, as one code block the
+owner can copy as it is, with a recommended number of agents (two by default,
+one when the question is narrow) and a one-line reason.
+
+Ask when one of these holds:
+
+- Fixes keep causing problems in the same area, or a review's findings come
+  from the design rather than the code.
+- Several reasonable designs are left and none clearly wins, or the one you
+  would recommend leaves a gap that could lose mail or data, expose something
+  private, or often get in the person's way.
+- There is a real choice between designs, and a wrong one is costly or hard
+  to take back: how data is stored or migrated, sign-in, security, privacy,
+  sending or deleting mail, payment. Touching one of these areas is not
+  enough by itself.
+
+Even then, don't ask when the code, the decisions table or a reference repo
+already settles it, when the choice is small and easy to change later, or
+when it is the owner's taste (how a screen looks or reads: that takes a
+mockup).
+
+- Settle what you can first: confirm the problem in the code, and try what an
+  outside service does where you are allowed to.
+- Keep your preference out of the prompt, and tell the owner outside it.
+- Don't build the part in question until the owner has picked, or has said to
+  go ahead without the input. Other work can go on.
+- Check the answers against the code before relying on them, then bring the
+  owner one recommendation with every remaining gap. The owner decides.
+- Record the choice, and the options turned down, in the decisions table, and
+  list it under "Decisions already made" in the next review prompt.
+
+The prompt follows the privacy rules above: no real mail and no personal
+details. It doesn't replace the review before a push.
 
 ### Issues filed on other projects
 
