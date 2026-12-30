@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 
 /**
  * Waits until the reader has stopped scrolling: ↑ / ↓ scroll smoothly, and
@@ -44,4 +44,24 @@ export async function openTextShown(page: Page) {
       }),
     )
     .toBe(true);
+}
+
+/**
+ * Waits until an email's buttons show and stand still: its header hovered,
+ * they come after a short wait and grow, in CSS, which `page.clock` doesn't
+ * move on. A click while they grow is tried again by Playwright, which first
+ * scrolls the button to the reader's bottom edge: under the reply bar, with
+ * the header gone from under the pointer, so the buttons hide for good
+ * (docs/ROADMAP.md → Flaky tests, `send-reaction.spec.ts`).
+ */
+export async function buttonsGrown(card: Locator) {
+  const buttons = card.locator(".email-buttons");
+  await expect(buttons).toBeVisible();
+  await expect
+    .poll(() =>
+      buttons.evaluate(
+        (el) => el.getAnimations({ subtree: true }).filter((a) => a.playState === "running").length,
+      ),
+    )
+    .toBe(0);
 }

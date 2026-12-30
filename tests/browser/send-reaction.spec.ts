@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { openTextShown, scrollSettled } from "./reader";
+import { buttonsGrown, openTextShown, scrollSettled } from "./reader";
 
 /**
  * Reacting to an email with an emoji (0.7.0; owner, 2026-12-29: mockup A):
@@ -56,6 +56,11 @@ async function open(page: Page, more = "") {
     };
     window.addEventListener("pointermove", tell, { capture: true, once: true });
   });
+  // On a busy page the click came while the smiley was still growing, so
+  // here it grows slowly (`buttonsGrown`).
+  await page.addStyleTag({
+    content: ".email-head:hover .email-buttons > * { transition-duration: 600ms !important; }",
+  });
   // The newest is open, and stays where it is.
   const id = Number(await cards.last().getAttribute("data-message-id"));
   const card = page.locator(`section[data-message-id="${id}"]`);
@@ -66,7 +71,7 @@ async function open(page: Page, more = "") {
 /** Points at the email and opens its emojis. */
 async function openPicker(page: Page, at: Awaited<ReturnType<typeof open>>) {
   await at.header.hover();
-  await page.clock.runFor(500);
+  await buttonsGrown(at.card);
   await at.react.click();
   await expect(quick(page, "👍")).toBeFocused();
 }
