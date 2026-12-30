@@ -1016,12 +1016,21 @@ fn only_the_accounts_a_search_names_are_asked() {
         text: format!("account:{email} invoice"),
         with_spam_trash: false,
     };
-    assert_eq!(accounts_to_ask(&db.conn(), &[a, b], &view).unwrap(), [a]);
+    let both = AccountFilter::Only(vec![a, b]);
+    assert_eq!(accounts_to_ask(&db.conn(), &both, &view).unwrap(), [a]);
+    assert_eq!(
+        accounts_to_ask(&db.conn(), &AccountFilter::All, &view).unwrap(),
+        [a]
+    );
     let all = MailView::Search {
         text: "invoice".into(),
         with_spam_trash: false,
     };
-    assert_eq!(accounts_to_ask(&db.conn(), &[a, b], &all).unwrap(), [a, b]);
+    assert_eq!(accounts_to_ask(&db.conn(), &both, &all).unwrap(), [a, b]);
+    assert_eq!(
+        accounts_to_ask(&db.conn(), &AccountFilter::All, &all).unwrap(),
+        [a, b]
+    );
 }
 
 #[test]

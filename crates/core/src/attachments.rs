@@ -331,7 +331,8 @@ pub async fn inline_images(
     message: MessageId,
     cache: &Sealed,
 ) -> HashMap<String, String> {
-    let parts = match store::inline_parts(&db.conn(), message) {
+    let parts = store::inline_parts(&db.conn(), message);
+    let parts = match parts {
         Ok(parts) => parts,
         Err(_) => return HashMap::new(),
     };
