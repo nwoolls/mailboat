@@ -359,8 +359,8 @@ license is good (owner, 2026-12-30, after asking two independent agents).
 - The other places are to be given back. The app tries right away, when it
   starts, and every hour while any is left. In the background it only gives
   places back; it never turns one into a license.
-- Entering the same key again gives its unused places back first, then takes a
-  new one. If Freemius doesn't answer, it takes none.
+- Before a new place is taken with a key, the unused ones with that key are
+  given back. If Freemius doesn't answer, no new one is taken.
 - "Remove this Mac" and the switch to the free route don't wait for Freemius.
 
 What remains:
