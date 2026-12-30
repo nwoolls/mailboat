@@ -274,7 +274,11 @@ security cleanup, a stricter check on input): a `patch` for a fix, as the
 image-address fix was, and a `minor` or `major` when it adds or breaks
 something, as `.changeset/README.md` says. An empty one
 (`bun run changeset --empty`) is for a pull request that changes nothing
-the app outputs or does: docs, tests, tooling, or the website's text. A
+the app outputs or does: docs, tests, tooling, or the website's text. A fix
+to a problem that came in after the latest release (beta or stable) takes an
+empty one too, since nobody using a release has seen it: before writing a
+fix's changeset, check whether the latest `v*` tag has the problem, and say
+in its roadmap entry when it came in (owner, 2026-12-30). A
 change that only affects demo mode (`--demo`) takes an empty one too, though
 the demo's code ships in the app: it's tooling for pictures and videos, and
 nobody using the app needs it in the release notes (owner, 2026-11-20). When
@@ -285,7 +289,11 @@ one, except Dependabot's and the release pull request (branch
 older sections of `CHANGELOG.md` by hand, except for the test releases
 0.0.1 and 0.0.2 (decided 2026-11-05), which have no generated bump. The
 section `version-packages` writes is curated on the release branch into
-notes for people (grouped, merged, with in-release fixes left out): see
+notes for people (grouped, merged, and with every fix checked against the
+release before, so a problem no release had is left out). A stable
+release's notes are for someone who never used a beta: one entry for a
+feature that several betas built up, and no fix to a problem that only betas
+had (owner, 2026-12-30). See
 `docs/DEVELOPMENT.md` → Releasing → Curating the release notes.
 
 ### Releases
