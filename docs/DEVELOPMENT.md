@@ -1284,6 +1284,82 @@ stable tag.
   its signed statements, which OpenSSF Scorecard looks for. Both are made
   after the checksums, so `SHA256SUMS` doesn't list them.
 
+### Trying a release
+
+After a beta or a stable release is published, an agent tries it on the Mac,
+in the Windows VM and in a Linux VM (owner, 2026-12-30). It does what it can
+on the owner's screen and asks the owner for the rest. What to try is each
+roadmap item of the release that says it hasn't been tried, and the
+release's notes. Findings go to the release's Bugs in the roadmap.
+
+Rules:
+
+- Ask before using the owner's screen, and say when it's free again.
+- Never send an email from a real account. That covers reactions and
+  calendar invitations, so the owner does those. Use demo mode for the rest:
+  it sends nothing.
+- Ask before writing to a real account. A test calendar event is named as a
+  test, has no guests, and is listed for the owner to delete.
+- Never open the real mail cache from another program while the app runs, not
+  even read-only: it crashed 0.7.0-beta.7. Read a copy made while the app is
+  closed.
+- Pictures of real mail stay in the session's temporary folder and are
+  deleted after the check.
+
+**The tool.** `scripts/drive/drive.sh <pid> <command>...` clicks, types and
+takes pictures (Mac only; the commands are listed at the top of
+`scripts/drive/drive.swift`). It refuses to act when the app isn't in front.
+The terminal needs Accessibility and Screen Recording in System Settings →
+Privacy & Security. Places are in screen points; a full picture on a Retina
+screen has two pixels for each. Take a picture before clicking, since lists
+move when mail arrives.
+
+```sh
+scripts/drive/drive.sh "$(pgrep -f 'mailboat --demo')" key:r wait:1200 'type:Sounds good' shot:/tmp/reply.png
+scripts/drive/drive.sh "$(pgrep -x 'VMware Fusion')" key:cmd+n wait:1000 shot:/tmp/windows.png
+```
+
+Things that cost time once:
+
+- A date field takes one part at a time: click the month, type two digits,
+  click the day, and so on, then click another field.
+- After sending with Ctrl+Enter, the next click in the list can be ignored
+  (0.7.0's Bugs). Click twice, and check which conversation is open before
+  typing.
+- The answer to a demo reply comes about 14 seconds after sending: Undo
+  send's wait, then 8 seconds. `change:x,y,w,h,25` on the corner where
+  banners appear waits for it.
+
+**On the Mac.** Quit the real app before trying the demo's notifications: the
+two share an ID, and a button's press can reach the wrong one. Start the demo
+with `open -n -a /Applications/Mailboat.app --args --demo`. A script can't
+press the buttons on a banner. The owner says the ones in Notification
+Center can be pressed, which is still to be tried from a script.
+
+**In the Windows VM.** The Mac's `cmd` is the Windows key.
+
+1. Install the `arm64-setup.exe` file of the release (the VM is ARM).
+2. Quit the real app from its icon by the clock (right-click, Quit).
+3. In PowerShell, which needs the `&`:
+
+   ```
+   (gi $env:LOCALAPPDATA\Mailboat\mailboat.exe).VersionInfo.ProductVersion
+   & $env:LOCALAPPDATA\Mailboat\mailboat.exe --demo
+   ```
+
+4. The demo starts with "Keep running when the window closes" off, so closing
+   its window quits it. Turn it on in Settings → General to try anything with
+   the window closed.
+5. `key:cmd+n` opens the notification center. "+N notifications" unfolds the
+   app's, and the arrow beside a notification's time shows its buttons. Real
+   mail's notifications from before are in the same list: use only the
+   demo's. Don't press one from a demo that has quit.
+
+**What to check for notifications**, on each system: Archive, Mark as read
+and Reply, once with the window open and once with it closed; the same from
+the notification center; and a click on the notification itself, on the
+banner and in the notification center, which can differ.
+
 ### What's new pages
 
 From 0.7.0, every version has a page on the website,

@@ -14667,6 +14667,25 @@ Releasing).*
       the empty space above them too: on a one-word email it was much taller
       than Gmail's, and the cause isn't known yet.
 
+- [ ] On Windows, a click on a notification in the notification center does
+      nothing *(found with 0.7.0-beta.7 in the Windows VM, 2026-12-30)*. The
+      notification goes away, but its conversation doesn't open. A click on
+      the banner while it's on screen works, and so do the three buttons in
+      the notification center. It failed both times it was tried, with the
+      app running and its window open.
+      To do: find out whether Windows tells the app about that click at all.
+      The notification has no `launch` text of its own
+      (`toasts::show` in `src-tauri/src/notifications.rs`), which may be
+      why; not confirmed.
+- [ ] After sending with Ctrl+Enter, the first click on another conversation
+      may be ignored *(seen with 0.7.0-beta.7 in the Windows VM,
+      2026-12-30; to confirm by hand)*. The row lights up under the pointer
+      but doesn't open, even 2.5 seconds after sending; the next click works.
+      It happened most times, with clicks and keys made by a script. It
+      didn't after sending with the Send button, nor after another Ctrl
+      shortcut. If the person doesn't notice, their next reply goes to the
+      conversation still open.
+
 ### If there's room
 
 - [x] Contact photos next to people. The People API returns contacts'
@@ -15174,7 +15193,11 @@ shouldn't wait for one, it moves out again, with a note.*
       Linux. Tests cover the Linux buttons against a stand-in service, and
       no test shows a real notification.
       2026-12-30: all three work on the Mac in 0.7.0-beta.7, with the
-      window closed and with the network off too. Left: Windows and Linux.
+      window closed and with the network off too. In the Windows VM all
+      three work, Archive and Mark as read from the notification center with
+      the window open, and Reply from there with the window closed. A click
+      on the notification itself works only on the banner (Bugs, above).
+      Left: Linux.
 
 - [x] Warn about a suspicious sender *(app survey, owner, 2026-12-28;
       "Phishing warnings" in the notes under "Later / unscheduled" → From
