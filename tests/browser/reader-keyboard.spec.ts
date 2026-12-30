@@ -1,7 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import { readerLineStep } from "../../src/features/reader/model/readerKeys";
 import { REPLY_FOLLOW_EVENT } from "../../src/shared/lib/replyFollow";
-import { scrollSettled } from "./reader";
+import { openTextShown, scrollSettled } from "./reader";
 
 /**
  * An open conversation with the keyboard (owner, 2026-11-23): → or Enter
@@ -102,26 +102,6 @@ async function atFirstEmail(page: Page) {
     )
     .toBeGreaterThanOrEqual(-1);
   await scrollSettled(page);
-}
-
-/**
- * Waits until every open email's text has loaded and shows: its frame
- * fades in once it has measured its height.
- */
-async function openTextShown(page: Page) {
-  await expect(page.getByRole("status", { name: "Loading message" })).toHaveCount(0);
-  await expect
-    .poll(() =>
-      page.evaluate(() => {
-        const frames = [
-          ...document.querySelectorAll<HTMLIFrameElement>(
-            '.reader-scroll iframe[title="Message content"]',
-          ),
-        ];
-        return frames.length > 0 && frames.every((f) => f.style.opacity === "1");
-      }),
-    )
-    .toBe(true);
 }
 
 /**

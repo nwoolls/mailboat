@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { openTextShown, scrollSettled } from "./reader";
 
 /**
  * Reacting to an email with an emoji (0.7.0; owner, 2026-12-29: mockup A):
@@ -19,15 +20,24 @@ const quick = (page: Page, emoji: string) =>
 const yourName = (page: Page) =>
   page.locator("button[aria-expanded] span.truncate").getByText("me", { exact: true });
 
-/** The conversation of five, with someone else's email in it and one of yours. */
+/**
+ * The conversation of five, with someone else's email in it and one of yours,
+ * its text loaded and the reader still. An email's buttons show only while
+ * the pointer is on its header, and text that arrived after the hover moved
+ * the header from under it, so the smiley hid before the click
+ * (docs/ROADMAP.md → Flaky tests). The text answers late here
+ * (`&openDelay`): without the waits, the smiley's own test fails every time.
+ */
 async function open(page: Page, more = "") {
   await page.clock.install();
   await page.goto(
-    `/tests/browser/harness.html?mode=shell&rows=1&threadIds=1&conversation=all&syncEvents${more}`,
+    `/tests/browser/harness.html?mode=shell&rows=1&threadIds=1&conversation=all&syncEvents&openDelay=600${more}`,
   );
   await page.getByRole("option").first().click();
   const cards = page.locator("section[data-message-id]");
   await expect(cards).toHaveCount(5);
+  await openTextShown(page);
+  await scrollSettled(page);
   // The newest is open, and stays where it is.
   const id = Number(await cards.last().getAttribute("data-message-id"));
   const card = page.locator(`section[data-message-id="${id}"]`);

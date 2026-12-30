@@ -7343,6 +7343,28 @@ the way, and one bug in the app caused flaky failures; all three are in
         the fix. The file then passed 60 of 60 (20 repeats, 4 workers) and
         6 of 6 on the slowed page.
 
+- [x] `send-reaction.spec.ts`: "a reaction leaves the conversation's
+      summary on screen" (line 122) and "the smiley closes its emojis, and
+      your own email has none" (line 211).
+      - 2026-12-29, CI on `main` after #627 (Find in the open conversation;
+        its bar was closed in both tests), browser tests part 3 of 3
+        ([run](https://github.com/nwoolls/mailboat/actions/runs/52669658278/job/162997700983)):
+        both timed out after 30 s clicking the smiley in `openPicker`
+        (`locator.click`, "element is not visible", line 42). The other 298
+        tests in that part passed. The job wasn't run again; the next
+        run on `main`, after #628, passed.
+      - Fixed 2026-12-29, branch `flaky-reaction-hover`, in the test. An
+        email's buttons show only while the pointer is on its header. CI's
+        traces show the pointer put on the header while the emails' text
+        was still loading. The header then moved, and the smiley was hidden
+        for the rest of the test. The file's tests now wait for the text to
+        show and the reader to stand still before pointing at anything, and
+        the text answers 600 ms late in all of them. With that delay and
+        without the waits, the smiley test failed 2 of 2 with CI's error;
+        the summary test passed 2 of 2, so its failure wasn't reproduced.
+        With the waits, the file passed 45 of 45 (5 repeats, 4 workers) and
+        9 of 9 on the slowed page.
+
 ## Bug backlog
 
 *Bugs found in passing (started 2026-10-19 at the owner's request).

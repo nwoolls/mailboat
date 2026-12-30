@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 
 /**
  * Waits until the reader has stopped scrolling: ↑ / ↓ scroll smoothly, and
@@ -24,4 +24,24 @@ export async function scrollSettled(page: Page) {
       seen.push(top);
     }
   });
+}
+
+/**
+ * Waits until every open email's text has loaded and shows: its frame
+ * fades in once it has measured its height.
+ */
+export async function openTextShown(page: Page) {
+  await expect(page.getByRole("status", { name: "Loading message" })).toHaveCount(0);
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const frames = [
+          ...document.querySelectorAll<HTMLIFrameElement>(
+            '.reader-scroll iframe[title="Message content"]',
+          ),
+        ];
+        return frames.length > 0 && frames.every((f) => f.style.opacity === "1");
+      }),
+    )
+    .toBe(true);
 }
