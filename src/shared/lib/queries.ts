@@ -2,6 +2,7 @@ import {
   keepPreviousData,
   onlineManager,
   type QueryClient,
+  queryOptions,
   useInfiniteQuery,
   useIsMutating,
   useMutation,
@@ -391,8 +392,16 @@ export function useLabelPalette() {
 }
 
 export function useOpenedMessage(id: MessageId) {
-  const qc = useQueryClient();
   return useQuery({
+    ...openedMessageQuery(useQueryClient(), id),
+    enabled: IS_TAURI,
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** What `useOpenedMessage` asks; Find reads closed emails with it too. */
+export function openedMessageQuery(qc: QueryClient, id: MessageId) {
+  return queryOptions({
     queryKey: keys.message(id),
     queryFn: async () => {
       const opened = await unwrap(commands.messageOpen(id));
@@ -405,13 +414,11 @@ export function useOpenedMessage(id: MessageId) {
       if (nudged) readAgainWhenIdle(qc);
       return opened;
     },
-    enabled: IS_TAURI,
     // An email with a shipment card is read again each time it's shown,
     // since the account's other emails about the package (`join`) may
     // have arrived or been downloaded since; the card shown stays until
     // the new one comes.
     staleTime: (query) => (query.state.data?.shipment ? 0 : Infinity),
-    placeholderData: keepPreviousData,
   });
 }
 

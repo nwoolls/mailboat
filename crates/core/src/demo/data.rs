@@ -570,6 +570,22 @@ mod tests {
         }
     }
 
+    /// Find in this conversation (docs/DEVELOPMENT.md → Demo mode): a match
+    /// in the newest email, which opens, and one in an older, closed one.
+    #[test]
+    fn the_demo_has_a_conversation_to_find_text_in() {
+        let data = DemoData::builtin();
+        let lisbon = data
+            .accounts
+            .iter()
+            .flat_map(|a| &a.conversations)
+            .find(|c| c.messages[0].subject.as_deref() == Some("Lisbon in May?"))
+            .unwrap();
+        let (newest, older) = lisbon.messages.split_last().unwrap();
+        assert!(newest.text.contains("Tomás"));
+        assert!(older.iter().any(|m| m.text.contains("Tomás")));
+    }
+
     #[test]
     fn times_are_relative_to_now() {
         assert_eq!(ago_ms("25m").unwrap(), 25 * 60_000);

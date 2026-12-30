@@ -150,6 +150,9 @@
  *   &bcc=unknown                  (shell) Send again couldn't read Bcc
  *                                 (Send again needs `&conversation=all`,
  *                                 whose emails include yours)
+ *   &find=1                       (shell, with `&conversation=all`) short
+ *                                 emails to find text in, as Rust gives
+ *                                 them (`findable` below)
  *   ?mode=search                  the title bar's search, with three recent
  *                                 searches saved
  *   ?mode=sizes                   the reader with an email of images sized by
@@ -222,6 +225,21 @@ const longBody = (text: string) => {
   const paragraphs = text.split(/\n\s*\n/).map((p) => `<p>${p.replace(/\n/g, "<br>")}</p>`);
   return Array.from({ length: 60 }, (_, i) => paragraphs[i % paragraphs.length]).join("");
 };
+/**
+ * `&find=1`: what each email says about a deposit. The first, closed, has an
+ * image (nothing may ask for it until the email opens). The second's only
+ * mention is one its own style sheet hides. The last is long, with one
+ * mention at its end, in a part folded away, and one off to the right.
+ */
+const findable: Record<number, string> = {
+  10: `<p>The owner wants a <b>dep</b>osit by Friday.</p><img src="https://images.x.example/cabin.png" width="40" height="40">`,
+  11: `<style>.pre{display:none}</style><p class="pre">About the deposit</p><p>Count me in.</p>`,
+  12: `<p>Is there parking? Tomás asked.</p>`,
+  13: `<p>I can pay the Deposit tonight.</p>${"<p>We can settle up later.</p>".repeat(60)}`,
+  14: `<p>Everyone owes Priya for the deposit.</p>${"<p>See you there.</p>".repeat(60)}<details><summary>Small print</summary><p>The DEPOSIT comes back.</p></details><p style="width:3000px;text-align:right">deposit paid</p>`,
+};
+const findableDocument = (id: number) =>
+  `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src https:"><style>html{overflow-y:hidden;overflow-x:auto}html,body{margin:0}body{font:14px/1.5 sans-serif}</style></head><body>${findable[id] ?? ""}</body></html>`;
 const harnessMode = new URLSearchParams(location.search).get("mode");
 /** (shell) A search only Gmail can answer: the cache finds nothing for it. */
 const GMAIL_ONLY = "from:maya subject:launch";
@@ -3106,7 +3124,9 @@ const answer = (cmd: string, args: unknown): unknown => {
         attachments: [],
         originalColors: false,
         shipment: null,
-        document: `<!doctype html><html><body style="margin:0;font:14px/1.5 sans-serif">${longBody(text)}</body></html>`,
+        document: new URLSearchParams(location.search).has("find")
+          ? findableDocument(id)
+          : `<!doctype html><html><body style="margin:0;font:14px/1.5 sans-serif">${longBody(text)}</body></html>`,
         blockedImages: 0,
         loadedImages: colorsMode === "1" ? 2 : 0,
         trackersRemoved: 0,

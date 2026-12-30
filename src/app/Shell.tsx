@@ -1076,6 +1076,8 @@ export function Shell() {
   // Toolbar buttons moved into the More menu for want of room (`Toolbar`).
   const [overflow, setOverflow] = useState(0);
   const [readerOpen, setReaderOpen] = useState(() => panels.get().readerOpen);
+  // The conversation Find is open in, and how often it was asked for.
+  const [finding, setFinding] = useState<{ threadId: ThreadId; run: number } | null>(null);
   // When the list and the reader take turns, focus follows the pane that
   // shows: the way back once a conversation fills the window, the list on
   // going back. Left alone when it's somewhere still shown (a reply).
@@ -2055,6 +2057,16 @@ export function Shell() {
   });
   const allCommands = [...conversationList, ...appList];
 
+  /** Find in this conversation (⌘F), which has to be showing. */
+  const openFind = (threadId: ThreadId) => {
+    if (threadId !== selectedId) {
+      setChecked(NONE);
+      setSelectedId(threadId);
+    }
+    setReaderOpen(true);
+    setFinding((f) => ({ threadId, run: (f?.run ?? 0) + 1 }));
+  };
+
   /**
    * Runs a command on `rows` (the open or picked conversations, or the
    * right-clicked ones). Labels and Move to open at `labelsAt`, or under
@@ -2164,6 +2176,9 @@ export function Shell() {
         return;
       case "createEvent":
         if (ids[0] !== undefined) void openEmailForm("event", ids[0]);
+        return;
+      case "find":
+        if (ids[0] !== undefined) openFind(ids[0]);
         return;
       case "original":
         setOriginalFor(ids[0] === undefined ? null : { threadId: ids[0] });
@@ -2307,6 +2322,12 @@ export function Shell() {
       if (accelMatches(e, "Cmd+/")) {
         e.preventDefault();
         setSearchOptionsOpen(true);
+        return;
+      }
+      // ⌘F (Ctrl+F): likewise, before the web view's own.
+      if (accelMatches(e, "Cmd+F")) {
+        e.preventDefault();
+        runRef.current("find");
         return;
       }
       // `/` alone: with a modifier it's another shortcut (⌘/ above).
@@ -2665,6 +2686,8 @@ export function Shell() {
   };
   // The reader only appears with a conversation to show.
   const readerVisible = readerOpen && selectedId !== null;
+  // Moving on to another conversation, or hiding this one, ends its find.
+  if (finding && (!readerOpen || finding.threadId !== selectedId)) setFinding(null);
   // At the narrowest, the list and the reader take turns: the open
   // conversation fills the window, and going back shows the list.
   const listShown = !single || !readerVisible;
@@ -3129,6 +3152,8 @@ export function Shell() {
                       inTrashView={inTrashView}
                       visit={visit}
                       visible={readerVisible}
+                      finding={finding?.threadId === shownId ? finding.run : 0}
+                      onFindClose={() => setFinding(null)}
                       back={
                         single
                           ? {
@@ -3384,7 +3409,7 @@ export function Shell() {
             // About text selected in an email, not the row.
             if (c.id === "translate") return null;
             // Rarely used: in the toolbar's More menu instead (owner).
-            if (c.id === "print") return null;
+            if (c.id === "print" || c.id === "find") return null;
             const line =
               (c.id === "archive" && list[0]?.enabled) ||
               c.id === "filterLike" ||
