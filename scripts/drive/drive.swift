@@ -13,7 +13,8 @@
 //
 // Before a click or a key it brings the app to the front. It stops if it
 // can't or, for a click, if another window is under the pointer: the person
-// may be using the computer. Pictures are taken whatever is in front.
+// may be using the computer. Pictures are taken whatever is in front. Every
+// command is checked before the first one runs.
 import AppKit
 
 func fail(_ why: String) -> Never { FileHandle.standardError.write(Data("drive: \(why)\n".utf8)); exit(3) }
@@ -63,9 +64,11 @@ func press(_ code: Int, _ mods: [String]) {
   var flags: CGEventFlags = []
   func key(_ c: Int, _ down: Bool) { post(CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(c), keyDown: down), flags, ms: 12) }
   for m in mods { flags.insert(modifiers[m]!.flag); key(modifiers[m]!.code, true) }
-  key(code, true)
-  key(code, false)
+  // Again, since pressing the modifiers takes a moment. They're let go either way.
+  let still = inFront()
+  if still { key(code, true); key(code, false) }
   for m in mods.reversed() { flags.remove(modifiers[m]!.flag); key(modifiers[m]!.code, false) }
+  if !still { fail("the app is no longer in front") }
 }
 func mouse(_ type: CGEventType, _ p: CGPoint, _ button: CGMouseButton = .left) {
   post(CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: p, mouseButton: button), ms: 90)
@@ -75,8 +78,12 @@ func capture(_ file: String, _ area: [Double]?) {
   p.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
   let part = area.map { ["-R" + $0.map { String(Int($0)) }.joined(separator: ",")] } ?? []
   p.arguments = ["-x"] + part + [file]
+  let start = Date()
   do { try p.run() } catch { fail("can't take a picture: \(error)") }
   p.waitUntilExit()
+  // It says it worked even when it couldn't write the file, so look for a new one.
+  let written = (try? FileManager.default.attributesOfItem(atPath: file))?[.modificationDate] as? Date
+  guard p.terminationStatus == 0, let written, written >= start.addingTimeInterval(-1) else { fail("no picture was taken: \(file)") }
 }
 /// Pixels, coarse enough that a blinking caret isn't a change.
 func look(_ area: [Double]) -> [UInt8] {
@@ -90,53 +97,76 @@ func look(_ area: [Double]) -> [UInt8] {
   return pixels
 }
 
-for command in args.dropFirst(2) {
-  let parts = command.split(separator: ":", maxSplits: 1).map(String.init)
-  guard parts.count == 2 else { fail("not a command: \(command)") }
-  let (name, value) = (parts[0], parts[1])
-  let numbers = value.split(separator: ",").compactMap { Double($0) }
-  if name == "wait" { usleep(UInt32(value)! * 1000); continue }
-  if name == "shot" {
-    let bits = value.split(separator: ",").map(String.init)
-    capture(bits[0], bits.count == 5 ? bits.dropFirst().compactMap { Double($0) } : nil)
-    continue
+/// Exactly `count` numbers, or it stops: a dropped one would move a click, or
+/// turn a picture of one part into the whole screen.
+func numbers(_ parts: [String], _ count: Int, _ command: String) -> [Double] {
+  let all = parts.compactMap { Double($0) }.filter { abs($0) <= 100_000 }
+  guard parts.count == count, all.count == count else { fail("wrong numbers: \(command)") }
+  return all
+}
+func area(_ parts: [String], _ command: String) -> [Double] {
+  let all = numbers(parts, 4, command)
+  guard all[2] >= 1, all[3] >= 1 else { fail("an empty area: \(command)") }
+  return all
+}
+func toFront(_ command: String) {
+  if inFront() { return }
+  NSRunningApplication(processIdentifier: pid)?.activate()
+  usleep(600_000)
+  guard inFront() else { fail("the app isn't in front: \(command)") }
+}
+func point(_ name: String, _ at: [Double], _ command: String) {
+  let p = CGPoint(x: at[0], y: at[1])
+  func check() { guard inFront(), isUnder(p) else { fail("another window is there: \(command)") } }
+  check()
+  mouse(.mouseMoved, p)
+  if name == "hover" { return }
+  // Again, since moving the pointer takes a moment.
+  check()
+  if name == "click" { mouse(.leftMouseDown, p); mouse(.leftMouseUp, p) }
+  if name == "rclick" { mouse(.rightMouseDown, p, .right); mouse(.rightMouseUp, p, .right) }
+  if name == "scroll" {
+    post(CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: Int32(at[2]), wheel2: 0, wheel3: 0), ms: 90)
   }
-  if name == "change" {
-    guard numbers.count == 5 else { fail("change:x,y,w,h,seconds") }
-    let area = Array(numbers.prefix(4)), before = look(area), end = Date().addingTimeInterval(numbers[4])
-    while true {
-      let different = zip(before, look(area)).filter { abs(Int($0) - Int($1)) > 12 }.count
-      if different > 40 { break }
-      if Date() > end { fail("nothing changed in \(Int(numbers[4])) seconds") }
-      usleep(300_000)
-    }
-    continue
+}
+func waitForChange(_ area: [Double], _ seconds: Double) {
+  let before = look(area), end = Date().addingTimeInterval(seconds)
+  while zip(before, look(area)).filter({ abs(Int($0) - Int($1)) > 12 }).count <= 40 {
+    if Date() > end { fail("nothing changed in \(Int(seconds)) seconds") }
+    usleep(300_000)
   }
-  if !inFront() {
-    NSRunningApplication(processIdentifier: pid)?.activate()
-    usleep(600_000)
-    guard inFront() else { fail("the app isn't in front: \(command)") }
-  }
+}
+
+/// Checks a command and returns what does it.
+func parse(_ command: String) -> () -> Void {
+  let split = command.split(separator: ":", maxSplits: 1).map(String.init)
+  guard split.count == 2 else { fail("not a command: \(command)") }
+  let (name, value) = (split[0], split[1])
+  let parts = value.split(separator: ",", omittingEmptySubsequences: false).map(String.init)
   switch name {
+  case "wait":
+    let ms = numbers(parts, 1, command)[0]
+    guard ms >= 0 else { fail("wrong numbers: \(command)") }
+    return { usleep(UInt32(ms) * 1000) }
+  case "shot":
+    let part = parts.count == 1 ? nil : area(Array(parts.dropFirst()), command)
+    return { capture(parts[0], part) }
+  case "change":
+    let part = area(Array(parts.prefix(4)), command), seconds = numbers(Array(parts.dropFirst(4)), 1, command)[0]
+    return { waitForChange(part, seconds) }
   case "click", "rclick", "hover", "scroll":
-    guard numbers.count >= 2 else { fail("no place given: \(command)") }
-    let p = CGPoint(x: numbers[0], y: numbers[1])
-    guard isUnder(p) else { fail("another window is there: \(command)") }
-    mouse(.mouseMoved, p)
-    if name == "click" { mouse(.leftMouseDown, p); mouse(.leftMouseUp, p) }
-    if name == "rclick" { mouse(.rightMouseDown, p, .right); mouse(.rightMouseUp, p, .right) }
-    if name == "scroll" {
-      post(CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: Int32(numbers[2]), wheel2: 0, wheel3: 0), ms: 90)
-    }
+    let at = numbers(parts, name == "scroll" ? 3 : 2, command)
+    return { toFront(command); point(name, at, command); usleep(200_000) }
   case "type":
-    for c in value { guard let k = keys[c] else { fail("no key for \(c)") }; press(k.code, k.shift ? ["shift"] : []) }
+    let typed = value.map { c in keys[c] ?? { fail("no key for \(c)") }() }
+    return { toFront(command); for k in typed { press(k.code, k.shift ? ["shift"] : []) }; usleep(200_000) }
   case "key":
-    let combo = value.split(separator: "+").map(String.init)
-    guard let last = combo.last, let code = named[last] ?? keys[Character(last)]?.code,
-      combo.dropLast().allSatisfy({ modifiers[$0] != nil })
+    let combo = value.split(separator: "+").map(String.init), mods = Array(combo.dropLast())
+    guard let last = combo.last, let code = named[last] ?? (last.count == 1 ? keys[Character(last)]?.code : nil),
+      mods.allSatisfy({ modifiers[$0] != nil })
     else { fail("no such key: \(value)") }
-    press(code, Array(combo.dropLast()))
+    return { toFront(command); press(code, mods); usleep(200_000) }
   default: fail("not a command: \(command)")
   }
-  usleep(200_000)
 }
+for run in args.dropFirst(2).map(parse) { run() }
