@@ -1034,6 +1034,41 @@ fn only_the_accounts_a_search_names_are_asked() {
 }
 
 #[test]
+fn older_mail_is_asked_only_of_the_accounts_a_view_covers() {
+    use mail_core::sync::older::accounts_to_ask;
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "sub-a");
+    let b = add_account(&db, "sub-b");
+    let c = add_account(&db, "sub-c");
+    let folder = MailView::System {
+        label: SystemLabel::Inbox,
+    };
+    let search = MailView::Search {
+        text: "invoice".into(),
+        with_spam_trash: false,
+    };
+    let saved = MailView::SavedSearchDraft {
+        query: "invoice".into(),
+    };
+    let asked = |view: &MailView| accounts_to_ask(&db.conn(), &AccountFilter::All, view).unwrap();
+    for view in [&folder, &search, &saved] {
+        assert_eq!(asked(view), [a, b, c], "{view:?}");
+    }
+
+    // Left out of All accounts: out of its folders, still searched.
+    accounts::set_in_all(&db.conn(), b, false).unwrap();
+    assert_eq!(asked(&folder), [a, c]);
+    assert_eq!(asked(&search), [a, b, c]);
+    assert_eq!(asked(&saved), [a, b, c]);
+
+    // Turned off: not asked for anything.
+    accounts::set_active(&db.conn(), c, false).unwrap();
+    assert_eq!(asked(&folder), [a]);
+    assert_eq!(asked(&search), [a, b]);
+    assert_eq!(asked(&saved), [a, b]);
+}
+
+#[test]
 fn account_terms_stay_out_of_gmails_search() {
     use mail_core::sync::older::gmail_filter;
     let db = Db::open_in_memory().unwrap();
