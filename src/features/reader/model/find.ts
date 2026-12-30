@@ -48,11 +48,16 @@ export function emailText(doc: Document): EmailText {
       } else if (node.nodeType === 1) {
         const el = node as HTMLElement;
         const tag = el.localName;
-        if (tag === "br") text += "\n";
-        if (NOT_TEXT.has(tag) || tag === "br") continue;
+        if (NOT_TEXT.has(tag)) continue;
         const style = view ? view.getComputedStyle(el) : el.style;
         if (style.display === "none" || style.opacity === "0" || el.hidden) continue;
-        const block = BLOCKS.has(tag);
+        if (tag === "br") {
+          text += "\n";
+          continue;
+        }
+        const block = style.display
+          ? !/^(inline|contents|ruby)/.test(style.display)
+          : BLOCKS.has(tag);
         if (block) text += EDGE;
         walk(el, {
           visible: style.visibility ? style.visibility === "visible" : seen.visible,
@@ -106,22 +111,26 @@ export type Place = { email: MessageId; index: number };
 /** How many matches each email has, in the order shown. */
 export type Counts = readonly (readonly [MessageId, number])[];
 
-const places = (counts: Counts): Place[] =>
-  counts.flatMap(([email, n]) => Array.from({ length: n }, (_, index) => ({ email, index })));
-
 /**
  * The next or previous match, going round at the ends. `at` may be a match
  * that's gone (its email opened and had fewer than its text suggested): the
  * step then goes on from where it was.
  */
 export function stepMatch(counts: Counts, at: Place | null, by: 1 | -1): Place | null {
-  const all = places(counts);
-  const edge = (by === 1 ? all[0] : all.at(-1)) ?? null;
   const from = at ? counts.findIndex(([email]) => email === at.email) : -1;
-  if (!at || from < 0) return edge;
-  const side = (p: Place) =>
-    Math.sign(counts.findIndex(([email]) => email === p.email) - from || p.index - at.index);
-  return (by === 1 ? all.find((p) => side(p) > 0) : all.findLast((p) => side(p) < 0)) ?? edge;
+  if (at && from >= 0) {
+    const n = counts[from]![1];
+    const index = by === 1 ? at.index + 1 : Math.min(at.index, n) - 1;
+    if (index >= 0 && index < n) return { email: at.email, index };
+  }
+  // The emails after (or before) it, round to its own.
+  const size = counts.length;
+  const start = from < 0 ? (by === 1 ? -1 : size) : from;
+  for (let i = 1; i <= size; i++) {
+    const [email, n] = counts[(start + by * i + size * 2) % size]!;
+    if (n > 0) return { email, index: by === 1 ? 0 : n - 1 };
+  }
+  return null;
 }
 
 /** The first match in an open email: where a search starts. */
@@ -132,10 +141,14 @@ export function firstMatch(counts: Counts, open: ReadonlySet<MessageId>): Place 
 
 /** "3 of 5"; "2 matches" while none is picked (all in closed emails). */
 export function matchLabel(counts: Counts, at: Place | null): string {
-  const all = places(counts);
-  if (all.length === 0) return "No matches";
-  const i = at ? all.findIndex((p) => p.email === at.email && p.index === at.index) : -1;
-  return i < 0 ? matchCount(all.length) : `${i + 1} of ${all.length}`;
+  let total = 0;
+  let before: number | null = null;
+  for (const [email, n] of counts) {
+    if (at?.email === email && at.index < n) before = total + at.index;
+    total += n;
+  }
+  if (total === 0) return "No matches";
+  return before === null ? matchCount(total) : `${before + 1} of ${total}`;
 }
 
 export const matchCount = (n: number) => (n === 1 ? "1 match" : `${n} matches`);

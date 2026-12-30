@@ -1,7 +1,7 @@
 //! One sync pass for one account: a full sync (first run, or when the
 //! historyId expired) or an incremental `history.list` sync.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
@@ -561,6 +561,25 @@ pub async fn open_body(db: &Db, gmail: &GmailClient, message: MessageId) -> Resu
             stale.ok_or(e)
         }
     }
+}
+
+/// An email's document for Find in this conversation, which reads emails the
+/// person hasn't opened: only its text is asked for, if it isn't cached. No
+/// image is fetched, remote or attached, and the email isn't marked as opened
+/// (`mail::prefetch::mark_done`), as showing it does. `gmail` is only needed
+/// for the fetch, so a cached email is read without a sign-in.
+pub async fn document_to_search(
+    db: &Db,
+    gmail: Result<GmailClient>,
+    message: MessageId,
+) -> Result<String> {
+    let cached = store::get_body(&db.conn(), message)?;
+    let body = match cached {
+        Some(body) => body,
+        None => open_body(db, &gmail?.interactive(), message).await?,
+    };
+    let none = HashMap::new();
+    Ok(crate::mail::safe_message(&body, false, &none, &none, true).document)
 }
 
 /// Returns a message body, fetching and caching it if needed.

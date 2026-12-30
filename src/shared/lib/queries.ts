@@ -102,6 +102,7 @@ export const keys = {
   threads: (s: Selection) => ["threads", selectionKey(s), s.view] as const,
   thread: (id: ThreadId) => ["thread", id] as const,
   message: (id: MessageId) => ["message", id] as const,
+  searchDocument: (id: MessageId) => ["searchDocument", id] as const,
   original: (id: MessageId) => ["original", id] as const,
   bcc: (id: MessageId) => ["bcc", id] as const,
   suspicion: (id: MessageId) => ["suspicion", id] as const,
@@ -377,6 +378,19 @@ export function useThread(id: ThreadId | null) {
 }
 
 /**
+ * An email's document for Find in this conversation, which may never have
+ * been opened: reading it fetches no image and doesn't mark it as opened, as
+ * `messageOpen` does.
+ */
+export function searchDocumentQuery(id: MessageId) {
+  return queryOptions({
+    queryKey: keys.searchDocument(id),
+    queryFn: () => unwrap(commands.messageSearchDocument(id)),
+    staleTime: Infinity,
+  });
+}
+
+/**
  * A message ready to show, with its sender's choices applied (images,
  * original colors). A changed choice refetches it; the current one stays
  * up until the new one arrives.
@@ -392,16 +406,8 @@ export function useLabelPalette() {
 }
 
 export function useOpenedMessage(id: MessageId) {
+  const qc = useQueryClient();
   return useQuery({
-    ...openedMessageQuery(useQueryClient(), id),
-    enabled: IS_TAURI,
-    placeholderData: keepPreviousData,
-  });
-}
-
-/** What `useOpenedMessage` asks; Find reads closed emails with it too. */
-export function openedMessageQuery(qc: QueryClient, id: MessageId) {
-  return queryOptions({
     queryKey: keys.message(id),
     queryFn: async () => {
       const opened = await unwrap(commands.messageOpen(id));
@@ -414,11 +420,13 @@ export function openedMessageQuery(qc: QueryClient, id: MessageId) {
       if (nudged) readAgainWhenIdle(qc);
       return opened;
     },
+    enabled: IS_TAURI,
     // An email with a shipment card is read again each time it's shown,
     // since the account's other emails about the package (`join`) may
     // have arrived or been downloaded since; the card shown stays until
     // the new one comes.
     staleTime: (query) => (query.state.data?.shipment ? 0 : Infinity),
+    placeholderData: keepPreviousData,
   });
 }
 

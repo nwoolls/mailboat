@@ -90,6 +90,7 @@ import {
   pageReader,
   stepEmail,
 } from "../features/reader/ui/readerKeys";
+import { stepFind } from "../features/reader/ui/useFind";
 import { isEditable } from "../shared/lib/editable";
 import { listenThenDrain } from "../shared/lib/listenThenDrain";
 import { watchPageSelection } from "../shared/lib/pageSelection";
@@ -2330,6 +2331,12 @@ export function Shell() {
         runRef.current("find");
         return;
       }
+      // ⌘G and ⇧⌘G: the next and previous match, as in a browser.
+      if (finding && (accelMatches(e, "Cmd+G") || accelMatches(e, "Shift+Cmd+G"))) {
+        e.preventDefault();
+        stepFind(e.shiftKey ? -1 : 1);
+        return;
+      }
       // `/` alone: with a modifier it's another shortcut (⌘/ above).
       if (e.key === "/" && !e.metaKey && !e.ctrlKey && !e.altKey && !isEditable(e.target)) {
         e.preventDefault();
@@ -2372,6 +2379,13 @@ export function Shell() {
       if (e.key === "Escape" && peekShown) {
         e.preventDefault();
         closePeek();
+        return;
+      }
+      // Then Find, which floats over the conversation (from its own text,
+      // `FindBar` closes it).
+      if (e.key === "Escape" && finding) {
+        e.preventDefault();
+        setFinding(null);
         return;
       }
       // Escape first drops picked conversations, then closes the open one
@@ -2646,6 +2660,7 @@ export function Shell() {
     openCategory,
     showCategory,
     inTrashView,
+    finding,
   ]);
 
   if (accountsQuery.isPending) return null;

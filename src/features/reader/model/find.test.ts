@@ -29,6 +29,14 @@ describe("finding text in an email", () => {
     expect(found("<p>one</p><p>two</p>", "one two")).toEqual([]);
   });
 
+  it("goes by how the email lays its text out, where it says", () => {
+    const blocks = '<span style="display:block">one</span><span style="display:block">two</span>';
+    expect(found(blocks, "onetwo")).toEqual([]);
+    expect(found('<div style="display:inline">one</div>two', "onetwo")).toHaveLength(1);
+    expect(found('one<br style="display:none">two', "one two")).toEqual([]);
+    expect(found('one<br style="display:none">two', "onetwo")).toHaveLength(1);
+  });
+
   it("places each of several matches in its own piece of the text", () => {
     document.body.innerHTML = "<p>a cat</p><p>cat, <i>ca</i>t</p>";
     const text = emailText(document);

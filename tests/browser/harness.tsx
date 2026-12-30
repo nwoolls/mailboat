@@ -3077,6 +3077,8 @@ const answer = (cmd: string, args: unknown): unknown => {
       record(`window_print ${tall}/${frames.length}`);
       return null;
     }
+    case "message_search_document":
+      return findableDocument((args as { messageId: number }).messageId);
     case "message_open": {
       if (
         onboardingParams.get("nudges") === "snippet" &&
@@ -3214,6 +3216,11 @@ mockIPC(
         return new Promise((done) => held.push(() => done(answer(cmd, args))));
       }
     }
+    // `window.__openedHeld = []`: from then on, each email's text waits in
+    // it until the test calls it.
+    const opened = (window as unknown as { __openedHeld?: (() => void)[] }).__openedHeld;
+    if (cmd === "message_open" && opened)
+      return new Promise((done) => opened.push(() => done(answer(cmd, args))));
     // `&openDelay=ms`: each email's text answers late.
     const openDelay = Number(new URLSearchParams(location.search).get("openDelay") ?? 0);
     if (cmd === "message_open" && openDelay > 0)

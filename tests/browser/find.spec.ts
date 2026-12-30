@@ -109,9 +109,97 @@ test("goes on past an email whose only match turns out to be hidden", async ({ p
   await open(page);
   await find(page, "deposit");
   await expect(count(page)).toHaveText("3 of 6");
+  // Back into it, and so on back to the one before.
+  await page.keyboard.press("Shift+Enter");
+  await expect.poll(() => picked(page)).toEqual(at(10, "deposit"));
+  await expect(count(page)).toHaveText("1 of 5");
+  await page.keyboard.press("Enter");
+  await expect(count(page)).toHaveText("2 of 5");
+});
+
+test("reads the emails once there's text to find, without opening them", async ({ page }) => {
+  const asked = (cmd: string) =>
+    page.evaluate(
+      (c) => (window as unknown as { __asked: string[] }).__asked.filter((a) => a === c).length,
+      cmd,
+    );
+  await open(page);
+  const before = await asked("message_open");
+  await page.keyboard.press("Meta+f");
+  await expect(field(page)).toBeFocused();
+  await expect(count(page)).toHaveText("");
+  expect(await asked("message_search_document")).toBe(0);
+  await page.keyboard.insertText("deposit");
+  await expect(count(page)).toHaveText("3 of 6");
+  expect(await asked("message_search_document")).toBe(5);
+  expect(await asked("message_open")).toBe(before);
+});
+
+test("an email that arrives late still comes into view", async ({ page }) => {
+  await driveTime(page);
+  await open(page);
+  await page.evaluate(() => {
+    (window as unknown as { __openedHeld: unknown[] }).__openedHeld = [];
+  });
+  await find(page, "tomas");
+  await expect(count(page)).toHaveText("1 match");
+  await page.keyboard.press("Enter");
+  await holdTime(page);
+  // Longer than it's waited for.
+  await advance(page, 5000);
+  expect(await picked(page)).toBeNull();
+  await page.evaluate(() => {
+    const held = (window as unknown as { __openedHeld: (() => void)[] }).__openedHeld;
+    for (const release of held) release();
+  });
+  await expect
+    .poll(async () => {
+      await advance(page, 200);
+      return picked(page);
+    })
+    .toEqual(at(12, "Tomás"));
+});
+
+test("closing the picked match's email leaves the reader where it is", async ({ page }) => {
+  await open(page);
+  await find(page, "deposit");
+  await expect.poll(() => picked(page)).toEqual(at(13, "Deposit"));
+  const card = cards(page).nth(3);
+  await card.locator("button[aria-expanded]").first().click();
+  await expect(card).toContainText("1 match");
+  await expect(count(page)).toHaveText("3 of 6");
+  await field(page).click();
+  await page.keyboard.press("Enter");
+  await expect.poll(() => picked(page)).toEqual(at(14, "deposit"));
+  // Back to it opens it again.
   await page.keyboard.press("Shift+Enter");
   await expect.poll(() => picked(page)).toEqual(at(13, "Deposit"));
-  await expect(count(page)).toHaveText("2 of 5");
+});
+
+test("⌘G steps from the conversation, but not behind Settings", async ({ page }) => {
+  await open(page);
+  await find(page, "deposit");
+  await expect(count(page)).toHaveText("3 of 6");
+  await page.locator(".reader-scroll").focus();
+  await page.keyboard.press("Meta+g");
+  await expect(count(page)).toHaveText("4 of 6");
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "General" })).toBeVisible();
+  await page.keyboard.press("Meta+g");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("heading", { name: "General" })).toHaveCount(0);
+  await expect(count(page)).toHaveText("4 of 6");
+});
+
+test("Esc from the conversation closes the bar before going back", async ({ page }) => {
+  await open(page, "", 480);
+  await find(page, "deposit");
+  await expect(count(page)).toHaveText("3 of 6");
+  await page.locator(".reader-scroll").focus();
+  await page.keyboard.press("Escape");
+  await expect(bar(page)).toHaveCount(0);
+  // The conversation still shows, rather than the list taking its turn.
+  await expect(page.locator("[inert] .reader-scroll")).toHaveCount(0);
 });
 
 test("says when there's none, and Esc closes only the bar", async ({ page }) => {
@@ -227,4 +315,20 @@ test("without painted marks (macOS before 14.2), the match is selected", async (
   await page.keyboard.press("Enter");
   await expect.poll(selected).toBe("|deposit");
   await expect(field(page)).toBeFocused();
+
+  // Only that selection goes with the bar, not one made since.
+  await page.keyboard.press("Escape");
+  await expect.poll(selected).toBe("|");
+  await page.evaluate(() => {
+    const frame = document.querySelector<HTMLIFrameElement>(".reader-scroll iframe")!;
+    frame
+      .contentWindow!.getSelection()!
+      .selectAllChildren(frame.contentDocument!.querySelector("p")!);
+  });
+  await page.keyboard.press("Meta+f");
+  await expect(field(page)).toBeFocused();
+  await page.keyboard.insertText("zebra");
+  await expect(count(page)).toHaveText("No matches");
+  await page.keyboard.press("Escape");
+  expect(await selected()).toBe("I can pay the Deposit tonight.|");
 });

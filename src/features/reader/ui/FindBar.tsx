@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { accelLabel, accelMatches, imeKey } from "../../../shared/lib/platform";
+import { accelLabel, imeKey } from "../../../shared/lib/platform";
 import { ChevronIcon, ClearIcon, SearchIcon } from "../../../shared/ui/icons";
 import { matchLabel } from "../model/find";
 import type { Find } from "./useFind";
@@ -27,22 +27,6 @@ export function FindBar({
     inputRef.current?.focus({ preventScroll: true });
     inputRef.current?.select();
   }, [run]);
-  const stepRef = useRef(find.step);
-  useEffect(() => {
-    stepRef.current = find.step;
-  });
-  // ⌘G and ⇧⌘G work from anywhere, as in a browser.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const by = accelMatches(e, "Cmd+G") ? 1 : accelMatches(e, "Shift+Cmd+G") ? -1 : null;
-      if (by === null) return;
-      e.preventDefault();
-      stepRef.current(by);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
-
   const typed = find.query.trim() !== "";
   const total = find.counts.reduce((sum, [, n]) => sum + n, 0);
   const none = typed && total === 0 && !find.reading;

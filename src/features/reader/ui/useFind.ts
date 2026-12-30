@@ -1,7 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { type RefObject, useEffect, useRef, useState } from "react";
-import type { MessageId, OpenedMessage } from "../../../platform/tauri/bindings";
-import { keys, openedMessageQuery } from "../../../shared/lib/queries";
+import type { MessageId } from "../../../platform/tauri/bindings";
+import { keys, searchDocumentQuery } from "../../../shared/lib/queries";
 import { READER_TAKEN_EVENT } from "../../../shared/lib/replyFollow";
 import { EMAIL_LOADING_ATTR } from "../model/emailLoading";
 import {
@@ -16,8 +16,17 @@ import {
 } from "../model/find";
 import { endHold } from "./readerKeys";
 
+const FIND_STEP_EVENT = "reader:find-step";
+
+/** Goes to the next or previous match, if Find is open (⌘G, `Shell`). */
+export function stepFind(by: 1 | -1) {
+  window.dispatchEvent(new CustomEvent<1 | -1>(FIND_STEP_EVENT, { detail: by }));
+}
+
 /** How long a match is kept in view once its email is in: past the 200ms fold animation. */
 const HOLD_MS = 350;
+/** How long it's waited for after its email arrives, before giving up. */
+const WAIT_MS = 3000;
 /** Room above a match, where the bar is, and below it. */
 const ROOM = { top: 64, bottom: 12 };
 
@@ -33,6 +42,9 @@ const STYLE = `::highlight(${MARKS}){background-color:#ffe27a;color:#1d1d20;-web
 
 /** The documents given the marks' colors. */
 const styled = new WeakSet<Document>();
+
+/** The selections made in place of a mark, to take away only those. */
+const selected = new WeakMap<Document, Range>();
 
 type FrameWindow = Window & typeof globalThis;
 
@@ -51,8 +63,19 @@ function paint(frame: HTMLIFrameElement, ranges: Range[], current: number | null
   if (!marks) {
     // macOS before 14.2 can't paint marks: the match is selected instead.
     const selection = view.getSelection();
-    selection?.removeAllRanges();
-    if (now) selection?.addRange(now.cloneRange());
+    if (!selection) return;
+    const ours = selected.get(view.document);
+    const there = selection.rangeCount > 0 ? selection.getRangeAt(0) : null;
+    const same =
+      ours &&
+      there &&
+      there.compareBoundaryPoints(Range.START_TO_START, ours) === 0 &&
+      there.compareBoundaryPoints(Range.END_TO_END, ours) === 0;
+    selected.delete(view.document);
+    if (now || same) selection.removeAllRanges();
+    if (!now) return;
+    selection.addRange(now.cloneRange());
+    selected.set(view.document, now);
     return;
   }
   marks.delete(MARKS);
@@ -103,8 +126,9 @@ function bringIntoView(reader: HTMLElement, frame: HTMLIFrameElement, range: Ran
 /**
  * Finds text in the conversation's emails and marks it (⌘F, `FindBar`).
  * An email that was opened is searched in its frame, from outside: no
- * script runs there. One that wasn't is searched in the same document
- * without showing it, so none of its images load until a step opens it.
+ * script runs there. One that wasn't is searched in its document without
+ * showing it (`searchDocumentQuery`), so none of its images are fetched
+ * until a step opens it.
  */
 export function useFind({
   readerRef,
@@ -129,18 +153,43 @@ export function useFind({
     reading: boolean;
   }>({ query: "", counts: [], at: null, reading: false });
   // What the listeners and loads below work from.
-  const now = useRef({ emails, open, onOpen, query: "", at: null as Place | null, reading: 0 });
+  const now = useRef({
+    emails,
+    open,
+    onOpen,
+    query: "",
+    counts: [] as Counts,
+    at: null as Place | null,
+    /** Which way the last step went. */
+    by: 1 as 1 | -1,
+    /** The picked match hasn't been brought into view yet. */
+    waiting: false,
+    reading: 0,
+  });
   useEffect(() => {
     Object.assign(now.current, { emails, open, onOpen });
   });
+  // Kept between keys pressed: reading a long email's styles takes a while.
+  const openText = useRef(new WeakMap<Document, { width: number; text: EmailText }>());
   const closedText = useRef(new Map<MessageId, { document: string; text: EmailText }>());
   const ranges = useRef(new Map<MessageId, Range[]>());
   const showing = useRef<(() => void) | null>(null);
 
-  const textOf = (email: MessageId): EmailText | null => {
-    const doc = frameOf(readerRef.current, email)?.contentDocument;
-    if (doc) return emailText(doc);
-    const document = qc.getQueryData<OpenedMessage>(keys.message(email))?.document;
+  const openTextOf = (email: MessageId): EmailText | null => {
+    const frame = frameOf(readerRef.current, email);
+    const doc = frame?.contentDocument;
+    if (!doc) return null;
+    // An email may show other parts at another width.
+    const width = frame.clientWidth;
+    const kept = openText.current.get(doc);
+    if (kept?.width === width && doc.readyState === "complete") return kept.text;
+    const text = emailText(doc);
+    openText.current.set(doc, { width, text });
+    return text;
+  };
+
+  const closedTextOf = (email: MessageId): EmailText | null => {
+    const document = qc.getQueryData<string>(keys.searchDocument(email));
     if (document === undefined) return null;
     const kept = closedText.current.get(email);
     if (kept?.document === document) return kept.text;
@@ -160,25 +209,34 @@ export function useFind({
 
   /**
    * Keeps the picked match in view until its email has loaded and finished
-   * opening. A hand on the scroll ends it.
+   * opening. A hand on the scroll ends it. An email that takes longer than
+   * `WAIT_MS` starts it again when it arrives (`search`).
    */
   const show = () => {
     showing.current?.();
+    now.current.waiting = true;
     let frameId = 0;
-    let until = Number.POSITIVE_INFINITY;
+    let until = performance.now() + WAIT_MS;
+    let held = false;
     const inputs = ["wheel", "touchstart", "pointerdown"] as const;
     const stop = () => {
       cancelAnimationFrame(frameId);
-      for (const type of inputs) window.removeEventListener(type, stop, { capture: true });
+      for (const type of inputs) window.removeEventListener(type, byHand, { capture: true });
       showing.current = null;
+    };
+    const byHand = () => {
+      now.current.waiting = false;
+      stop();
     };
     const tick = () => {
       const reader = readerRef.current;
       const { at } = now.current;
-      const frame = at && frameOf(reader, at.email);
+      const frame = at && now.current.open.has(at.email) ? frameOf(reader, at.email) : null;
       const range = at && ranges.current.get(at.email)?.[at.index];
       const ready =
-        frame && range?.startContainer.isConnected && !frame.closest(`[${EMAIL_LOADING_ATTR}]`);
+        frame &&
+        range?.startContainer.ownerDocument === frame.contentDocument &&
+        !frame.closest(`[${EMAIL_LOADING_ATTR}]`);
       if (reader && ready) {
         // In a part of the email folded away (`<details>`): unfolded.
         for (
@@ -188,13 +246,15 @@ export function useFind({
         )
           el.open = true;
         bringIntoView(reader, frame, range);
-        until = Math.min(until, performance.now() + HOLD_MS);
+        now.current.waiting = false;
+        if (!held) until = performance.now() + HOLD_MS;
+        held = true;
       }
       if (performance.now() < until) frameId = requestAnimationFrame(tick);
       else stop();
     };
     for (const type of inputs)
-      window.addEventListener(type, stop, { capture: true, passive: true });
+      window.addEventListener(type, byHand, { capture: true, passive: true });
     showing.current = stop;
     frameId = requestAnimationFrame(tick);
   };
@@ -202,25 +262,28 @@ export function useFind({
   /** Searches every email again; `restart` for new text, from its first match. */
   const search = (restart: boolean) => {
     const s = now.current;
-    const counts = s.emails.map((email) => {
-      const text = s.query.trim() ? textOf(email) : null;
+    const typed = s.query.trim() !== "";
+    s.counts = s.emails.map((email) => {
+      const drawn = typed ? openTextOf(email) : null;
+      const text = drawn ?? (typed ? closedTextOf(email) : null);
       const matches = text ? findMatches(text.text, s.query) : [];
-      // Ranges only for what's on screen: a closed email has nothing to mark.
-      const live = text !== null && text !== closedText.current.get(email)?.text;
-      ranges.current.set(email, live ? matchRanges(text, matches) : []);
+      // One not drawn has nothing to mark.
+      ranges.current.set(email, drawn ? matchRanges(drawn, matches) : []);
       return [email, matches.length] as const;
     });
     const before = s.at;
     if (restart) s.at = null;
     // The picked match went with its email, or was only in text the email
-    // hides once it's drawn: on to the next.
-    const n = s.at ? (counts.find(([email]) => email === s.at!.email)?.[1] ?? 0) : 0;
-    if (s.at && s.at.index >= n) pick(stepMatch(counts, s.at, 1));
-    s.at ??= firstMatch(counts, s.open);
-    setFound({ query: s.query, counts, at: s.at, reading: s.reading > 0 });
+    // hides once it's drawn: on to the next, the way the last step went.
+    const n = s.at ? (s.counts.find(([email]) => email === s.at!.email)?.[1] ?? 0) : 0;
+    if (s.at && s.at.index >= n) pick(stepMatch(s.counts, s.at, s.by));
+    s.at ??= firstMatch(s.counts, s.open);
+    setFound({ query: s.query, counts: s.counts, at: s.at, reading: s.reading > 0 });
     paintAll();
-    if (s.at && (restart || s.at !== before)) show();
-    if (!s.at) showing.current?.();
+    if (!s.at) {
+      s.waiting = false;
+      showing.current?.();
+    } else if (restart || s.at !== before || s.waiting) show();
   };
 
   const pick = (at: Place | null) => {
@@ -229,25 +292,40 @@ export function useFind({
   };
 
   const step = (by: 1 | -1) => {
-    const at = stepMatch(found.counts, now.current.at, by);
+    const at = stepMatch(now.current.counts, now.current.at, by);
     if (!at) return;
+    now.current.by = by;
     pick(at);
     setFound((f) => ({ ...f, at }));
     paintAll();
     show();
   };
 
+  // ⌘G and ⇧⌘G, from anywhere in the app.
+  const stepRef = useRef(step);
+  useEffect(() => {
+    stepRef.current = step;
+  });
+  useEffect(() => {
+    if (!finding) return;
+    const onStep = (e: Event) => stepRef.current((e as CustomEvent<1 | -1>).detail);
+    window.addEventListener(FIND_STEP_EVENT, onStep);
+    return () => window.removeEventListener(FIND_STEP_EVENT, onStep);
+  }, [finding]);
+
   const searchRef = useRef(search);
   useEffect(() => {
     searchRef.current = search;
   });
 
-  // While the bar is open: every email's text is read (from this computer,
-  // or Gmail for one not downloaded yet), and the search runs again as each
-  // arrives, or as an email is drawn or drawn anew (its colors changed).
+  // Once there's text to find: every email's text is read (from this
+  // computer, or Gmail for one not downloaded yet), and the search runs again
+  // as each arrives, or as an email is drawn or drawn anew (its colors
+  // changed).
   const listed = emails.join();
+  const typed = found.query.trim() !== "";
   useEffect(() => {
-    if (!finding) return;
+    if (!finding || !typed) return;
     const reader = readerRef.current;
     const s = now.current;
     let frameId = 0;
@@ -264,7 +342,7 @@ export function useFind({
     s.reading = ids.length;
     for (const id of ids)
       void qc
-        .fetchQuery({ ...openedMessageQuery(qc, id), staleTime: Infinity })
+        .fetchQuery(searchDocumentQuery(id))
         // One that can't be had (offline) is left out of the search.
         .catch(() => undefined)
         .finally(() => {
@@ -278,7 +356,7 @@ export function useFind({
       cancelAnimationFrame(frameId);
       reader?.removeEventListener("load", onLoad, { capture: true });
     };
-  }, [finding, listed, qc, readerRef]);
+  }, [finding, typed, listed, qc, readerRef]);
 
   // Closed: the marks go. The text stays, for the next ⌘F.
   useEffect(() => {
@@ -298,7 +376,10 @@ export function useFind({
   return {
     ...found,
     setQuery: (query: string) => {
+      // From nothing: the emails are about to be read (the effect above).
+      if (query.trim() && !now.current.query.trim()) now.current.reading = emails.length;
       now.current.query = query;
+      now.current.by = 1;
       search(true);
     },
     step,
