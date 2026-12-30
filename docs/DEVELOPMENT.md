@@ -1323,9 +1323,10 @@ Things that cost time once:
 
 - A date field takes one part at a time: click the month, type two digits,
   click the day, and so on, then click another field.
-- After sending with Ctrl+Enter, the next click in the list can be ignored
-  (0.7.0's Bugs). Click twice, and check which conversation is open before
-  typing.
+- In the Windows VM, the tool's first click after sending with Ctrl+Enter is
+  often ignored. It isn't the app: by hand it works (owner, 2026-12-30).
+  Click twice, and check which conversation is open before typing.
+- Before logging something odd as a bug, have the owner try it by hand.
 - The answer to a demo reply comes about 14 seconds after sending: Undo
   send's wait, then 8 seconds. `change:x,y,w,h,25` on the corner where
   banners appear waits for it.

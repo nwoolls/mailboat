@@ -14677,14 +14677,6 @@ Releasing).*
       The notification has no `launch` text of its own
       (`toasts::show` in `src-tauri/src/notifications.rs`), which may be
       why; not confirmed.
-- [ ] After sending with Ctrl+Enter, the first click on another conversation
-      may be ignored *(seen with 0.7.0-beta.7 in the Windows VM,
-      2026-12-30; to confirm by hand)*. The row lights up under the pointer
-      but doesn't open, even 2.5 seconds after sending; the next click works.
-      It happened most times, with clicks and keys made by a script. It
-      didn't after sending with the Send button, nor after another Ctrl
-      shortcut. If the person doesn't notice, their next reply goes to the
-      conversation still open.
 
 ### If there's room
 
