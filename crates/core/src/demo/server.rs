@@ -101,7 +101,7 @@ impl FakeGoogle {
             uploads: Vec::new(),
         };
         for (n, account) in data.accounts.iter().enumerate() {
-            let mut mailbox = Mailbox::new(&account.email, &account.name, n as u64);
+            let mut mailbox = Mailbox::new(&account.email, &account.name, n as u64, now);
             for l in &account.labels {
                 mailbox.create_label(&l.name, l.background.clone(), l.text.clone());
             }
