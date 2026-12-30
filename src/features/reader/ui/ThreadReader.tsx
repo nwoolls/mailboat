@@ -1016,17 +1016,20 @@ function useLandOn(messageId: MessageId | null) {
     // the emails grew, not from opening: text or frames that arrived later
     // than that (a slow machine, a slow fetch) left the reader at the top
     // (found in CI). Once the last one is in, a full wait more, for growth
-    // the resize observer reports after.
+    // the resize observer reports after. So whether any is loading is
+    // looked at as each wait starts too, not only as it ends: on a stalled
+    // page the last one can finish just before that, its growth not
+    // reported yet (likely what CI hit, 2026-12-30).
     let settled = 0;
     let loading = false;
+    const isLoading = () => scroller.querySelector(`[${EMAIL_LOADING_ATTR}]`) !== null;
     const later = () => {
+      loading = isLoading();
       window.clearTimeout(settled);
       settled = window.setTimeout(done, LANDING_SETTLE_MS);
     };
     const done = () => {
-      const wasLoading = loading;
-      loading = scroller.querySelector(`[${EMAIL_LOADING_ATTR}]`) !== null;
-      if (loading || wasLoading) later();
+      if (loading || isLoading()) later();
       else end();
     };
     const growing = new ResizeObserver(() => {

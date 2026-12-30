@@ -38,6 +38,24 @@ async function open(page: Page, more = "") {
   await expect(cards).toHaveCount(5);
   await openTextShown(page);
   await scrollSettled(page);
+  // Until a hand moves the reader, it's kept on the first unread email. A
+  // key is one; Playwright's scroll to the last email isn't, so the reader
+  // could go back after the pointer had reached that email's header.
+  await page.keyboard.press("Shift");
+  // A busy page tells of that scroll only once the pointer is there, so
+  // here it always does.
+  await page.evaluate(() => {
+    const reader = document.querySelector(".reader-scroll")!;
+    const hold = (e: Event) => {
+      if (e.target === reader) e.stopImmediatePropagation();
+    };
+    document.addEventListener("scroll", hold, true);
+    const tell = () => {
+      document.removeEventListener("scroll", hold, true);
+      reader.dispatchEvent(new Event("scroll"));
+    };
+    window.addEventListener("pointermove", tell, { capture: true, once: true });
+  });
   // The newest is open, and stays where it is.
   const id = Number(await cards.last().getAttribute("data-message-id"));
   const card = page.locator(`section[data-message-id="${id}"]`);
