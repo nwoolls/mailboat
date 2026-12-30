@@ -14629,6 +14629,25 @@ Releasing).*
       a notification left from an earlier run can't open another
       conversation.
 
+- [ ] Another program opening the mail cache while the app runs crashes the
+      app *(found with 0.7.0-beta.7 on the Mac, 2026-12-30)*. After opening
+      the cache, `Db::open_at` sets the permissions of the database and its
+      `-wal` and `-shm` files (`owner_only::file`), which opens and closes
+      each one. On macOS and Linux, closing any copy of a file drops every
+      lock the process holds on it, SQLite's included. The next program to
+      open the cache then takes itself for the only one and resets the
+      `-shm` file while the app is reading it (`SIGBUS`). A second program
+      that writes could also damage the cache. It has been there since
+      0.3.0. Reproduced on the Mac with made-up data: it needs a cache that
+      already exists, not a new one, and goes away without the permissions
+      step. Not tried on Linux.
+      To do: set the permissions without dropping the locks (before the
+      cache is opened, or by path without opening the file and without
+      following a link), check that nothing else opens these files while
+      the app has them open, and add a test where a second process opens an
+      existing cache. Until then, a script that reads the cache reads a copy
+      made while the app is closed.
+
 ### If there's room
 
 - [x] Contact photos next to people. The People API returns contacts'
@@ -15134,6 +15153,8 @@ shouldn't wait for one, it moves out again, with a note.*
       off), in the Windows VM (also from the notification center) and on
       Linux. Tests cover the Linux buttons against a stand-in service, and
       no test shows a real notification.
+      2026-12-30: all three work on the Mac in 0.7.0-beta.7, with the
+      window closed and with the network off too. Left: Windows and Linux.
 
 - [x] Warn about a suspicious sender *(app survey, owner, 2026-12-28;
       "Phishing warnings" in the notes under "Later / unscheduled" → From
