@@ -1018,3 +1018,12 @@ CREATE TABLE IF NOT EXISTS suspicions_dismissed (
 pub const MIGRATION_V53: &str = r#"
 ALTER TABLE drafts ADD COLUMN maybe_sent TEXT;
 "#;
+
+/// The last day of a calendar event made from an email (`email_events`),
+/// which can be over several. Until then one that ended before it started
+/// ended the next day.
+pub const MIGRATION_V54: &str = r#"
+ALTER TABLE email_events ADD COLUMN last_date TEXT NOT NULL DEFAULT '';
+UPDATE email_events SET last_date =
+  CASE WHEN ends < starts THEN COALESCE(date(date, '+1 day'), date) ELSE date END;
+"#;

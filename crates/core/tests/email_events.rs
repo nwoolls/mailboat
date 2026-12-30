@@ -47,6 +47,7 @@ fn event(message: MessageId) -> NewEmailEvent {
         message_id: message,
         title: " Cabin weekend ".into(),
         date: "2027-01-02".into(),
+        last_date: "2027-01-02".into(),
         hours: Some(Hours {
             start: "10:00".into(),
             end: "11:00".into(),
@@ -202,6 +203,36 @@ async fn an_event_cut_off_while_sending_is_not_added_twice() {
     assert!(email_events::for_message(&db.conn(), message).unwrap()[0].can_open);
 }
 
+/// Its last day goes to the calendar, to the email's line and back into the
+/// form of one that was refused.
+#[tokio::test]
+async fn an_event_can_be_over_several_days() {
+    let (db, server, message) = setup().await;
+    insert("none")
+        .respond_with(created())
+        .expect(2)
+        .mount(&server)
+        .await;
+    let mut trip = event(message);
+    trip.last_date = "2027-01-05".into();
+    send(&db, &server, &trip).await.unwrap();
+    trip.hours = None;
+    send(&db, &server, &trip).await.unwrap();
+    let bodies = sent(&server).await;
+    let timed = bodies[0]["end"]["dateTime"].as_str().unwrap();
+    assert!(timed.starts_with("2027-01-05T11:00:00"), "{timed}");
+    assert_eq!(bodies[1]["start"], json!({ "date": "2027-01-02" }));
+    assert_eq!(bodies[1]["end"], json!({ "date": "2027-01-06" }));
+    let shown = email_events::for_message(&db.conn(), message).unwrap();
+    assert_eq!(shown[0].last_date, "2027-01-05");
+
+    let id = email_events::add(&db.conn(), &trip, None).unwrap().id;
+    let refusal = Err(CoreError::Invalid("no".into()));
+    email_events::send(&db, refusal, id).await.unwrap_err();
+    let refused = email_events::unsent(&db.conn()).unwrap().refused;
+    assert_eq!(refused[0].event.last_date, "2027-01-05");
+}
+
 /// One that failed stays with its reason. Sent again from its form, it has
 /// the same ID, so if it had arrived after all it's updated there.
 #[tokio::test]
@@ -315,6 +346,7 @@ async fn what_calendar_would_refuse_is_said_before_its_saved() {
     };
     assert!(refused(|e| e.title = " ".into()));
     assert!(refused(|e| e.date = "soon".into()));
+    assert!(refused(|e| e.last_date = "2027-01-01".into()));
     assert!(refused(|e| e.notes = "a".repeat(7_990)));
     assert!(!refused(|e| {
         e.notes = "a".repeat(7_990);

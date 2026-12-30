@@ -1012,7 +1012,7 @@ async fn apple_fills_in_an_event() {
         (
             "Your stay at Casa Azul",
             "Olá Alex,\n\nThank you for your interest in Casa Azul! The apartment is available 16–23 May. Check-in is from 3 pm; I'll meet you at the door with the keys.\n\nI attached a short guide to the neighborhood: bakeries, the best viewpoint, and where to hear fado.\n\nAté breve,\nTomás",
-            [Some("2027-05-16"), Some("15:00"), None, Some("apartment")],
+            [Some("2027-05-16"), None, None, Some("apartment")],
         ),
         ("Lunch?", "Noodles at 12:30?\n\nJordan", [None, Some("12:30"), None, None]),
     ];
@@ -1048,7 +1048,11 @@ async fn apple_fills_in_an_event() {
             started.elapsed().as_secs_f64(),
             answer.text
         );
-        let all_day = subject == "Office closed" && fields.date.is_some();
+        let stay = subject == "Your stay at Casa Azul" && fields.date.is_some();
+        let all_day = subject == "Office closed" && fields.date.is_some() || stay;
+        if fields.last_date.as_deref() != stay.then_some("2027-05-23") {
+            wrong.push((subject, format!("last day: {:?}", fields.last_date), None));
+        }
         if fields.all_day != all_day {
             wrong.push((subject, format!("all day: {}", fields.all_day), None));
         }

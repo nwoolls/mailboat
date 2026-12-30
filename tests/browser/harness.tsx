@@ -2476,10 +2476,10 @@ const answer = (cmd: string, args: unknown): unknown => {
       const { event, replaces } = args as { event: NewEmailEvent; replaces: number | null };
       record(`email_event_add ${JSON.stringify(event)}`);
       refusedEvents = refusedEvents.filter((e) => e.id !== replaces);
-      const { messageId, title, date, hours, place } = event;
+      const { messageId, title, date, lastDate, hours, place } = event;
       const id = sentEvents.size + 1;
       sentEvents.set(id, event);
-      emailEvents.push({ messageId, id, title, date, hours, place, canOpen: false });
+      emailEvents.push({ messageId, id, title, date, lastDate, hours, place, canOpen: false });
       return emailEvents.at(-1);
     }
     case "email_event_undo": {
@@ -2532,10 +2532,11 @@ const answer = (cmd: string, args: unknown): unknown => {
       const { messageId } = args as { messageId: number };
       return emailEvents
         .filter((e) => e.messageId === messageId)
-        .map(({ id, title, date, hours, place, canOpen }) => ({
+        .map(({ id, title, date, lastDate, hours, place, canOpen }) => ({
           id,
           title,
           date,
+          lastDate,
           hours,
           place,
           canOpen,

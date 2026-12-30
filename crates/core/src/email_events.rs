@@ -32,8 +32,8 @@ const NOTES_FROM_EMAIL: usize = 4_000;
 /// Calendar takes 200, you included.
 const MAX_GUESTS: usize = 199;
 
-/// When in its day an event is, as `HH:MM` on this computer's clock. One
-/// that ends before it starts ends the next day.
+/// When an event starts on its first day and ends on its last, as `HH:MM` on
+/// this computer's clock.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct Hours {
@@ -47,8 +47,10 @@ pub struct Hours {
 pub struct NewEmailEvent {
     pub message_id: MessageId,
     pub title: String,
-    /// `YYYY-MM-DD`.
+    /// The first day, `YYYY-MM-DD`.
     pub date: String,
+    /// The last day, the same one for most.
+    pub last_date: String,
     /// `None`: all day.
     pub hours: Option<Hours>,
     pub place: String,
@@ -68,6 +70,7 @@ pub struct EmailEvent {
     pub id: EmailEventId,
     pub title: String,
     pub date: String,
+    pub last_date: String,
     pub hours: Option<Hours>,
     pub place: String,
     /// It is on the calendar, and can be opened there. Until then it waits
@@ -162,7 +165,7 @@ pub fn add(
     if event.invite && event.guests.len() > MAX_GUESTS {
         return invalid("That’s more guests than Google Calendar takes.");
     }
-    times(&event.date, event.hours.as_ref())?;
+    times(event)?;
     let (account, gmail_id) = store::message_gmail_ref(conn, event.message_id)?;
     let email = accounts::get(conn, account)?.email;
     let link = event.link.then(|| gmail_link(&email, &gmail_id));
@@ -190,9 +193,10 @@ pub fn add(
         earlier.unwrap_or_else(|| format!("{:016x}{:016x}", fastrand::u64(..), fastrand::u64(..)));
     tx.execute(
         "INSERT INTO email_events
-           (account_id, gmail_message_id, event_id, resent, title, date, starts, ends, place,
-            guests, invite, notes, link, state, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, 'waiting', ?14)",
+           (account_id, gmail_message_id, event_id, resent, title, date, last_date, starts, ends,
+            place, guests, invite, notes, link, state, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14,
+                 'waiting', ?15)",
         params![
             account,
             gmail_id,
@@ -200,6 +204,7 @@ pub fn add(
             resent,
             title,
             event.date,
+            event.last_date,
             event.hours.as_ref().map(|h| &h.start),
             event.hours.as_ref().map(|h| &h.end),
             place,
@@ -216,6 +221,7 @@ pub fn add(
         id,
         title: title.into(),
         date: event.date.clone(),
+        last_date: event.last_date.clone(),
         hours: event.hours.clone(),
         place: place.into(),
         can_open: false,
@@ -223,16 +229,27 @@ pub fn add(
 }
 
 /// Calendar's `start` and `end`, in this computer's time zone.
-fn times(date: &str, hours: Option<&Hours>) -> Result<(Value, Value)> {
-    times_in(&TimeZone::system(), date, hours)
+fn times(event: &NewEmailEvent) -> Result<(Value, Value)> {
+    let (date, last) = (&event.date, &event.last_date);
+    times_in(&TimeZone::system(), date, last, event.hours.as_ref())
 }
 
-fn times_in(zone: &TimeZone, date: &str, hours: Option<&Hours>) -> Result<(Value, Value)> {
+fn times_in(
+    zone: &TimeZone,
+    date: &str,
+    last: &str,
+    hours: Option<&Hours>,
+) -> Result<(Value, Value)> {
     let bad = |_| CoreError::Invalid("The event needs a date and time.".into());
     let day: Date = date.parse().map_err(bad)?;
-    let next = day.tomorrow().map_err(bad)?;
+    let last: Date = last.parse().map_err(bad)?;
+    let backward = || CoreError::Invalid("The event can’t end before it starts.".into());
+    if last < day {
+        return Err(backward());
+    }
     let Some(hours) = hours else {
-        // An all-day event ends on the day after it.
+        // An all-day event ends on the day after its last.
+        let next = last.tomorrow().map_err(bad)?;
         return Ok((
             json!({ "date": day.to_string() }),
             json!({ "date": next.to_string() }),
@@ -240,8 +257,10 @@ fn times_in(zone: &TimeZone, date: &str, hours: Option<&Hours>) -> Result<(Value
     };
     let time = |t: &str| Time::strptime("%H:%M", t).map_err(bad);
     let (start, end) = (time(&hours.start)?, time(&hours.end)?);
-    let last = if end < start { next } else { day };
     let (start, end) = (day.to_datetime(start), last.to_datetime(end));
+    if end < start {
+        return Err(backward());
+    }
     // An hour the clocks skip becomes the one after.
     let at = |time: DateTime| time.to_zoned_datetime(zone.clone()).map_err(bad);
     let (starts, mut ends) = (at(start)?, at(end)?);
@@ -325,16 +344,16 @@ type Saved = (String, bool, bool, Result<Value>);
 
 fn saved(conn: &Connection, id: EmailEventId) -> Result<Saved> {
     let (event_id, resent, gmail_id, email, event) = conn.query_row(
-        "SELECT e.title, e.date, e.starts, e.ends, e.place, e.guests, e.invite, e.notes, e.link,
-                e.event_id, e.resent, e.gmail_message_id, a.email
+        "SELECT e.title, e.date, e.last_date, e.starts, e.ends, e.place, e.guests, e.invite,
+                e.notes, e.link, e.event_id, e.resent, e.gmail_message_id, a.email
          FROM email_events e JOIN accounts a ON a.id = e.account_id WHERE e.id = ?1",
         [id],
         |r| {
             Ok((
-                r.get::<_, String>(9)?,
-                r.get::<_, bool>(10)?,
-                r.get::<_, String>(11)?,
+                r.get::<_, String>(10)?,
+                r.get::<_, bool>(11)?,
                 r.get::<_, String>(12)?,
+                r.get::<_, String>(13)?,
                 form(r, MessageId(0))?,
             ))
         },
@@ -345,7 +364,7 @@ fn saved(conn: &Connection, id: EmailEventId) -> Result<Saved> {
     let notes = with_link(&event.notes, link)
         .replace('<', "&lt;")
         .replace('>', "&gt;");
-    let body = times(&event.date, event.hours.as_ref()).map(|(start, end)| {
+    let body = times(&event).map(|(start, end)| {
         let mut body = json!({
             "id": event_id,
             "status": "confirmed",
@@ -376,12 +395,13 @@ fn form(r: &rusqlite::Row, message_id: MessageId) -> rusqlite::Result<NewEmailEv
         message_id,
         title: r.get(0)?,
         date: r.get(1)?,
-        hours: hours(r, 2)?,
-        place: r.get(4)?,
-        guests: serde_json::from_str(&r.get::<_, String>(5)?).unwrap_or_default(),
-        invite: r.get(6)?,
-        notes: r.get(7)?,
-        link: r.get(8)?,
+        last_date: r.get(2)?,
+        hours: hours(r, 3)?,
+        place: r.get(5)?,
+        guests: serde_json::from_str(&r.get::<_, String>(6)?).unwrap_or_default(),
+        invite: r.get(7)?,
+        notes: r.get(8)?,
+        link: r.get(9)?,
     })
 }
 
@@ -416,7 +436,8 @@ pub fn for_message(conn: &Connection, message: MessageId) -> Result<Vec<EmailEve
     let (account, gmail_id) = store::message_gmail_ref(conn, message)?;
     let events = conn
         .prepare(
-            "SELECT id, title, date, starts, ends, place, state = 'added' AND web_link IS NOT NULL
+            "SELECT id, title, date, last_date, starts, ends, place,
+                    state = 'added' AND web_link IS NOT NULL
              FROM email_events WHERE account_id = ?1 AND gmail_message_id = ?2
                AND state <> 'failed' ORDER BY id",
         )?
@@ -425,9 +446,10 @@ pub fn for_message(conn: &Connection, message: MessageId) -> Result<Vec<EmailEve
                 id: r.get(0)?,
                 title: r.get(1)?,
                 date: r.get(2)?,
-                hours: hours(r, 3)?,
-                place: r.get(5)?,
-                can_open: r.get(6)?,
+                last_date: r.get(3)?,
+                hours: hours(r, 4)?,
+                place: r.get(6)?,
+                can_open: r.get(7)?,
             })
         })?
         .collect::<rusqlite::Result<_>>()?;
@@ -464,19 +486,19 @@ pub fn unsent(conn: &Connection) -> Result<UnsentEmailEvents> {
         .collect::<rusqlite::Result<_>>()?;
     let refused = conn
         .prepare(
-            "SELECT e.title, e.date, e.starts, e.ends, e.place, e.guests, e.invite, e.notes,
-                    e.link, e.id, m.id, e.error, m.thread_id, e.needs_sign_in
+            "SELECT e.title, e.date, e.last_date, e.starts, e.ends, e.place, e.guests, e.invite,
+                    e.notes, e.link, e.id, m.id, e.error, m.thread_id, e.needs_sign_in
              FROM email_events e
              JOIN messages m ON m.account_id = e.account_id AND m.gmail_message_id = e.gmail_message_id
              WHERE e.state = 'failed' ORDER BY e.id",
         )?
         .query_map([], |r| {
             Ok(RefusedEmailEvent {
-                id: r.get(9)?,
-                event: form(r, r.get(10)?)?,
-                error: r.get::<_, Option<String>>(11)?.unwrap_or_default(),
-                thread_id: r.get(12)?,
-                needs_sign_in: r.get(13)?,
+                id: r.get(10)?,
+                event: form(r, r.get(11)?)?,
+                error: r.get::<_, Option<String>>(12)?.unwrap_or_default(),
+                thread_id: r.get(13)?,
+                needs_sign_in: r.get(14)?,
             })
         })?
         .collect::<rusqlite::Result<_>>()?;
@@ -493,23 +515,33 @@ mod tests {
             start: start.into(),
             end: end.into(),
         };
-        let (start, end) = times("2026-12-31", None).unwrap();
-        assert_eq!(start, json!({ "date": "2026-12-31" }));
-        assert_eq!(end, json!({ "date": "2027-01-01" }));
+        let times = |date, last, hours: Option<&Hours>| {
+            super::times_in(&TimeZone::system(), date, last, hours)
+        };
+        // Calendar's last day isn't part of the event.
+        for (last, end) in [("2026-12-31", "2027-01-01"), ("2027-01-07", "2027-01-08")] {
+            let (start, ends) = times("2026-12-31", last, None).unwrap();
+            assert_eq!(start, json!({ "date": "2026-12-31" }));
+            assert_eq!(ends, json!({ "date": end }));
+        }
 
         let local = |v: &Value| v["dateTime"].as_str().unwrap()[..16].to_string();
-        let (start, end) = times("2026-12-31", Some(&hours("10:00", "11:30"))).unwrap();
+        let (start, end) =
+            times("2026-12-31", "2026-12-31", Some(&hours("10:00", "11:30"))).unwrap();
         assert_eq!(
             (local(&start), local(&end)),
             ("2026-12-31T10:00".into(), "2026-12-31T11:30".into())
         );
-        // Past midnight.
-        let (_, end) = times("2026-12-31", Some(&hours("22:00", "01:00"))).unwrap();
-        assert_eq!(local(&end), "2027-01-01T01:00");
+        // Past midnight, and over a weekend.
+        for last in ["2027-01-01", "2027-01-03"] {
+            let (_, end) = times("2026-12-31", last, Some(&hours("22:00", "01:00"))).unwrap();
+            assert_eq!(local(&end), format!("{last}T01:00"));
+        }
         // New York's clocks go from 2:00 to 3:00 that day.
         let zone = TimeZone::get("America/New_York").unwrap();
         let skipped = |start, end| {
-            let (start, end) = times_in(&zone, "2027-03-14", Some(&hours(start, end))).unwrap();
+            let day = "2027-03-14";
+            let (start, end) = times_in(&zone, day, day, Some(&hours(start, end))).unwrap();
             (local(&start), local(&end))
         };
         assert_eq!(
@@ -525,12 +557,21 @@ mod tests {
             skipped("01:30", "03:30"),
             ("2027-03-14T01:30".into(), "2027-03-14T03:30".into())
         );
-        for (date, h) in [
-            ("tomorrow", hours("10:00", "11:00")),
-            ("2026-12-31", hours("", "11:00")),
-            ("2026-12-31", hours("25:00", "26:00")),
+        let day = "2026-12-31";
+        for (date, last, h) in [
+            ("tomorrow", day, Some(hours("10:00", "11:00"))),
+            (day, "later", Some(hours("10:00", "11:00"))),
+            (day, day, Some(hours("", "11:00"))),
+            (day, day, Some(hours("25:00", "26:00"))),
+            // It would end before it starts.
+            (day, day, Some(hours("22:00", "01:00"))),
+            (day, "2026-12-30", Some(hours("10:00", "11:00"))),
+            (day, "2026-12-30", None),
         ] {
-            assert!(times(date, Some(&h)).is_err(), "{date} {h:?}");
+            assert!(
+                times(date, last, h.as_ref()).is_err(),
+                "{date} {last} {h:?}"
+            );
         }
     }
 }

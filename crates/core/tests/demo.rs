@@ -1328,6 +1328,23 @@ async fn the_demo_upload_takes_pieces_in_order_and_only_whole() {
 }
 
 #[tokio::test]
+async fn a_demo_email_makes_an_event_over_several_days() {
+    use mail_core::ai::{context::thread_text, prompts::parse_event_fields};
+    let (google, data) = start().await;
+    let db = Db::open_in_memory().unwrap();
+    demo::prepare(&db, &http(), &google, &data).await.unwrap();
+    let row = subject_in(&inbox(&db), "Your stay at Casa Azul").id;
+    let email = thread_text(&db.conn(), row).unwrap();
+    // The days are read from the email, whatever the model says.
+    let answer = "Title: Stay at Casa Azul\nDay: none\nStart: 15:00";
+    let day = "2026-12-26".parse().unwrap();
+    let fields = parse_event_fields(answer, &email, day, day);
+    assert_eq!(fields.date.as_deref(), Some("2027-05-16"));
+    assert_eq!(fields.last_date.as_deref(), Some("2027-05-23"));
+    assert!(fields.all_day);
+}
+
+#[tokio::test]
 async fn an_event_made_from_a_demo_email_goes_on_the_demos_calendar() {
     use mail_core::email_events::{self, Hours, NewEmailEvent};
     let (google, data) = start().await;
@@ -1344,6 +1361,7 @@ async fn an_event_made_from_a_demo_email_goes_on_the_demos_calendar() {
         message_id: message,
         title: "Cleaning".into(),
         date: "2031-03-04".into(),
+        last_date: "2031-03-04".into(),
         hours: Some(Hours {
             start: "09:30".into(),
             end: "10:30".into(),
