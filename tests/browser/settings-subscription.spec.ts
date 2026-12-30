@@ -198,14 +198,12 @@ test("without a project set up, switching to your own credentials sets one up fi
   expect(await switchCalls(page)).toEqual([]);
 });
 
-test("when Freemius can't be reached, the switch to your own credentials waits", async ({
-  page,
-}) => {
-  await openSubscription(page, "&license=active&configured&switch=offline");
+test("a switch to your own credentials that fails says so and stays put", async ({ page }) => {
+  await openSubscription(page, "&license=active&configured&switch=fails");
   await page.getByRole("button", { name: "Switch…" }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("button", { name: "Continue" }).click();
-  await expect(dialog.getByRole("alert")).toContainText("Can’t reach Freemius right now");
+  await expect(dialog.getByRole("alert")).toHaveText("database error");
   await expect(
     dialog.getByRole("heading", { name: "Use your own Google credentials?" }),
   ).toBeVisible();

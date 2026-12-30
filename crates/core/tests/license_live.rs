@@ -92,11 +92,13 @@ async fn sandbox_a_fourth_computer_is_refused() {
     }
     // Before anything can fail the test: a place whose number is lost can be
     // freed only in the customer portal.
+    let mut stuck = Vec::new();
     for id in taken.iter().flatten() {
-        store::deactivate(&http, &endpoint, &key, id)
-            .await
-            .expect("cleanup");
+        if let Err(e) = store::deactivate(&http, &endpoint, &key, id).await {
+            stuck.push((id, e.to_string()));
+        }
     }
+    assert!(stuck.is_empty(), "still taken, free by hand: {stuck:?}");
     let fourth = taken.pop().unwrap();
     assert!(taken.iter().all(|t| t.is_ok()), "one of three was refused");
     let err = fourth.expect_err("a fourth activation");

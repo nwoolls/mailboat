@@ -272,7 +272,8 @@ pub async fn activate(
 }
 
 /// Frees this device's place on the license. An install Freemius no longer
-/// knows (removed in its customer portal) counts as freed.
+/// knows (removed in its customer portal) counts as freed. A refusal is a
+/// `License` error, anything that isn't an answer another one.
 pub async fn deactivate(
     http: &reqwest::Client,
     endpoint: &Endpoint,
@@ -304,7 +305,11 @@ pub async fn deactivate(
     }
     match refusal(response).await {
         Some(code) if GONE.contains(&code.as_str()) => Ok(()),
-        _ => Err(unexpected(status)),
+        // Freemius's own no, which trying again may not change.
+        Some(_) => Err(CoreError::License(format!(
+            "{NAME} didn't give this computer's place back."
+        ))),
+        None => Err(unexpected(status)),
     }
 }
 

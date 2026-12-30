@@ -431,7 +431,7 @@ static CHANGING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 /// place becomes the license here and the one before it is given back. After
 /// anything else, the new place is given back and the license already here
 /// stays. A place that can't be given back stays on the list for
-/// `give_back`, and the same key again asks about it instead of taking another.
+/// `give_back`, and the same key again gives it back before taking another.
 ///
 /// The license's own key is checked, not counted twice, unless the store
 /// refuses it (this device removed in the portal, say): then it's activated
@@ -472,14 +472,13 @@ pub async fn activate(
         if Some(&left.activation_id) == here.as_ref() {
             continue;
         }
-        match store::validate(http, endpoint, key, &left.activation_id).await? {
-            store::Answer::Granted(g) => {
-                return adopt(db, secrets, http, endpoint, &left, g).await;
-            }
-            // Its place may be gone, by an earlier try whose answer was lost,
-            // or the license may have ended. A new place says which, once
-            // this one is known to be free.
-            store::Answer::Refused => free(secrets, http, endpoint, &left).await?,
+        // Never made the license, even if the store would say yes: an earlier
+        // try at giving it back may still be on its way there. Without an
+        // answer nothing more is taken. A refusal doesn't stop someone from
+        // using their key.
+        match free(secrets, http, endpoint, &left).await {
+            Ok(()) | Err(CoreError::License(_)) => {}
+            Err(e) => return Err(e),
         }
     }
     let activation_id = store::activate(http, endpoint, key, store::device_label()).await?;
@@ -518,7 +517,7 @@ async fn adopt(
             return Err(e);
         }
     };
-    give_back_soon(db, secrets, http, endpoint).await;
+    let _ = give_back_now(db, secrets, http, endpoint).await;
     Ok(status(Some(&new), new.seen_at))
 }
 
@@ -561,18 +560,10 @@ async fn free(
     Ok(())
 }
 
-/// How long an activation or a removal waits for places to be given back. What
-/// is left by then is tried again later.
-const GIVE_BACK_WAIT: Duration = Duration::from_secs(10);
-
-async fn give_back_soon(
-    db: &Db,
-    secrets: &dyn SecretStore,
-    http: &reqwest::Client,
-    endpoint: &Endpoint,
-) {
-    let _ = tokio::time::timeout(GIVE_BACK_WAIT, give_back_now(db, secrets, http, endpoint)).await;
-}
+/// How long giving places back may take, in the background too, since an
+/// activation or a removal waits for it. What is left by then is tried again
+/// later.
+const GIVE_BACK_WAIT: Duration = Duration::from_secs(if cfg!(test) { 2 } else { 10 });
 
 /// Gives back the places this device took and doesn't use (`places`). Returns
 /// whether any is still to be given back. It never touches the license here,
@@ -597,19 +588,22 @@ async fn give_back_now(
     // A record that can't be read is an error, so the license in use is never
     // taken for a place left over.
     let used = record(&db.conn())?.map(|r| r.activation_id);
-    let mut left = false;
-    for place in places::all(secrets)? {
-        if Some(&place.activation_id) == used.as_ref() || !place.belongs_to(endpoint) {
-            continue;
+    let mut unused = places::all(secrets)?;
+    unused.retain(|p| Some(&p.activation_id) != used.as_ref() && p.belongs_to(endpoint));
+    let freeing = async {
+        let mut left = false;
+        for place in &unused {
+            match free(secrets, http, endpoint, place).await {
+                Ok(()) => {}
+                // No answer for one means none for the rest.
+                Err(CoreError::Network(_)) => return true,
+                Err(_) => left = true,
+            }
         }
-        match free(secrets, http, endpoint, &place).await {
-            Ok(()) => {}
-            // No answer for one means none for the rest.
-            Err(CoreError::Network(_)) => return Ok(true),
-            Err(_) => left = true,
-        }
-    }
-    Ok(left)
+        left
+    };
+    let done = tokio::time::timeout(GIVE_BACK_WAIT, freeing).await;
+    Ok(done.unwrap_or(true))
 }
 
 /// Asks the store about this device's license and records the answer. Without
@@ -726,7 +720,7 @@ pub async fn deactivate(
 ) -> Result<()> {
     let _one = CHANGING.lock().await;
     db.conn().execute("DELETE FROM license", [])?;
-    give_back_soon(db, secrets, http, endpoint).await;
+    let _ = give_back_now(db, secrets, http, endpoint).await;
     Ok(())
 }
 

@@ -1017,7 +1017,7 @@ async fn the_same_key_refused_is_activated_again() {
         .await;
     Mock::given(method("POST"))
         .and(path(DEACTIVATE))
-        .respond_with(no(403, "invalid_license_key"))
+        .respond_with(no(403, "install_not_found"))
         .mount(&server)
         .await;
     new_install_is_granted(&server).await;
@@ -1437,14 +1437,18 @@ async fn no_error_carries_the_key() {
 }
 
 /// The store counts the device, then answers nothing more it's asked.
-async fn counts_then_goes_away(server: &MockServer) {
+async fn counts_then_goes_away(server: &MockServer, install: &str) {
     Mock::given(method("POST"))
         .and(path(ACTIVATE))
-        .respond_with(ResponseTemplate::new(200).set_body_json(activated_body()))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(serde_json::json!({ "install_id": install })),
+        )
+        .up_to_n_times(1)
         .expect(1)
         .mount(server)
         .await;
-    for (verb, at) in [("GET", VALIDATE_NEW), ("POST", DEACTIVATE)] {
+    let check = format!("/v1/products/{ORG}/installs/{install}/license.json");
+    for (verb, at) in [("GET", check.as_str()), ("POST", DEACTIVATE)] {
         Mock::given(method(verb))
             .and(path(at))
             .respond_with(ResponseTemplate::new(503))
@@ -1456,36 +1460,31 @@ async fn counts_then_goes_away(server: &MockServer) {
 }
 
 #[tokio::test]
-async fn a_place_that_cant_be_checked_or_given_back_is_kept_apart_and_asked_about_again() {
+async fn a_place_that_cant_be_checked_or_given_back_is_kept_apart_until_it_can_be() {
     let server = MockServer::start().await;
     let e = endpoint(&server);
-    counts_then_goes_away(&server).await;
+    counts_then_goes_away(&server, "2003").await;
     let db = Db::open_in_memory().unwrap();
     let secrets = MemoryStore::default();
     let http = reqwest::Client::new();
 
     activate(&db, &secrets, &http, &e, KEY).await.unwrap_err();
     // Kept as a place, not as a license: the screens show none.
-    assert_eq!(listed(&secrets), [place(NEW_INSTALL, KEY)]);
+    assert_eq!(listed(&secrets), [place("2003", KEY)]);
     assert_eq!(current(&db, Some(&e)).unwrap(), Status::None);
 
-    // The same key again asks about that place; another isn't taken.
-    new_install_is_granted(&server).await;
-    let s = activate(&db, &secrets, &http, &e, KEY).await.unwrap();
-    assert!(matches!(s, Status::Active { .. }), "{s:?}");
-    assert_eq!(listed(&secrets), [place(NEW_INSTALL, KEY)]);
-    assert!(is_new(&record(&db.conn()).unwrap().unwrap().activation_id));
-    assert!(allows_paid_client(&db, Some(&e)));
-}
-
-#[tokio::test]
-async fn a_place_kept_from_before_is_freed_before_another_is_taken_with_its_key() {
-    let server = MockServer::start().await;
-    let e = endpoint(&server);
-    let http = reqwest::Client::new();
-    let db = Db::open_in_memory().unwrap();
-    let secrets = MemoryStore::default();
-    places::add(&secrets, Place::new(&e, ACTIVATION, KEY)).unwrap();
+    // The same key again gives that place back, then takes a new one. It isn't
+    // used even though the store would say yes: the first try at giving it
+    // back may have got there and be answered late.
+    Mock::given(method("POST"))
+        .and(path(DEACTIVATE))
+        .and(body_partial_json(
+            serde_json::json!({ "install_id": "2003" }),
+        ))
+        .respond_with(Freed)
+        .expect(1)
+        .mount(&server)
+        .await;
     Mock::given(method("POST"))
         .and(path(ACTIVATE))
         .respond_with(ResponseTemplate::new(200).set_body_json(activated_body()))
@@ -1493,32 +1492,96 @@ async fn a_place_kept_from_before_is_freed_before_another_is_taken_with_its_key(
         .mount(&server)
         .await;
     new_install_is_granted(&server).await;
-    // The store refuses that place, and at first can't free it.
-    Mock::given(method("GET"))
-        .and(path(VALIDATE))
-        .respond_with(no(403, "invalid_license_key"))
-        .expect(2)
+    let s = activate(&db, &secrets, &http, &e, KEY).await.unwrap();
+    assert!(matches!(s, Status::Active { .. }), "{s:?}");
+    assert_eq!(listed(&secrets), [place(NEW_INSTALL, KEY)]);
+    assert!(is_new(&record(&db.conn()).unwrap().unwrap().activation_id));
+}
+
+#[tokio::test]
+async fn without_an_answer_about_a_kept_place_no_other_is_taken_with_its_key() {
+    let server = MockServer::start().await;
+    let e = endpoint(&server);
+    let db = Db::open_in_memory().unwrap();
+    let secrets = MemoryStore::default();
+    places::add(&secrets, Place::new(&e, ACTIVATION, KEY)).unwrap();
+    Mock::given(method("POST"))
+        .and(path(ACTIVATE))
+        .respond_with(ResponseTemplate::new(200).set_body_json(activated_body()))
+        .expect(0)
         .mount(&server)
         .await;
     Mock::given(method("POST"))
         .and(path(DEACTIVATE))
         .respond_with(ResponseTemplate::new(503))
-        .up_to_n_times(1)
         .expect(1)
         .mount(&server)
         .await;
-    activate(&db, &secrets, &http, &e, KEY).await.unwrap_err();
+    activate(&db, &secrets, &reqwest::Client::new(), &e, KEY)
+        .await
+        .unwrap_err();
     assert_eq!(listed(&secrets), [place("2001", KEY)]);
+}
 
-    // Then it says the place is gone, and one new place is taken.
+#[tokio::test]
+async fn a_kept_place_the_store_refuses_to_free_doesnt_keep_someone_from_their_key() {
+    let server = MockServer::start().await;
+    let e = endpoint(&server);
+    let db = Db::open_in_memory().unwrap();
+    let secrets = MemoryStore::default();
+    places::add(&secrets, Place::new(&e, ACTIVATION, KEY)).unwrap();
     Mock::given(method("POST"))
         .and(path(DEACTIVATE))
-        .respond_with(no(403, "install_not_found"))
+        .respond_with(no(403, "invalid_license_key"))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path(ACTIVATE))
+        .respond_with(ResponseTemplate::new(200).set_body_json(activated_body()))
         .expect(1)
         .mount(&server)
         .await;
-    activate(&db, &secrets, &http, &e, KEY).await.unwrap();
-    assert_eq!(listed(&secrets), [place(NEW_INSTALL, KEY)]);
+    new_install_is_granted(&server).await;
+    let s = activate(&db, &secrets, &reqwest::Client::new(), &e, KEY)
+        .await
+        .unwrap();
+    assert!(matches!(s, Status::Active { .. }), "{s:?}");
+    // It may still be counted, so it stays to be given back.
+    assert_eq!(
+        listed(&secrets),
+        [place("2001", KEY), place(NEW_INSTALL, KEY)]
+    );
+}
+
+#[tokio::test]
+async fn a_store_that_doesnt_answer_holds_leaving_up_only_briefly() {
+    let server = MockServer::start().await;
+    let e = endpoint(&server);
+    let arrived = Arc::new(Notify::new());
+    Mock::given(method("POST"))
+        .and(path(DEACTIVATE))
+        .respond_with(Held {
+            arrived: arrived.clone(),
+            then: serde_json::json!({ "id": "2005" }),
+            delay: Duration::from_secs(60),
+        })
+        .mount(&server)
+        .await;
+    let http = reqwest::Client::new();
+    let (db, secrets) = licensed(&e, DAY, LastAnswer::Granted);
+    places::add(&secrets, Place::new(&e, "2005/abc", "MADEUP-OTHER")).unwrap();
+    // Someone leaves while the background is giving another place back.
+    let start = std::time::Instant::now();
+    let (left, gone) = tokio::join!(give_back(&db, &secrets, &http, &e), async {
+        arrived.notified().await;
+        deactivate(&db, &secrets, &http, &e).await
+    });
+    assert!(left.unwrap());
+    gone.unwrap();
+    assert!(start.elapsed() < Duration::from_secs(30));
+    assert_eq!(record(&db.conn()).unwrap(), None);
+    let both = [place("2001", KEY), place("2005", "MADEUP-OTHER")];
+    assert_eq!(listed(&secrets), both);
 }
 
 #[tokio::test]
@@ -1585,7 +1648,7 @@ async fn a_yes_keeps_a_later_time_recorded_while_the_store_answered() {
 async fn a_new_key_that_cant_be_checked_doesnt_replace_the_license_already_here() {
     let server = MockServer::start().await;
     let e = endpoint(&server);
-    counts_then_goes_away(&server).await;
+    counts_then_goes_away(&server, NEW_INSTALL).await;
     let (db, secrets) = licensed(&e, DAY, LastAnswer::Granted);
     let before = record(&db.conn()).unwrap();
     let http = reqwest::Client::new();

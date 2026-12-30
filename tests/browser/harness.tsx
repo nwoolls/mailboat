@@ -1037,7 +1037,7 @@ let harnessLicense = {
 
 // Switching route (`route_switch`): the client the shell's accounts are on
 // (`&freeAccounts`: the user's own), and those waiting to sign in on it.
-// `&switch=offline`: Freemius can't be reached to leave the license.
+// `&switch=fails`: leaving the license fails.
 let shellClient = onboardingParams.has("freeAccounts") ? "default" : "paid";
 const movingIds = new Set<number>();
 /** A made-up picture: a square of one color, as a `data:` URL. */
@@ -1190,11 +1190,8 @@ const answer = (cmd: string, args: unknown): unknown => {
           message: "Activate a license key on this computer before signing in this way.",
         };
       if (!paid) {
-        if (onboardingParams.get("switch") === "offline")
-          throw {
-            kind: "network",
-            message: "network error: Freemius couldn't be reached",
-          };
+        if (onboardingParams.get("switch") === "fails")
+          throw { kind: "database", message: "database error" };
         harnessLicense = {
           ...harnessLicense,
           state: "none",
