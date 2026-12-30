@@ -12,10 +12,10 @@ use std::collections::VecDeque;
 
 use rusqlite::{Connection, OptionalExtension};
 
-use crate::db::{store, Db};
+use crate::db::{accounts, query, store, Db};
 use crate::error::Result;
 use crate::gmail::{parse, GmailClient};
-use crate::model::{AccountId, MailView};
+use crate::model::{AccountFilter, AccountId, MailView};
 
 /// Threads fetched per call. Each costs 10 quota units, so 25 take about
 /// four seconds at the paced rate; rows appear chunk by chunk meanwhile.
@@ -39,19 +39,21 @@ pub struct OlderCursor {
     pub exhausted: bool,
 }
 
-/// The `threads.list` filter for a view in one account, or `None` if the
-/// view has nothing to load there (local search, or another account's label).
-/// The accounts among `ids` that a view asks Gmail about: those
-/// `gmail_filter` has a filter for. One a search's `account:` terms leave
-/// out isn't asked, so it can't fail the request either (no Gmail client
-/// is looked up for it).
+/// The accounts a view asks Gmail about: those it covers (`query::covered`)
+/// that `gmail_filter` has a filter for. One a search's `account:` terms
+/// leave out isn't asked, so it can't fail the request either (no Gmail
+/// client is looked up for it).
 pub fn accounts_to_ask(
     conn: &Connection,
-    ids: &[AccountId],
+    filter: &AccountFilter,
     view: &MailView,
 ) -> Result<Vec<AccountId>> {
+    let ids: Vec<AccountId> = match query::covered(conn, filter, view)? {
+        AccountFilter::All => accounts::list(conn)?.into_iter().map(|a| a.id).collect(),
+        AccountFilter::Only(ids) => ids,
+    };
     let mut asked = Vec::new();
-    for &id in ids {
+    for id in ids {
         let filter = gmail_filter(conn, id, view)?;
         if filter.is_some() {
             asked.push(id);
@@ -60,6 +62,9 @@ pub fn accounts_to_ask(
     Ok(asked)
 }
 
+/// The `threads.list` filter for a view in one account, or `None` if the
+/// view has nothing to load there (To reply and Waiting, another account's
+/// label, or a search that leaves the account out).
 pub fn gmail_filter(
     conn: &Connection,
     account: AccountId,

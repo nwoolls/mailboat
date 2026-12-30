@@ -1210,7 +1210,8 @@ async fn apply_messages(
         |before: &[(String, bool)], message: MessageId, except: Option<&str>| -> Result<()> {
             for (label, had) in before {
                 if except.is_none_or(|e| label != e) {
-                    match store::restore_message_label(&mut db.conn(), message, label, *had) {
+                    let put = store::restore_message_label(&mut db.conn(), message, label, *had);
+                    match put {
                         Ok(()) | Err(CoreError::NotFound(_)) => {}
                         Err(e) => return Err(e),
                     }

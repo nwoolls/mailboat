@@ -242,7 +242,8 @@ pub async fn archive_arrivals(
                 }
                 Err(_) => continue,
             }
-            match store::set_message_label(&mut db.conn(), arrival.message, "INBOX", false) {
+            let set = store::set_message_label(&mut db.conn(), arrival.message, "INBOX", false);
+            match set {
                 Ok(()) | Err(CoreError::NotFound(_)) => {}
                 Err(e) => return Err(e),
             }

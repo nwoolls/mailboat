@@ -233,7 +233,9 @@ Rust:
   (`kind` + `message`). No `unwrap()` outside tests except on mutex locks.
 - Never hold the database lock (`db.conn()`) across an `.await`, and never
   take it inside a `for`, `match` or `if let` header: bind the result to a
-  variable first. A temporary in a `for` header deadlocked app startup.
+  variable first. A temporary in a `for` header deadlocked app startup, and
+  one in a `match` header loading older mail; clippy
+  (`significant_drop_in_scrutinee`) now fails on these.
 - Logic and its tests live in `crates/core`. Unit tests in `#[cfg(test)]`
   modules; Gmail behavior tests in `crates/core/tests/` against fixtures.
 - Diagnostics go to the sync log. Never log email content or tokens.

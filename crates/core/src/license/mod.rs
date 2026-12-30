@@ -519,7 +519,8 @@ fn save_activation(
     activated: store::Activated,
     now: i64,
 ) -> std::result::Result<Record, (CoreError, String)> {
-    let seen = match record(&db.conn()) {
+    let before = record(&db.conn());
+    let seen = match before {
         Ok(r) => r.map_or(now, |r| r.seen_at.max(now)),
         Err(e) => return Err((e, activated.activation_id)),
     };
