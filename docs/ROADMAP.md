@@ -14907,7 +14907,8 @@ shouldn't wait for one, it moves out again, with a note.*
       as the unread badge. The first time the window closes this way, a
       notification says the app is still running and how to quit it. It works
       in demo mode on Windows.
-      - [ ] Try it in the Windows VM
+      - [x] Try it in the Windows VM (owner, 2026-12-30: the setting, the
+        icon, its menu and the notification work)
 
 - [x] Warn when an attachment seems to be missing *(app survey, owner,
       2026-12-28)*. The app warns before sending when the text the person
