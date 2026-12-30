@@ -1148,8 +1148,17 @@ notes for people:
 - Merge lines about the same thing into one, and say what they share once
   (one line for "every screensaver can be drawn in pixel art or ASCII art",
   not one per screensaver).
-- Leave out a fix to something new in the same release (people never saw the
-  problem) and details only the change's author would notice.
+- Leave out a fix to a problem that no earlier release had, since people
+  never saw it, and details only the change's author would notice. Check
+  every line that describes a fix, however the changeset words it: read its
+  roadmap entry and pull request for when the problem came in, and if they
+  don't say, look at the code in the release before this one
+  (`git show "v<version>:<file>"`). For a beta, compare with the version
+  before it, beta or stable. For a stable release, compare with the last
+  stable one, so a problem that only betas had is left out too. If only part
+  of a fix was in an earlier release, describe only that part (owner,
+  2026-12-30: 0.7.0-beta.7's draft listed a freeze that came in after beta.6
+  and was fixed before beta.7).
 - For a stable release, roll each feature up across its betas: one entry
   that describes it as it ships, not one per beta. If a feature came in
   beta.0, was fixed in beta.1 and gained an option in beta.3, the stable
