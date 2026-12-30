@@ -21,7 +21,15 @@ import {
   PRIMARY,
 } from "../../emailForms/ui/FormDialog";
 import { useFormFields } from "../../emailForms/ui/useFormFields";
-import { endsNextDay, foundInEmail, moveStart, nextHour, startingEvent } from "../model/event";
+import {
+  foundInEmail,
+  lastDay,
+  moveDate,
+  moveStart,
+  nextHour,
+  startingEvent,
+  type When,
+} from "../model/event";
 import { eventPrefs } from "./eventPrefs";
 
 const ask = async (messageId: MessageId, request: number) =>
@@ -63,7 +71,8 @@ export function EventDialog({
     ask,
   });
   const { draft, set, setDefaults, waits, look } = fields;
-  const { date, hours } = draft.when;
+  const { when } = draft;
+  const { hours } = when;
   const [error, setError] = useState(refused?.error ?? null);
 
   // The people on the email and its text: at once when it's stored here.
@@ -87,10 +96,13 @@ export function EventDialog({
 
   // The times to go back to when All day is unticked.
   const timed = useRef(hours);
-  const setHours = (next: typeof hours) => {
+  const setWhen = (next: When) => {
     if (hours) timed.current = hours;
-    set("when", { date, hours: next });
+    set("when", next);
   };
+  // A last day before the first, while it's typed ("2" of "20"): the draft
+  // keeps the first day, and the field what's typed until it's left.
+  const [typedLast, setTypedLast] = useState<string | null>(null);
 
   const account = useAccounts().data?.find((a) => a.id === accountId);
   const signedOut = useSyncStates().data?.some(
@@ -151,8 +163,8 @@ export function EventDialog({
         )
       }
       onAdd={(archive) => {
-        const { when, ...rest } = draft;
-        return onAdd({ messageId, ...rest, ...when }, archive);
+        const { when: _, ...rest } = draft;
+        return onAdd({ messageId, ...rest, ...when, lastDate: lastDay(when) }, archive);
       }}
       onClose={onClose}
     >
@@ -166,61 +178,78 @@ export function EventDialog({
           className={`h-8 min-w-0 flex-1 ${FIELD} ${look("title")}`}
         />
       </FieldRow>
-      <FieldRow label="When">
+      <FieldRow label="Starts">
         {waits("when") ? (
           <div className="h-8 w-60 rounded-md bg-selection" />
         ) : (
-          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+          <div className="flex min-w-0 flex-1 items-center gap-1.5">
             <input
               type="date"
-              aria-label="Date"
-              value={date}
+              aria-label="First day"
+              value={when.date}
               onChange={(e) => {
                 // Empty while a date is being typed, as the times are.
-                if (e.target.value) set("when", { date: e.target.value, hours });
+                if (e.target.value) setWhen(moveDate(when, e.target.value));
               }}
               className={`h-8 ${FIELD} ${look("when")}`}
             />
             {hours && (
-              <>
-                <input
-                  type="time"
-                  aria-label="Start"
-                  value={hours.start}
-                  onChange={(e) => {
-                    if (e.target.value) setHours(moveStart(hours, e.target.value));
-                  }}
-                  className={`h-8 ${FIELD} ${look("when")}`}
-                />
-                <span aria-hidden="true" className="text-content/45">
-                  –
-                </span>
-                <input
-                  type="time"
-                  aria-label="End"
-                  aria-describedby={endsNextDay(hours) ? `${id}-next-day` : undefined}
-                  value={hours.end}
-                  onChange={(e) => {
-                    if (e.target.value) setHours({ ...hours, end: e.target.value });
-                  }}
-                  className={`h-8 ${FIELD} ${look("when")}`}
-                />
-              </>
+              <input
+                type="time"
+                aria-label="Start"
+                value={hours.start}
+                onChange={(e) => {
+                  if (e.target.value) setWhen(moveStart({ ...when, hours }, e.target.value));
+                }}
+                className={`h-8 ${FIELD} ${look("when")}`}
+              />
             )}
             <label className="ml-auto flex items-center gap-1.5 text-content/80">
               <input
                 type="checkbox"
                 checked={hours === null}
                 onChange={(e) =>
-                  setHours(e.target.checked ? null : (timed.current ?? nextHour(new Date()).hours))
+                  setWhen({
+                    ...when,
+                    hours: e.target.checked ? null : (timed.current ?? nextHour(new Date()).hours),
+                  })
                 }
               />
               All day
             </label>
-            {hours && endsNextDay(hours) && (
-              <span id={`${id}-next-day`} className="w-full text-xs text-content/55">
-                Ends the next day
-              </span>
+          </div>
+        )}
+      </FieldRow>
+      <FieldRow label="Ends">
+        {waits("when") ? (
+          <div className="h-8 w-60 rounded-md bg-selection" />
+        ) : (
+          <div className="flex min-w-0 flex-1 items-center gap-1.5">
+            <input
+              type="date"
+              aria-label="Last day"
+              min={when.date}
+              value={typedLast ?? lastDay(when)}
+              onChange={(e) => {
+                const lastDate = e.target.value;
+                if (!lastDate) return;
+                setTypedLast(lastDate < when.date ? lastDate : null);
+                setWhen({ ...when, lastDate: lastDate < when.date ? when.date : lastDate });
+              }}
+              onBlur={() => setTypedLast(null)}
+              className={`h-8 ${FIELD} ${look("when")}`}
+            />
+            {hours && (
+              <input
+                type="time"
+                aria-label="End"
+                value={hours.end}
+                onChange={(e) => {
+                  if (e.target.value)
+                    setWhen({ ...when, hours: { ...hours, end: e.target.value } });
+                }}
+                className={`h-8 ${FIELD} ${look("when")}`}
+              />
             )}
           </div>
         )}

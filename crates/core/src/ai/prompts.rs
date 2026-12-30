@@ -549,11 +549,14 @@ pub struct EventFields {
     pub title: Option<String>,
     /// `YYYY-MM-DD`.
     pub date: Option<String>,
+    /// The day it ends, when it goes on over several: later than `date`.
+    pub last_date: Option<String>,
     /// `HH:MM`. Without a date, the email gives a time but no sure day.
     pub start: Option<String>,
     /// `HH:MM`, only with a start.
     pub end: Option<String>,
-    /// The email names a day and no time at all.
+    /// The email names a day and no time at all, or several days without
+    /// both the time it starts and the time it ends.
     pub all_day: bool,
     pub place: Option<String>,
     pub notes: Option<String>,
@@ -610,6 +613,14 @@ pub fn parse_event_fields(
         .and_then(|d| due_date(&d, &email, today, written, true))
         .or_else(|| only_date(&email, today, written))
         .or_else(|| only_weekday(&email, today, written));
+    // The model isn't asked for the last day: small ones make one up from
+    // whatever other day the email has.
+    // They can also take it for the day.
+    let days = day_range(&email, None, today, written)
+        .filter(|(_, last)| date.is_none_or(|d| d == *last))
+        .or_else(|| day_range(&email, date, today, written));
+    let date = days.map(|(first, _)| first).or(date);
+    let last_date = days.map(|(_, last)| last);
     let named = times_named(&email);
     // "Done by 5 pm" isn't when it starts.
     let starts: Vec<_> = named.iter().filter(|t| !t.deadline).cloned().collect();
@@ -630,7 +641,15 @@ pub fn parse_event_fields(
     let end = end
         .filter(|_| start.is_some())
         .and_then(|t| clock_time(&t, &named, false))
-        .filter(|end| Some(end) != start.as_ref());
+        .filter(|end| last_date.is_some() || Some(end) != start.as_ref());
+    // "16–23 May, check-in from 3 pm" doesn't say when it ends, and an hour
+    // made up for the last day would look like it did.
+    let whole_days = last_date.is_some() && (start.is_none() || end.is_none());
+    let (start, end) = if whole_days {
+        (None, None)
+    } else {
+        (start, end)
+    };
     let place = place.filter(|p| {
         let place = plain_words(p);
         // "At 12:30" is no place.
@@ -641,8 +660,9 @@ pub fn parse_event_fields(
     let line = |text: String| context::shorten(&capitalized(text.trim_end_matches('.')), 120);
     EventFields {
         title: title.map(line),
-        all_day: date.is_some() && named.is_empty(),
+        all_day: whole_days || (date.is_some() && named.is_empty()),
         date: date.map(|d| d.to_string()),
+        last_date: last_date.map(|d| d.to_string()),
         start,
         end,
         place: place.map(line),
@@ -1341,6 +1361,229 @@ fn only_weekday(text: &str, today: Date, written: Date) -> Option<Date> {
         }
     }
     only.filter(|day| *day >= today)
+}
+
+/// A day as a range has it: "June 4", "Friday, June 4, 2027", "Friday".
+#[derive(Debug, Clone, Copy)]
+struct RangeDay {
+    /// Days after Monday.
+    weekday: Option<i8>,
+    month_day: Option<(i8, i8)>,
+    year: Option<i16>,
+}
+
+impl RangeDay {
+    fn is(&self, date: Date) -> bool {
+        self.weekday
+            .is_none_or(|d| d == date.weekday().to_monday_zero_offset())
+            && self
+                .month_day
+                .is_none_or(|on| on == (date.month(), date.day()))
+            && self.year.is_none_or(|y| y == date.year())
+    }
+
+    /// The first such day after `date`.
+    fn after(&self, date: Date) -> Option<Date> {
+        let days = |n: i64| date.checked_add(jiff::Span::new().days(n)).ok();
+        if let Some((month, day)) = self.month_day {
+            let on = |year| Date::new(year, month, day).ok().filter(|d| *d > date);
+            let found = match self.year {
+                Some(year) => on(year),
+                None => on(date.year()).or_else(|| on(date.year() + 1)),
+            };
+            return found.filter(|d| self.is(*d));
+        }
+        (1..=7).filter_map(days).find(|d| self.is(*d))
+    }
+}
+
+/// The first and last day of the one range of days a text has, in English:
+/// "16–23 May", "May 30 to June 2", "Friday 6 pm – Sunday 2 pm". With a
+/// `date`, the range that starts on it. None if it isn't sure: a last day
+/// that's wrong is worse than one that's missing.
+fn day_range(text: &str, date: Option<Date>, today: Date, written: Date) -> Option<(Date, Date)> {
+    let words = plain_words(text);
+    let any = |of: &[&str]| words.iter().any(|w| of.contains(&w.as_str()));
+    // "The dinner is moved from Friday to Saturday."
+    if any(&[
+        "move",
+        "moved",
+        "moving",
+        "change",
+        "changed",
+        "changing",
+        "reschedule",
+        "rescheduled",
+        "postpone",
+        "postponed",
+        "push",
+        "pushed",
+        "shift",
+        "shifted",
+        "switch",
+        "switched",
+    ]) {
+        return None;
+    }
+    // "We're open Monday to Friday" is about every week.
+    let every_week = any(&["open", "hours", "every", "weekdays"]);
+    let mut only = None;
+    // Not over lines, where a dash can start the next item of a list.
+    for (first, last) in text.lines().flat_map(ranges_in) {
+        if every_week && first.month_day.is_none() && last.month_day.is_none() {
+            continue;
+        }
+        let start = match (date, first.month_day) {
+            (Some(date), _) => first.is(date).then_some(date),
+            (None, Some((month, day))) => {
+                // "May 30 – June 2, 2027" says its year at the end.
+                let year = first.year.or(last.year);
+                let start = Date::new(year.unwrap_or(written.year()), month, day).ok()?;
+                match year {
+                    Some(_) => Some(start).filter(|d| *d >= today),
+                    None => coming(start, today),
+                }
+            }
+            (None, None) => first.after(written).filter(|d| *d >= today),
+        };
+        let Some(start) = start else { continue };
+        let found = (start, last.after(start)?);
+        if only.is_some_and(|o| o != found) {
+            return None;
+        }
+        only = Some(found);
+    }
+    only
+}
+
+/// The ranges of days a line has, each as its first and last.
+fn ranges_in(line: &str) -> Vec<(RangeDay, RangeDay)> {
+    let tokens = tokens(line);
+    let token = |i: usize| tokens.get(i).map_or("", |t| t.text.as_str());
+    let through = |i: usize| {
+        matches!(
+            token(i),
+            "-" | "–" | "—" | "to" | "until" | "till" | "through" | "thru"
+        )
+    };
+    // A day's number and where it ends; not an hour ("June 4, 6 pm").
+    let day = |i: usize| -> Option<(i8, usize)> {
+        let n = token(i)
+            .parse::<i8>()
+            .ok()
+            .filter(|n| (1..=31).contains(n))?;
+        let ordinal = matches!(token(i + 1), "st" | "nd" | "rd" | "th");
+        let next = i + 1 + usize::from(ordinal);
+        let hour = matches!(token(next), "am" | "pm" | "a" | "p" | ":" | "h" | "uhr")
+            || token(next) == "." && token(next + 1).parse::<u8>().is_ok();
+        (!hour).then_some((n, next))
+    };
+    let year = |i: usize| -> (Option<i16>, usize) {
+        let at = i + usize::from(token(i) == ",");
+        let year = token(at).parse::<i16>().ok().filter(|y| *y >= 1000);
+        year.map_or((None, i), |y| (Some(y), at + 1))
+    };
+    // What a range's days can be, from `i` on: one, or both when they share
+    // their month ("16–23 May", "May 16–23"). And where that ends.
+    let days_at = |i: usize| -> Option<(RangeDay, Option<RangeDay>, usize)> {
+        let weekday = WEEK.iter().position(|d| *d == token(i));
+        let weekday = weekday.and_then(|d| i8::try_from(d).ok());
+        let mut at = i;
+        if weekday.is_some() {
+            at += 1;
+            at += usize::from(token(at) == ",");
+            at += usize::from(token(at) == "the");
+        }
+        let on = |month: i8, day: i8, year| RangeDay {
+            weekday: None,
+            month_day: Some((month, day)),
+            year,
+        };
+        let of = |i: usize| i + usize::from(token(i) == "of");
+        let dated = if let Some(named) = month(token(at)) {
+            let mut from = at + 1;
+            from += usize::from(token(from) == "." && token(at).len() == 3);
+            day(from).map(|(first, next)| {
+                let last =
+                    day(next + 1).filter(|(_, end)| through(next) && month(token(*end)).is_none());
+                let (year, end) = year(last.map_or(next, |(_, end)| end));
+                let last = last.map(|(last, _)| on(named, last, year));
+                (on(named, first, year), last, end)
+            })
+        } else if let Some((first, next)) = day(at) {
+            let second = day(next + 1).filter(|_| through(next));
+            let end = second.map_or(next, |(_, end)| end);
+            month(token(of(end))).map(|month| {
+                let (year, end) = year(of(end) + 1);
+                let last = second.map(|(last, _)| on(month, last, year));
+                (on(month, first, year), last, end)
+            })
+        } else {
+            None
+        };
+        match (dated, weekday) {
+            (Some((first, last, end)), _) => Some((RangeDay { weekday, ..first }, last, end)),
+            (None, Some(_)) => {
+                let only = RangeDay {
+                    weekday,
+                    month_day: None,
+                    year: None,
+                };
+                Some((only, None, i + 1))
+            }
+            (None, None) => None,
+        }
+    };
+    let mut found = Vec::new();
+    let mut i = 0;
+    while i < tokens.len() {
+        let Some((first, last, end)) = days_at(i) else {
+            i += 1;
+            continue;
+        };
+        i = end;
+        let (last, end) = if let Some(last) = last {
+            (last, end)
+        } else {
+            // Its time can come between: "Friday at 6 pm to Sunday".
+            let mut at = end;
+            while at < tokens.len() && !(through(at) && days_at(at + 1).is_some()) {
+                let time = token(at).bytes().all(|b| b.is_ascii_digit())
+                    || matches!(
+                        token(at),
+                        "," | "."
+                            | ":"
+                            | "at"
+                            | "from"
+                            | "am"
+                            | "pm"
+                            | "a"
+                            | "p"
+                            | "m"
+                            | "noon"
+                            | "midnight"
+                            | "evening"
+                            | "morning"
+                            | "afternoon"
+                            | "night"
+                    );
+                if !time {
+                    break;
+                }
+                at += 1;
+            }
+            match days_at(at + 1) {
+                Some((last, None, end)) if through(at) => (last, end),
+                _ => continue,
+            }
+        };
+        i = end;
+        // "Friday to Sunday or Monday" isn't settled.
+        if token(end) != "or" {
+            found.push((first, last));
+        }
+    }
+    found
 }
 
 /// A due date that is still to come. "January 8" in an email from December
@@ -2080,6 +2323,7 @@ mod tests {
                 date: Some("2026-12-29".into()),
                 start: Some("10:00".into()),
                 end: None,
+                last_date: None,
                 all_day: false,
                 place: Some("The trailhead".into()),
                 notes: Some("Meet there.\nDrive up together.".into()),
@@ -2259,6 +2503,123 @@ mod tests {
         }
         let place = event_from("Noodles at 12:30?", "Start: 12:30\nPlace: at 12:30");
         assert_eq!((place.start.as_deref(), place.place), (Some("12:30"), None));
+    }
+
+    #[test]
+    fn an_events_last_day_is_the_end_of_the_range_its_email_has() {
+        let days = |email: &str, day: &str| {
+            let f = event_from(email, &format!("Day: {day}"));
+            (f.date, f.last_date)
+        };
+        // Written on Saturday, December 26.
+        for (email, day, first, last) in [
+            ("It's free 16–23 May.", "none", "2027-05-16", "2027-05-23"),
+            (
+                "It's free 16–23 May.",
+                "16–23 May = 2027-05-23",
+                "2027-05-16",
+                "2027-05-23",
+            ),
+            ("May 16-23, 2027", "none", "2027-05-16", "2027-05-23"),
+            (
+                "The 4th to 6th of June.",
+                "none",
+                "2027-06-04",
+                "2027-06-06",
+            ),
+            // The model takes the last day for the first.
+            (
+                "June 4 to June 6.",
+                "June 6 = 2027-06-06",
+                "2027-06-04",
+                "2027-06-06",
+            ),
+            ("June 4th through 6th.", "none", "2027-06-04", "2027-06-06"),
+            ("From May 30 to June 2.", "none", "2027-05-30", "2027-06-02"),
+            ("Dec 30 – Jan 2", "none", "2026-12-30", "2027-01-02"),
+            (
+                "30 December to 2 January",
+                "none",
+                "2026-12-30",
+                "2027-01-02",
+            ),
+            (
+                "Friday, June 4, 6 pm – Sunday, June 6, 2027, 2 pm",
+                "June 4 = 2027-06-04",
+                "2027-06-04",
+                "2027-06-06",
+            ),
+            (
+                "The cabin, Friday to Sunday!",
+                "Friday = 2027-01-01",
+                "2027-01-01",
+                "2027-01-03",
+            ),
+            (
+                "The cabin, Friday at 6 pm to Sunday at 2 pm.",
+                "none",
+                "2027-01-01",
+                "2027-01-03",
+            ),
+            (
+                "Saturday through Monday",
+                "none",
+                "2027-01-02",
+                "2027-01-04",
+            ),
+        ] {
+            assert_eq!(
+                days(email, day),
+                (Some(first.into()), Some(last.into())),
+                "{email}"
+            );
+        }
+        for email in [
+            "Tuesday from 2 to 4 pm.",
+            "Tuesday 9 am to 5 pm, Wednesday 9 am to noon.",
+            "June 4, 6–8 pm.",
+            "June 4 - 10:30",
+            "June 4 and June 6.",
+            "June 4 or 5.",
+            "Friday to Sunday or Monday.",
+            "- June 4\n- June 6",
+            "The dinner is moved from Friday to Sunday.",
+            "On Monday at 9. We're open Monday to Friday.",
+            "Reply by June 3.",
+        ] {
+            assert_eq!(days(email, "Friday = 2027-01-01").1, None, "{email}");
+            assert_eq!(days(email, "none").1, None, "{email}");
+        }
+    }
+
+    #[test]
+    fn an_event_over_several_days_has_both_times_or_none() {
+        let when = |email: &str, times: &str| {
+            let f = event_from(email, &format!("Day: none\n{times}"));
+            (f.start, f.end, f.all_day)
+        };
+        let both = |start: &str, end: &str| (Some(start.into()), Some(end.into()), false);
+        assert_eq!(
+            when("Friday 6 pm to Sunday 2 pm.", "Start: 18:00\nEnd: 14:00"),
+            both("18:00", "14:00")
+        );
+        // The same time on another day.
+        assert_eq!(
+            when(
+                "From Friday at 10 am to Sunday at 10 am.",
+                "Start: 10:00\nEnd: 10:00"
+            ),
+            both("10:00", "10:00")
+        );
+        for (email, times) in [
+            (
+                "It's free 16–23 May. Check-in is from 3 pm.",
+                "Start: 15:00",
+            ),
+            ("It's free 16–23 May.", "Start: none"),
+        ] {
+            assert_eq!(when(email, times), (None, None, true), "{email}");
+        }
     }
 
     #[test]

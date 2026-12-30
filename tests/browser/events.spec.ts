@@ -67,9 +67,9 @@ test("the form starts with the email's people and text, and invites no one", asy
   const title = form(page).getByLabel("Title");
   await expect(title).toBeFocused();
   await expect(title).not.toHaveValue("");
-  await expect(form(page).getByLabel("Date")).toHaveValue("2026-12-27");
-  await expect(form(page).getByLabel("Start")).toHaveValue("10:00");
-  await expect(form(page).getByLabel("End")).toHaveValue("11:00");
+  await expect(form(page).getByLabel("First day")).toHaveValue("2026-12-27");
+  await expect(form(page).getByLabel("Start", { exact: true })).toHaveValue("10:00");
+  await expect(form(page).getByLabel("End", { exact: true })).toHaveValue("11:00");
   await expect(form(page).getByLabel("Notes")).toHaveValue(EMAIL_TEXT);
   await expect(form(page).getByLabel("Invite")).not.toBeChecked();
   await expect(form(page).getByLabel("Archive the email")).not.toBeChecked();
@@ -83,6 +83,7 @@ test("the form starts with the email's people and text, and invites no one", asy
   expect(await added(page)).toEqual({
     title: "Cabin weekend",
     date: "2026-12-27",
+    lastDate: "2026-12-27",
     hours: { start: "10:00", end: "11:00" },
     place: "Trailhead",
     guests: [JORDAN, PRIYA],
@@ -126,24 +127,85 @@ test("Undo takes back the event and the archive, which is remembered", async ({ 
 test("the times move together, past midnight and around All day", async ({ page }) => {
   await open(page);
   await create(page);
-  const [start, end, allDay] = ["Start", "End", "All day"].map((l) => form(page).getByLabel(l));
+  const label = (name: string) => form(page).getByLabel(name, { exact: true });
+  const [start, end, allDay] = ["Start", "End", "All day"].map(label);
+  const last = label("Last day");
   await end!.fill("11:30");
   await start!.fill("13:00");
   await expect(end!).toHaveValue("14:30");
-  await expect(form(page).getByText("Ends the next day")).toHaveCount(0);
+  await expect(last).toHaveValue("2026-12-27");
   await start!.fill("23:00");
   await expect(end!).toHaveValue("00:30");
-  await expect(form(page).getByText("Ends the next day")).toBeVisible();
+  await expect(last).toHaveValue("2026-12-28");
 
   await allDay!.check();
   await expect(start!).toHaveCount(0);
+  await expect(last).toHaveValue("2026-12-27");
   await allDay!.uncheck();
   await expect(start!).toHaveValue("23:00");
   await allDay!.check();
-  await form(page).getByLabel("Date").fill("2027-01-02");
+  await form(page).getByLabel("First day").fill("2027-01-02");
   await add(page).click();
   await expect(card(page)).toHaveText("On your calendar · Sat, Jan 2, 2027, all day");
-  expect(await added(page)).toMatchObject({ date: "2027-01-02", hours: null });
+  expect(await added(page)).toMatchObject({
+    date: "2027-01-02",
+    lastDate: "2027-01-02",
+    hours: null,
+  });
+});
+
+test("an event can be over several days, which move together", async ({ page }) => {
+  await open(page);
+  await create(page);
+  const label = (name: string) => form(page).getByLabel(name, { exact: true });
+  await form(page).getByLabel("First day").fill("2027-06-04");
+  await expect(label("Last day")).toHaveValue("2027-06-04");
+  await label("Last day").fill("2027-06-06");
+  await label("Start").fill("18:00");
+  await label("End").fill("14:00");
+  await form(page).getByLabel("First day").fill("2027-06-11");
+  await expect(label("Last day")).toHaveValue("2027-06-13");
+  // A day before the first stays only while it's typed.
+  await label("Last day").fill("2027-06-01");
+  await expect(label("Last day")).toHaveValue("2027-06-01");
+  await label("End").focus();
+  // Ending before it starts, that's the next day.
+  await expect(label("Last day")).toHaveValue("2027-06-12");
+  await label("Last day").fill("2027-06-13");
+  await add(page).click();
+  await expect(card(page)).toHaveText(
+    /^On your calendar · Fri, Jun 11, 6:00\sPM – Sun, Jun 13, 2027, 2:00\sPM$/,
+  );
+  expect(await added(page)).toMatchObject({
+    date: "2027-06-11",
+    lastDate: "2027-06-13",
+    hours: { start: "18:00", end: "14:00" },
+  });
+});
+
+test("AI fills in both days of a range", async ({ page }) => {
+  await open(page, "&fill=apple");
+  await create(page);
+  await expect.poll(() => asked(page, "ai_event_fields")).not.toEqual([]);
+  await page.evaluate(() =>
+    (window as unknown as W).__fillEvent!({
+      title: "Stay at Casa Azul",
+      date: "2027-05-16",
+      lastDate: "2027-05-23",
+      start: null,
+      end: null,
+      allDay: true,
+      place: null,
+      notes: null,
+    }),
+  );
+  await expect(form(page).getByLabel("First day")).toHaveValue("2027-05-16");
+  await expect(form(page).getByLabel("Last day")).toHaveValue("2027-05-23");
+  await expect(form(page).getByLabel("All day")).toBeChecked();
+  await add(page).click();
+  await expect(card(page)).toHaveText(
+    "On your calendar · Sun, May 16 – Sun, May 23, 2027, all day",
+  );
 });
 
 test("guests can be left out, and are invited only when asked", async ({ page }) => {
@@ -173,7 +235,7 @@ test("AI fills in what the email says, the times as one", async ({ page }) => {
   await expect.poll(() => asked(page, "ai_event_fields")).not.toEqual([]);
   for (const name of ["Title", "Where", "Notes"])
     await expect(form(page).getByLabel(name)).toHaveValue("");
-  await expect(form(page).getByLabel("Start")).toHaveCount(0);
+  await expect(form(page).getByLabel("Start", { exact: true })).toHaveCount(0);
   await expect(add(page)).toBeDisabled();
   await form(page).getByLabel("Where").fill("My place");
   // Its place in the form, which is still growing in.
@@ -182,6 +244,7 @@ test("AI fills in what the email says, the times as one", async ({ page }) => {
     (window as unknown as W).__fillEvent!({
       title: "Cabin weekend",
       date: "2027-01-02",
+      lastDate: null,
       start: "14:00",
       end: null,
       allDay: false,
@@ -191,9 +254,9 @@ test("AI fills in what the email says, the times as one", async ({ page }) => {
   );
   await expect(status).toHaveText("Filled in with Apple Intelligence");
   await expect(form(page).getByLabel("Title")).toHaveValue("Cabin weekend");
-  await expect(form(page).getByLabel("Date")).toHaveValue("2027-01-02");
-  await expect(form(page).getByLabel("Start")).toHaveValue("14:00");
-  await expect(form(page).getByLabel("End")).toHaveValue("15:00");
+  await expect(form(page).getByLabel("First day")).toHaveValue("2027-01-02");
+  await expect(form(page).getByLabel("Start", { exact: true })).toHaveValue("14:00");
+  await expect(form(page).getByLabel("End", { exact: true })).toHaveValue("15:00");
   await expect(form(page).getByLabel("Where")).toHaveValue("My place");
   // The email's own text, where AI has none to suggest.
   await expect(form(page).getByLabel("Notes")).toHaveValue(EMAIL_TEXT);
@@ -202,7 +265,7 @@ test("AI fills in what the email says, the times as one", async ({ page }) => {
   // All day and back keeps the times AI found.
   await form(page).getByLabel("All day").check();
   await form(page).getByLabel("All day").uncheck();
-  await expect(form(page).getByLabel("Start")).toHaveValue("14:00");
+  await expect(form(page).getByLabel("Start", { exact: true })).toHaveValue("14:00");
 });
 
 test("AI leaves the day and times alone once one is changed", async ({ page }) => {
@@ -215,11 +278,12 @@ test("AI leaves the day and times alone once one is changed", async ({ page }) =
   });
   // Skip shows the fields, and the answer then comes too late for any.
   await form(page).getByRole("button", { name: "Skip" }).click();
-  await form(page).getByLabel("Date").fill("2027-02-03");
+  await form(page).getByLabel("First day").fill("2027-02-03");
   await page.evaluate(() =>
     (window as unknown as W).__lateFill!({
       title: "Cabin weekend",
       date: "2027-01-02",
+      lastDate: null,
       start: "14:00",
       end: null,
       allDay: false,
@@ -227,8 +291,8 @@ test("AI leaves the day and times alone once one is changed", async ({ page }) =
       notes: null,
     }),
   );
-  await expect(form(page).getByLabel("Date")).toHaveValue("2027-02-03");
-  await expect(form(page).getByLabel("Start")).toHaveValue("10:00");
+  await expect(form(page).getByLabel("First day")).toHaveValue("2027-02-03");
+  await expect(form(page).getByLabel("Start", { exact: true })).toHaveValue("10:00");
 });
 
 test("the email's people and text come late without replacing anything", async ({ page }) => {
@@ -247,7 +311,7 @@ test("an event that couldn't be added comes back with what was typed", async ({ 
   await open(page);
   await create(page);
   await form(page).getByLabel("Title").fill("Call Priya");
-  await form(page).getByLabel("Start").fill("15:00");
+  await form(page).getByLabel("Start", { exact: true }).fill("15:00");
   await add(page).click();
   await expect(form(page)).toHaveCount(0);
   await page.evaluate(() => {
@@ -256,7 +320,7 @@ test("an event that couldn't be added comes back with what was typed", async ({ 
   await page.clock.fastForward(UNDO_OVER_MS);
   await expect(form(page).getByRole("alert")).toHaveText("Couldn’t reach Google Calendar.");
   await expect(form(page).getByLabel("Title")).toHaveValue("Call Priya");
-  await expect(form(page).getByLabel("Start")).toHaveValue("15:00");
+  await expect(form(page).getByLabel("Start", { exact: true })).toHaveValue("15:00");
   await expect(form(page)).toBeFocused();
   await expect(card(page)).toHaveCount(0);
   await add(page).click();

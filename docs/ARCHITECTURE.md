@@ -701,13 +701,21 @@ account without it gets "Sign in again…" in the form in place of Add.
   again from its form replaces the one that arrived, if one did (`PUT`). If the
   app quits during that replacement, the next start repeats it, over any change
   made in Calendar in between.
-- **Times** are in this computer's time zone. An end earlier than the start is
-  on the next day, and the form says so.
+- **Days and times** are in this computer's time zone. An event has a first and
+  a last day (`last_date`). Google's own end of an all-day event is the day
+  after the last, which `times` adds. In the form, an end earlier than the
+  start on the same day makes the next day the last (`lastDay`). That isn't
+  stored in the draft, so while "14:30" is typed after "1", the last day moves
+  on and comes back.
 - **Filling in** (`ai::tasks::event_fields`) finds the day as a task's due date
   is found, except that a weekday in an email sent on that weekday is a week
   later. If the model gives no usable day, the app takes the one date the email
   writes out ("January 9"), the first day of a range ("16–23 May"), or the one
-  weekday it names in English. The app reads the times in the email itself
+  weekday it names in English. The last day is only ever the end of a range the
+  app finds itself (`day_range`), in English and on one line. An email that
+  says something moved or changed has none, and neither has "open Monday to
+  Friday". An event over several days is all day unless the email gives both its
+  start and its end time. The app reads the times in the email itself
   (`times_named`) and accepts the model's time only if it is one of them. If the
   model gives none of them and the email has only one, the app takes that one
   and guesses the half of the day ("dinner around 6" is 6 pm, "at 9" is 9 am).
@@ -1424,3 +1432,4 @@ made-up mail.
 | 2026-12-29 | The warning above an email is worked out when the email opens (`message_suspicion`) and isn't stored. The domains the person knows are kept in memory for ten minutes, and before anything is flagged the app checks again whether they have written to the sender. Dismiss is stored for the email it was on, by its Gmail ID, and not for its sender (owner) | Working out the known domains reads all the sent mail and every sender, which is too slow for each email. A stored result would go stale when the person writes to someone new or the rules change |
 | 2026-12-29 | Changes to one conversation go one at a time, wherever they come from (`actions::Turns`, kept on `Db`). An action takes the turns of all its conversations before it reads their labels, always in the same order, and keeps them until Gmail has answered for all of them. For an action on emails, their conversations are looked up first and again after the wait. An AI app's permission is checked after the wait too, and again at its turn | A refused change puts back the labels it found, which were wrong if it had found another change still waiting for an answer. Taking them in one order means two bulk changes can't wait for each other forever. Letting each conversation go as soon as its own answer arrives would shorten the wait behind a bulk change, but some actions read the cache again between parts |
 | 2026-12-29 | Find in this conversation marks matches with the CSS Custom Highlight API, from outside the email's frame. An email not opened yet is searched in its sanitized document, parsed but not shown, which a command of its own gives (`message_search_document`) | Wrapping each match in an element would change the email, and with it copied text, a reply's quote and the layout. Drawing the closed emails to search them would load their images before anyone opened them, and so would `message_open`, which fetches attached images and marks the email's images as dealt with. Without layout, text hidden by an email's own style sheet still counts as a match until the email opens, so the total can drop then. macOS before 14.2 can't paint the marks, so there the current match is selected instead |
+| 2026-12-29 | AI isn't asked for an event's last day. The app reads it from the email, from a range of days in English, and leaves it out when the email isn't clear | The model on the Mac already takes the wrong end of a range for the day, and names a day in emails that have none. A last day it made up would block out days on the calendar. A range in another language fills in only the first day, as before |
