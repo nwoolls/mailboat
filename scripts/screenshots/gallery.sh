@@ -484,6 +484,9 @@ feature_task() { todoist_switch; open_found onboarding; key T shift 12; shoot ta
 feature_event() { open_found cleaning; key k command 1.4; typing "create an event"; sleep 1; keycode 36; sleep 12; shoot event; close_found; }
 # Mail that waits for an answer: To Reply, with its one email open.
 feature_to_reply() { main_view; sclick 154 218 2.4; sclick 520 150 2.4; shoot to-reply; }
+# Saved searches in the sidebar, with the one for a single account chosen. The
+# last one has the cloud of a search only Gmail can answer.
+feature_saved_sidebar() { main_view; sclick 160 510 2.4; shoot saved-sidebar; }
 # Emoji reactions: the Fernhill conversation (two under your own email), with
 # the smiley's menu open on Lena's last one.
 feature_reactions() { open_found "round 2 feedback"; hover 1050 461 1; pclick 1277 457 1.5; KEEP_POINTER=1 shoot reactions; esc; close_found; }
@@ -515,7 +518,7 @@ features=("$@")
 # which every other feature dismisses. Take them on their own (README).
 [ ${#features[@]} -gt 0 ] || features=( inbox categories conversation invitation shipment palette shortcuts search
   saved_searches email_menu person_card compose_image licenses
-  search_options mail_server writing_style mute contact_photos move_to task event to_reply reactions suspicious find subscriptions import
+  search_options mail_server writing_style mute contact_photos move_to task event to_reply saved_sidebar reactions suspicious find subscriptions import
   rules vacation signatures ai ai_apps appearance keyboard list privacy notifications outside labels templates send_again
   toybox screensaver_settings bubbles sky screensaver screensaver_ascii
   write_with_ai )   # last: its discard click does not always work, and a draft would stay open

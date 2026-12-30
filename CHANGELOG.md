@@ -24,6 +24,7 @@
 
 - Mark a conversation as important, or not important, from its menus, ⌘K or with Gmail's keys: `=` or `+` for important, `-` for not important.
 - An email with two or more attachments has a Save all button that saves them all to Downloads.
+- Saved searches in the sidebar have more room for their names. The account's ring is gone (point at a search to see which account it's for), and the cloud on a search that only Gmail can answer sits where a count would be.
 - The toolbar's More menu now has Send again, Create a task and Create an event, and shows each item's shortcut key.
 - A calendar event made from an email can now be over several days. When AI fills in the form, it takes both days from a range like "16–23 May".
 - The notices at the bottom of the window now stack, so you can still undo sending an email after you archive something or send another. ⌘Z (Ctrl+Z on Windows and Linux) undoes the newest first.
