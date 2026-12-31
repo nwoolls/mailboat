@@ -57,7 +57,7 @@ describe("activationError", () => {
     expect(activationError(refused)).toBe("This license key wasn't recognized.");
     const empty = new IpcError({
       kind: "invalid",
-      message: "invalid input: Enter a license key.",
+      message: "Enter a license key.",
     });
     expect(activationError(empty)).toBe("Enter a license key.");
   });

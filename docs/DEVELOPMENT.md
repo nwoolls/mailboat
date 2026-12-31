@@ -67,7 +67,7 @@ bun run demo
 ```
 
 Starts the app full of made-up mail, with no Google connection: two
-accounts (personal and work), 24 conversations with attachments,
+accounts (personal and work), about three dozen conversations with attachments,
 labels (one of them empty), a meeting invitation, a draft, spam, trash, list
 summaries, Gmail rules, and a vacation reply set to start in a few days.
 None of your own mail can show. Archiving, labels, rules and the rest all
@@ -93,6 +93,12 @@ Newer features to try in the demo:
   comes from `fernhi11.example`, not the client's `fernhill.example`. In the
   personal account, a link in "Confirm your card to keep your booking" goes to
   another site than it says. Both have a warning above the email.
+- **Translate.** "A sua oficina de azulejos", in the personal account, is in
+  Portuguese. Choose Translate in the email's ⋯ menu. With no Portuguese
+  downloaded in macOS's translation settings, and on Windows and Linux, it
+  needs Claude or ChatGPT. The translation is still there when you come back
+  to the email, until you close its card. On an English email, it says the
+  text is already in that language.
 - **Find in this conversation.** In the personal account, open "Lisbon in
   May?" and press `⌘F` (`Ctrl+F` on Windows and Linux). "tomas" finds Tomás
   in the open email and in a closed one, which opens when you step to it.
