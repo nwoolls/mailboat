@@ -267,9 +267,7 @@ describe("clientFileFromPaste", () => {
 
 describe("messages", () => {
   it("drops Rust's category prefix", () => {
-    expect(plainError(new Error("invalid input: This is a Web client."))).toBe(
-      "This is a Web client.",
-    );
+    expect(plainError(new Error("not found: This is a Web client."))).toBe("This is a Web client.");
     expect(plainError(new Error("network error: The server stopped answering."))).toBe(
       "The server stopped answering.",
     );

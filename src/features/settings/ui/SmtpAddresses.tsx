@@ -29,7 +29,7 @@ import {
 } from "../model/smtpAddresses";
 import { Button, Row, Segmented } from "./controls";
 
-// Rust's messages start with their kind ("invalid input: …"), which isn't for people.
+// Some of Rust's messages start with their kind ("network error: …"), which isn't for people.
 const errorText = plainError;
 
 /**

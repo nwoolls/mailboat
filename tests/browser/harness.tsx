@@ -1240,7 +1240,7 @@ const answer = (cmd: string, args: unknown): unknown => {
       if (String((args as { text: string }).text).includes('"web"'))
         throw {
           kind: "invalid",
-          message: 'invalid input: This is a "Web application" client.',
+          message: 'This is a "Web application" client.',
         };
       return {
         clientId: "1234-abc.apps.googleusercontent.com",

@@ -1,17 +1,19 @@
 use thiserror::Error;
 
 /// Every failure the core can report. `kind()` gives the UI a stable,
-/// machine-readable category; the message is for humans.
+/// machine-readable category; the message is for humans, who see it after
+/// what failed ("Couldn't translate: ..."). So a kind is named only where the
+/// message would be unclear without it (`with_kind`).
 #[derive(Debug, Error)]
 pub enum CoreError {
     #[error("database error: {0}")]
     Db(#[from] rusqlite::Error),
-    #[error("not found: {0}")]
+    #[error("{}", with_kind("not found", .0))]
     NotFound(String),
-    #[error("invalid input: {0}")]
+    #[error("{0}")]
     Invalid(String),
     /// The account needs to sign in again (refresh token revoked or expired).
-    #[error("sign-in required: {0}")]
+    #[error("{}", with_kind("sign-in required", .0))]
     Auth(String),
     /// Google asked us to slow down and retries were exhausted.
     #[error("rate limited by Google: {0}")]
@@ -23,7 +25,7 @@ pub enum CoreError {
     Network(String),
     #[error("Google API error {status}: {message}")]
     Api { status: u16, message: String },
-    #[error("configuration error: {0}")]
+    #[error("{0}")]
     Config(String),
     #[error("keychain error: {0}")]
     Keychain(String),
@@ -69,6 +71,16 @@ pub enum CoreError {
     TaskAppSignedOut(String),
     #[error("{0}")]
     Other(String),
+}
+
+/// "not found: thread 5", but "That template no longer exists." as it is: a
+/// whole sentence was written for people and says it all.
+fn with_kind(kind: &str, message: &str) -> String {
+    if message.ends_with('.') {
+        message.to_string()
+    } else {
+        format!("{kind}: {message}")
+    }
 }
 
 impl CoreError {
@@ -174,6 +186,44 @@ mod tests {
         assert!(!CoreError::Auth("x".into()).may_pass());
     }
     use super::*;
+
+    /// These follow "Couldn't translate: " and the like in the window.
+    #[test]
+    fn a_message_for_people_doesnt_start_with_its_kind() {
+        for (e, shown) in [
+            (
+                CoreError::Invalid("That text is already in that language.".into()),
+                "That text is already in that language.",
+            ),
+            (
+                CoreError::Invalid("pause the import first".into()),
+                "pause the import first",
+            ),
+            (
+                CoreError::Config("couldn't find the Downloads folder".into()),
+                "couldn't find the Downloads folder",
+            ),
+            (
+                CoreError::NotFound("That template no longer exists.".into()),
+                "That template no longer exists.",
+            ),
+            (
+                CoreError::Auth("This account is off in Settings → Accounts.".into()),
+                "This account is off in Settings → Accounts.",
+            ),
+            // Unclear alone, so these keep it.
+            (
+                CoreError::NotFound("thread 5".into()),
+                "not found: thread 5",
+            ),
+            (
+                CoreError::Auth("sign-in timed out".into()),
+                "sign-in required: sign-in timed out",
+            ),
+        ] {
+            assert_eq!(e.to_string(), shown);
+        }
+    }
 
     #[test]
     fn the_log_shows_an_api_answers_status_but_not_its_message() {
