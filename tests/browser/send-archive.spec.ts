@@ -85,7 +85,7 @@ test("the arrow's menu sends, then archives", async ({ page }) => {
 
 test("Shift with the Send key does the same, and Undo brings both back", async ({ page }) => {
   const { row, editor } = await replying(page);
-  await page.keyboard.press("ControlOrMeta+Shift+Enter");
+  await page.keyboard.press("Meta+Shift+Enter");
   await expect(row).toHaveCount(0);
   await toast(page, "Sending…").getByRole("button", { name: "Undo", exact: true }).click();
   await expect(row).toHaveAttribute("aria-selected", "true");
@@ -98,7 +98,7 @@ test("a send that fails keeps it in the Inbox, and Open shows the reply", async 
   await page.evaluate(() => {
     (window as unknown as Win).__failSend = "No connection";
   });
-  await page.keyboard.press("ControlOrMeta+Shift+Enter");
+  await page.keyboard.press("Meta+Shift+Enter");
   await expect(row).toHaveCount(0);
   await expect(editor).toHaveCount(0);
   await waitOver(page);
@@ -111,7 +111,7 @@ test("a send that fails keeps it in the Inbox, and Open shows the reply", async 
 
 test("a reply that comes in meanwhile keeps it in the Inbox", async ({ page }) => {
   const { row } = await replying(page);
-  await page.keyboard.press("ControlOrMeta+Shift+Enter");
+  await page.keyboard.press("Meta+Shift+Enter");
   await expect(row).toHaveCount(0);
   await page.evaluate(() => {
     (window as unknown as Win).__newReply = true;
@@ -131,7 +131,7 @@ test("an archive Gmail refuses says only that, and it's back in the Inbox", asyn
     w.__refuseThreadChange = true;
     w.__holdChanges!();
   });
-  await page.keyboard.press("ControlOrMeta+Shift+Enter");
+  await page.keyboard.press("Meta+Shift+Enter");
   await expect(row).toHaveCount(0);
   await waitOver(page);
   await expect
@@ -154,7 +154,7 @@ test("one that comes in while the archive waits its turn keeps it too", async ({
   await page.keyboard.press("s");
   await expect.poll(waiting).toEqual(["threads_set_starred"]);
   await editor.click();
-  await page.keyboard.press("ControlOrMeta+Shift+Enter");
+  await page.keyboard.press("Meta+Shift+Enter");
   await expect(row).toHaveCount(0);
   await waitOver(page);
   await expect.poll(() => calls(page)).toEqual(["message_send"]);
@@ -177,7 +177,7 @@ test("an archive that takes long says the reply was sent", async ({ page }) => {
   await page.evaluate(() => (window as unknown as Win).__holdChanges!());
   // The clock stands still, so the wait below is over only when it's moved.
   await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
-  await page.keyboard.press("ControlOrMeta+Shift+Enter");
+  await page.keyboard.press("Meta+Shift+Enter");
   await waitOver(page);
   await expect
     .poll(() => page.evaluate(() => (window as unknown as Win).__changesWaiting!.length))
@@ -191,7 +191,7 @@ test("an archive that takes long says the reply was sent", async ({ page }) => {
 
 test("a conversation that can't be read again isn't archived", async ({ page }) => {
   const { row, id } = await replying(page);
-  await page.keyboard.press("ControlOrMeta+Shift+Enter");
+  await page.keyboard.press("Meta+Shift+Enter");
   await expect(row).toHaveCount(0);
   await page.evaluate((gone) => {
     (window as unknown as Win).__goneThreads = [Number(gone)];
@@ -208,7 +208,7 @@ test("Undo of a popped-out reply opens the reader only if it was open", async ({
   const card = page.locator("section.compose-card");
   const text = card.getByRole("textbox", { name: "Message" });
   await textFocused(text);
-  await page.keyboard.press("ControlOrMeta+Shift+Enter");
+  await page.keyboard.press("Meta+Shift+Enter");
   await expect(row).toHaveCount(0);
   const undo = toast(page, "Sending…").getByRole("button", { name: "Undo", exact: true });
   await undo.click();
@@ -219,7 +219,7 @@ test("Undo of a popped-out reply opens the reader only if it was open", async ({
   await expect(page.getByRole("button", { name: "Show reader" })).toBeVisible();
   await text.click();
   await textFocused(text);
-  await page.keyboard.press("ControlOrMeta+Shift+Enter");
+  await page.keyboard.press("Meta+Shift+Enter");
   await expect(row).toHaveCount(0);
   await undo.click();
   await expect(text).toContainText("The second option, please.");
@@ -249,7 +249,7 @@ test("a forward has it too, and a new message only sends with the same keys", as
   await page.keyboard.type("maya@x.example,");
   await page.getByRole("textbox", { name: "Subject" }).click();
   await page.keyboard.insertText("Plans");
-  await page.keyboard.press("ControlOrMeta+Shift+Enter");
+  await page.keyboard.press("Meta+Shift+Enter");
   await waitOver(page);
   await expect.poll(() => calls(page)).toEqual([...both, "message_send"]);
 });
@@ -257,7 +257,7 @@ test("a forward has it too, and a new message only sends with the same keys", as
 test("Send anyway goes on with Send and archive", async ({ page }) => {
   const { row, id } = await replying(page);
   await page.keyboard.insertText(" I’ve attached the plan.");
-  await page.keyboard.press("ControlOrMeta+Shift+Enter");
+  await page.keyboard.press("Meta+Shift+Enter");
   const line = page.getByRole("alert").filter({ hasText: "You mention an attachment" });
   await expect(line).toBeVisible();
   await expect(row).toBeVisible();

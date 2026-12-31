@@ -1,14 +1,15 @@
 name: Browser tests (one part)
 
-# One part of the browser tests, on its own Mac runner with one worker.
-# ci.yml calls it three times, as three named jobs (browser-1 to browser-3),
+# One part of the browser tests, on its own Linux runner with two workers.
+# ci.yml calls it four times, as four named jobs (browser-1 to browser-4),
 # so the job that sums them up reads each part's own result. Playwright
-# splits the tests by file (`--shard`).
+# splits the tests by file (`--shard`). The Mac's own WebKit is covered by
+# the full check run on a Mac before a push that changes the UI (AGENTS.md).
 on:
   workflow_call:
     inputs:
       shard:
-        description: Which part to run, 1 to 3
+        description: Which part to run, 1 to 4
         type: number
         required: true
 
@@ -17,9 +18,9 @@ permissions:
 
 jobs:
   test:
-    name: Part ${{ inputs.shard }} of 3
-    runs-on: macos-latest
-    timeout-minutes: 45
+    name: Part ${{ inputs.shard }} of 4
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -28,10 +29,10 @@ jobs:
         with:
           bun-version-file: package.json
       - run: bun install --frozen-lockfile
-      - run: bunx playwright install webkit chromium
+      - run: bunx playwright install --with-deps webkit chromium
       - env:
           SHARD: ${{ inputs.shard }}
-        run: bun run test:browser --shard="$SHARD/3"
+        run: bun run test:browser --shard="$SHARD/4" --workers=2
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

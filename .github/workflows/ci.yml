@@ -25,10 +25,12 @@ jobs:
   #         the website check and those scripts' tests.
   #   web   also the web view's code and tests (src/, tests/), but no file
   #         the Rust checks read: everything but the Rust checks' steps.
+  #   core  only Rust code and scripts, and no file the web view reads:
+  #         everything but the browser tests, which fake the Rust side.
   #   app   anything else: everything.
   # Every gate below is written "kind is not docs/site" (and "not web" for
-  # the Rust checks), so if this job fails or says nothing, everything runs
-  # rather than nothing.
+  # the Rust checks, "not core" for the browser tests), so if this job fails
+  # or says nothing, everything runs rather than nothing.
   changes:
     name: What changed
     runs-on: ubuntu-latest
@@ -64,7 +66,7 @@ jobs:
     if: ${{ !cancelled() }}
     # Nothing here needs a Mac (the one test that does, make-notices, skips
     # itself in CI), so it leaves the account's few macOS slots to the jobs
-    # that do: the Rust checks, the browser tests and the builds.
+    # that do: the Rust checks and the builds.
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -194,49 +196,55 @@ jobs:
       - if: needs.changes.outputs.kind != 'docs' && needs.changes.outputs.kind != 'site' && needs.changes.outputs.kind != 'web' && runner.os == 'Windows'
         run: cargo test --workspace --exclude desktop --no-fail-fast
 
-  # The browser tests in three parts, each on its own Mac runner with one
-  # worker (browser-tests.yml; on one runner the suite took 15 to 23
-  # minutes). Three named jobs rather than a matrix, so the job below reads
-  # each part's own result. Three, not more: GitHub runs at most five macOS
-  # jobs at a time for the account, and the Rust and build jobs use Macs
-  # too.
+  # The browser tests in four parts, each on its own Linux runner with two
+  # workers (browser-tests.yml). Linux, since GitHub runs twenty jobs at a
+  # time for the account and only five of them on Macs. Named jobs rather than a matrix,
+  # so the job below reads each part's own result.
   browser-1:
-    name: Browser tests (part 1 of 3)
+    name: Browser tests (part 1 of 4)
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.kind != 'docs' && needs.changes.outputs.kind != 'site' }}
+    if: ${{ !cancelled() && needs.changes.outputs.kind != 'docs' && needs.changes.outputs.kind != 'site' && needs.changes.outputs.kind != 'core' }}
     uses: ./.github/workflows/browser-tests.yml
     with:
       shard: 1
 
   browser-2:
-    name: Browser tests (part 2 of 3)
+    name: Browser tests (part 2 of 4)
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.kind != 'docs' && needs.changes.outputs.kind != 'site' }}
+    if: ${{ !cancelled() && needs.changes.outputs.kind != 'docs' && needs.changes.outputs.kind != 'site' && needs.changes.outputs.kind != 'core' }}
     uses: ./.github/workflows/browser-tests.yml
     with:
       shard: 2
 
   browser-3:
-    name: Browser tests (part 3 of 3)
+    name: Browser tests (part 3 of 4)
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.kind != 'docs' && needs.changes.outputs.kind != 'site' }}
+    if: ${{ !cancelled() && needs.changes.outputs.kind != 'docs' && needs.changes.outputs.kind != 'site' && needs.changes.outputs.kind != 'core' }}
     uses: ./.github/workflows/browser-tests.yml
     with:
       shard: 3
 
+  browser-4:
+    name: Browser tests (part 4 of 4)
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.kind != 'docs' && needs.changes.outputs.kind != 'site' && needs.changes.outputs.kind != 'core' }}
+    uses: ./.github/workflows/browser-tests.yml
+    with:
+      shard: 4
+
   # The check the ruleset requires, under the name the single browser job
   # had. It runs whatever happened before it (`always()`), a cancelled run
-  # included (not a force-cancel, which skips it), and passes only when all three parts passed, or when all
-  # three were skipped because "What changed" said docs or site. Anything
-  # else (a part that failed, was cancelled or never ran) blocks the merge.
+  # included (not a force-cancel, which skips it), and passes only when all
+  # four parts passed, or when all four were skipped because "What changed"
+  # said docs, site or core. Anything else (a part that failed, was cancelled or never ran) blocks the merge.
   browsers:
     name: Browser tests (WebKit, Chromium)
-    needs: [changes, browser-1, browser-2, browser-3]
+    needs: [changes, browser-1, browser-2, browser-3, browser-4]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - env:
           KIND: ${{ needs.changes.outputs.kind }}
-          PARTS: ${{ needs.browser-1.result }} ${{ needs.browser-2.result }} ${{ needs.browser-3.result }}
-        run: test "$PARTS" = "success success success" || { test "$PARTS" = "skipped skipped skipped" && { test "$KIND" = docs || test "$KIND" = site; }; }
+          PARTS: ${{ needs.browser-1.result }} ${{ needs.browser-2.result }} ${{ needs.browser-3.result }} ${{ needs.browser-4.result }}
+        run: test "$PARTS" = "success success success success" || { test "$PARTS" = "skipped skipped skipped skipped" && { test "$KIND" = docs || test "$KIND" = site || test "$KIND" = core; }; }

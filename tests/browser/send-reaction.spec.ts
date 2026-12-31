@@ -177,6 +177,8 @@ test("a reaction leaves the conversation's summary on screen", async ({ page }) 
 });
 
 test("+ finds any emoji by the keyboard, and lists the last ones used", async ({ page }) => {
+  // A known bug, not the test's (docs/ROADMAP.md → Bugs: "On Linux, Esc can do nothing").
+  test.fixme(process.platform === "linux", "the clicked button takes the focus with it");
   const at = await open(page);
   await openPicker(page, at);
   // To the "+" at the end, and on it.

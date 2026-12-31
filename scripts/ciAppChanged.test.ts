@@ -9,7 +9,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, posix, resolve, win32 } from "node:path";
+import { dirname, join, posix, relative, resolve, sep, win32 } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 const script = resolve(__dirname, "ci-app-changed.sh");
@@ -205,17 +205,74 @@ describe("ci-app-changed.sh", { timeout: 120_000 }, () => {
         write("website/a.html", "changed\n");
         write("docs/b.md");
         write("crates/core/src/x.rs");
+        write("package.json");
       }),
     ).toBe("app");
   });
 
-  it("says app for files that only look like docs or site: a nested Markdown file, other scripts (even with a similar name), workflows, the website's deploy config", () => {
-    expect(answer(() => write("crates/core/README.md"))).toBe("app");
-    expect(answer(() => write("scripts/check-brand.ts"))).toBe("app");
-    expect(answer(() => write("scripts/websites.ts"))).toBe("app");
-    expect(answer(() => write("scripts/policy-extra.ts"))).toBe("app");
+  it("says core when only Rust code and scripts change, with or without docs and site files", () => {
+    expect(answer(() => write("crates/core/src/x.rs"))).toBe("core");
+    expect(answer(() => write("crates/core/README.md"))).toBe("core");
+    expect(answer(() => write("src-tauri/src/lib.rs"))).toBe("core");
+    expect(answer(() => write("Cargo.lock"))).toBe("core");
+    expect(answer(() => write("scripts/check-brand.ts"))).toBe("core");
+    expect(answer(() => write("scripts/websites.ts"))).toBe("core");
+    expect(answer(() => write("scripts/policy-extra.ts"))).toBe("core");
     // A test file the site run's Vitest step doesn't list must run in the full suite.
-    expect(answer(() => write("scripts/check-website.test.ts"))).toBe("app");
+    expect(answer(() => write("scripts/check-website.test.ts"))).toBe("core");
+    expect(
+      answer(() => {
+        write("crates/core/src/x.rs");
+        write("scripts/a.sh");
+        write("website/a.html", "changed\n");
+        write("docs/b.md");
+      }),
+    ).toBe("core");
+  });
+
+  it("says app when Rust code changes together with the web view's", () => {
+    expect(
+      answer(() => {
+        write("crates/core/src/x.rs");
+        write("src/app/App.tsx");
+      }),
+    ).toBe("app");
+    expect(
+      answer(() => {
+        write("crates/core/src/x.rs");
+        write("src/platform/tauri/bindings.ts");
+      }),
+    ).toBe("app");
+  });
+
+  // A file outside src/ and tests/ that the web view or its tests import must
+  // make a change to it an app change, or a core run would skip the browser
+  // tests that show it. Each one named as a "../..." string is tried.
+  it("says app for every file outside src/ and tests/ that the web view imports", () => {
+    const root = resolve(__dirname, "..");
+    const named = new Set<string>();
+    for (const folder of ["src", "tests"])
+      for (const e of readdirSync(join(root, folder), { withFileTypes: true, recursive: true })) {
+        if (!e.isFile() || !/\.(tsx?|css)$/.test(e.name)) continue;
+        const text = readFileSync(join(e.parentPath, e.name), "utf8");
+        for (const m of text.matchAll(/["'](\.\.\/[^"'\s]+)["']/g)) {
+          const path = posix.normalize(
+            relative(root, resolve(e.parentPath, m[1]!)).split(sep).join("/"),
+          );
+          if (!/^(\.\.?|src|tests)(\/|$)/.test(path)) named.add(path);
+        }
+      }
+    expect([...named]).toEqual(
+      expect.arrayContaining(["brand.json", "demo/mail.json", "src-tauri/tauri.conf.json"]),
+    );
+    for (const path of named)
+      expect(
+        answer(() => write(path.replace("*", "new"), "changed\n")),
+        path,
+      ).toBe("app");
+  });
+
+  it("says app for the workflows, the website's deploy config and the tooling", () => {
     expect(answer(() => write(".github/workflows/ci.yml"))).toBe("app");
     expect(answer(() => write(".github/website/wrangler.jsonc"))).toBe("app");
     expect(answer(() => write("package.json"))).toBe("app");

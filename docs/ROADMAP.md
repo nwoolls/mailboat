@@ -14732,6 +14732,19 @@ Releasing).*
       To do: check the window's name on both KDE and GNOME, and make the two match without
       breaking the taskbar or dock pin or the default email app setting.
 
+- [ ] On Linux, Esc can do nothing after a click on a button that then goes
+      away *(found by running the browser tests in WebKit on Linux,
+      2026-12-30)*. There a click gives the button the focus, which WebKit
+      on the Mac doesn't do, and the focus is lost with the button. Two
+      tests show it: Esc doesn't close the event form after "Sign in again…"
+      was clicked, and closing the emoji picker after "All emojis" was
+      clicked doesn't put the focus back on the email. Chromium gives a
+      clicked button the focus too, so Windows may have the same; not
+      tried there, nor by hand on Linux.
+      To do: put the focus somewhere sensible when the button goes, look for
+      other buttons that replace themselves, and take the `test.fixme` off
+      the two tests (`events.spec.ts`, `send-reaction.spec.ts`).
+
 - [ ] A failed translation shows some of the app's internal wording *(found
       with 0.7.0-beta.7 on the Mac, 2026-12-30)*: "Couldn't translate:
       invalid input: That text is already in that language."

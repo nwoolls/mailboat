@@ -123,7 +123,7 @@ test("an image's size bar stays inside the message as it scrolls", async ({ page
   await expect(img).toHaveCount(1);
   // Lines under the image, enough to scroll it away.
   await editor.evaluate((el) => el.focus());
-  await page.keyboard.press("ControlOrMeta+End");
+  await page.keyboard.press("Meta+End");
   for (let i = 0; i < 40; i++) await page.keyboard.press("Enter");
   await img.click();
   const bar = page.getByRole("toolbar", { name: "Image size" });

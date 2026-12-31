@@ -358,13 +358,27 @@ rebuild and never removes the old ones, and a folder that size slows
 anything that lists it. The full build after a clean takes about a minute and
 a half. Set `CHECK_MAX_DEPS` to use a different limit.
 
-On CI, the browser tests run in three parts, each on its own Mac runner with
-one worker (`--shard`): three jobs, `browser-1` to `browser-3`, that each
+On CI, the browser tests run in four parts, each on its own Linux runner with
+two workers (`--shard`): four jobs, `browser-1` to `browser-4`, that each
 call `.github/workflows/browser-tests.yml` with their part's number. The job
 named "Browser tests (WebKit, Chromium)" runs with `always()`, so it still
 runs on a canceled run, though not on a force-cancel. It passes only when
-all three parts passed, or when all three were skipped because the pull
-request changed only docs or the website.
+all four parts passed, or when all four were skipped because the pull
+request changed only docs, the website, or Rust code and scripts
+(`scripts/ci-app-changed.sh`).
+
+Only a run on a Mac tests WebKit as macOS has it, so the full check there
+before a push that changes the UI matters. Playwright's WebKit for Linux says
+it is a Mac, and the test page does too, so shortcuts are the Mac's: press
+`Meta` in a test, not `ControlOrMeta`, which is Ctrl on Linux. To run the
+tests on Linux from a Mac, use Playwright's Docker image
+(`mcr.microsoft.com/playwright`, the version in `package.json`) on a copy of
+the repository with its own `bun install`.
+
+The tests' page is built once at the start of a run
+(`tests/browser/vite.config.ts`, about a second) and served as files, so a
+change to the code during a run isn't seen. A file that a test opens by its
+address has to be on that config's list.
 
 The browser tests (`tests/browser`, Playwright) need WebKit and Chromium once:
 
