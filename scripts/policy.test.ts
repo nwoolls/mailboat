@@ -243,7 +243,7 @@ describe("the defaults the policy states", () => {
     ).toEqual([expect.stringContaining("Nothing goes to Claude or ChatGPT unless you choose one")]);
     expect(
       changed(SETTINGS_PATH, "mcp: McpSettings::default(),", "mcp: McpSettings { read: vec![] },"),
-    ).toEqual([expect.stringContaining("AI apps, only if you turn them on")]);
+    ).toEqual([expect.stringContaining("It is off for every account until you turn it on")]);
   });
 
   it("fail when a newly chosen cloud provider stops starting as a button", () => {

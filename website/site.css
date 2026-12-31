@@ -703,6 +703,10 @@ section {
   flex-wrap: wrap;
   gap: 20px;
 }
+.site-footer .footer-note {
+  flex-basis: 100%;
+  font-size: 13px;
+}
 .site-footer a {
   color: var(--muted);
   text-decoration: none;

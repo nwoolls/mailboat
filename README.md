@@ -4,11 +4,11 @@
 
 # Mailboat
 
-**All your Gmail accounts, in one calm inbox.**
+**All your Gmail accounts in one calm inbox.**
 
 A fast, keyboard-first Gmail client for macOS, Windows and Linux. Free and open source.
 
-▶ [Watch the 28-second trailer](https://getmailboat.app/video/trailer.mp4)
+▶ [Watch the trailer](https://getmailboat.app/video/trailer.mp4) (77 seconds, with music)
 
 [![CI](https://github.com/nwoolls/mailboat/actions/workflows/ci.yml/badge.svg)](https://github.com/nwoolls/mailboat/actions/workflows/ci.yml)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/nwoolls/mailboat/badge)](https://scorecard.dev/viewer/?uri=github.com/nwoolls/mailboat)
@@ -50,11 +50,23 @@ which has since shut down.
   links, are removed, and dark mode recolors email instead of inverting it.
 - **Sign-in codes and meeting invitations.** One-time codes surface as a pill
   on the row; invitations get Yes, Maybe and No right in the email, answered through Google Calendar.
-- **Rules, signatures, vacation reply.** Your Gmail filters and signatures,
-  edited in the app.
+- **Rules, signatures and vacation reply.** Edit your Gmail filters,
+  signatures and vacation reply in the app.
 - **Your own domain's address.** Send from it through its own mail server,
   and Gmail still keeps the copy in Sent, now that Gmail is ending "Send mail
   as" for other providers.
+- **What still needs an answer.** To Reply lists recent questions you
+  haven't answered, and Waiting the ones you asked and got no answer to.
+- **Unsubscribe from mailing lists.** Leave one from its email, or from a list
+  of the ones that write to you.
+- **Tasks and events from an email.** Add a Todoist task or a Google Calendar
+  event. AI can fill in the form.
+- **Emoji reactions.** They show on the email they answer, as in Gmail, and you
+  can send your own.
+- **Import from Apple Mail.** Bring old mail into Gmail, with its folders as
+  labels.
+- **Warnings about suspicious mail.** One shows when a sender's domain imitates
+  one you know, or a link shows one web address and goes to another.
 - **Undo send.** Five seconds to take it back by default, up to thirty.
 - **Templates.** Start an email from one you saved, or put one into what
   you're writing, with fields you fill in each time: a date in the format you
@@ -64,8 +76,8 @@ which has since shut down.
   translation, through Apple Intelligence on your Mac or your own Claude or
   ChatGPT subscription. No API keys, and nothing is sent without you seeing it.
 - **Works with your AI apps.** Let Claude Desktop or Claude Code search and read
-  your mail, and save drafts, over MCP. Off by default; AI apps can only read mail and save drafts, never send.
-- **Inbox Zero, with toys.** An empty view can have a toy (a glow that follows the pointer,
+  your mail, save drafts, and label and archive, over MCP. Each is off until you turn it on, and AI apps can never send.
+- **Toys for Inbox Zero.** An empty view can have a toy (a glow that follows the pointer,
   a pond, bubble wrap to pop, or a sky that follows the time of day) or one of eleven
   screensavers, drawn in pixel art or ASCII art.
 
@@ -94,7 +106,7 @@ which has since shut down.
         <source media="(prefers-color-scheme: dark)" srcset="docs/images/features/ai-apps-dark.png">
         <img src="docs/images/features/ai-apps-light.png" alt="Settings for AI apps, with one-click buttons to connect Claude Code and Claude Desktop">
       </picture>
-      <br><sub><b>AI apps</b>: let Claude search your mail and save drafts while Mailboat is open, in one click. Off by default; it can never send.</sub>
+      <br><sub><b>AI apps</b>: let Claude search your mail, save drafts, label and archive while Mailboat is open. Off by default; it can never send.</sub>
     </td>
     <td width="50%" valign="top">
       <picture>
@@ -128,8 +140,8 @@ More pictures of more features, in [docs/FEATURES.md](docs/FEATURES.md).
 
 - **No servers of ours.** Mailboat talks to Google from your computer. There is
   no Mailboat account, no tracking and no analytics.
-- **Update checks, and only that.** Mailboat looks for a new version when it
-  starts and about once a day (Settings → About turns this off). A look fetches
+- **Update checks.** Mailboat looks for a new version when it
+  starts and about once a day (Settings → General turns this off). A look fetches
   one file from getmailboat.app, which passes it on to GitHub, so both see your
   IP address; the version you run and your kind of computer aren't sent. When
   you install an update, GitHub also learns your kind of computer. Nothing is
@@ -219,11 +231,14 @@ app full of made-up mail, with no Google connection.
 | `g` then `i` / `u` / `s` / `t` / `d` / `a` / `e` | Go to Inbox / Unread / Starred / Sent / Drafts / All Mail / Archive |
 | `e` | Archive |
 | `#` | Move to Trash |
-| `u` · `s` · `l` | Read/unread · star · labels |
+| `u` · `s` · `l` · `v` | Read/unread · star · labels · move to |
+| `=` · `-` | Important · not important |
+| <kbd>⇧</kbd>`T` | Create a task (with Todoist connected) |
+| <kbd>⌘F</kbd> | Find in the open conversation |
 | `x` and <kbd>⇧</kbd><kbd>↓</kbd> | Pick one or a range |
 | `z` or <kbd>⌘Z</kbd> | Undo |
 | `c` · `r` · `a` · `f` | New message · reply · reply all · forward |
-| <kbd>⌘↩</kbd> | Send |
+| <kbd>⌘↩</kbd> · <kbd>⇧⌘↩</kbd> | Send · send and archive |
 | `?` | Every shortcut |
 
 On Windows and Linux, <kbd>Ctrl</kbd> takes the place of <kbd>⌘</kbd>.
@@ -293,9 +308,9 @@ Arm, and for Linux a `.deb`, an `.rpm` and an AppImage, each for x86-64 and
 Arm. All of them update themselves.
 
 **What's next?**
-Version 0.6.0 brought Linux, sending from your own domain through its own mail
-server, Mute, a search form like Gmail's, and a writing style for each
-account.
+Version 0.7.0 brought unsubscribing from mailing lists, lists of the mail that still needs
+an answer, tasks and events from an email, emoji reactions, warnings about
+suspicious mail, contact photos, and an import from Apple Mail.
 What may come next is in the [roadmap](docs/ROADMAP.md).
 
 ## Contributing and license

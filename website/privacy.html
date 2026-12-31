@@ -106,15 +106,15 @@
 
     <main id="main" class="doc">
       <h1>Privacy policy</h1>
-      <p class="updated">Last updated 21 December 2026</p>
+      <p class="updated">Last updated 31 December 2026</p>
 
       <div class="summary">
         <p>
           <strong>In short:</strong> Mailboat runs on your computer and talks to Google directly.
           There is no Mailboat account, no Mailboat server receives your mail, and the app has no
-          tracking or analytics. Your mail, contacts and calendar answers stay between your computer
-          and Google, except when you choose to send something to an AI provider or an AI app, or to
-          send mail through a mail server you add.
+          tracking or analytics. Your mail, contacts and calendar events stay between your computer
+          and Google, except when you choose to send something elsewhere: to an AI provider or an AI
+          app, through a mail server you add, to a mailing list you leave, or to Todoist.
         </p>
       </div>
 
@@ -138,16 +138,21 @@
         <li>
           <strong>Google Calendar events on calendars you own:</strong> to show a meeting
           invitation's details and clashes, to record your Yes, Maybe or No when you answer one
-          (adding the invitation to your calendar first if it isn't there), and to remove a canceled
-          meeting from your calendar when you ask.
+          (adding the invitation to your calendar first if it isn't there), to remove a canceled
+          meeting from your calendar when you ask, and to add the events you create from an email.
+          Google emails the guests of an event you create only if you choose to invite them.
         </li>
-        <li><strong>Google Contacts (read only):</strong> to suggest addresses as you type.</li>
+        <li>
+          <strong>Google Contacts (read only):</strong> to suggest addresses as you type, and to
+          show people's photos next to their mail.
+        </li>
         <li>
           <strong>Other contacts (read only):</strong> the addresses Google saved for you
-          automatically, for the same suggestions.
+          automatically, for the same suggestions and photos.
         </li>
         <li>
-          <strong>Your name, email address and profile picture:</strong> to label the account.
+          <strong>Your name, email address and profile picture:</strong> to label the account and
+          your own emails.
         </li>
       </ul>
       <p>
@@ -163,8 +168,8 @@
         <li>
           Sign-in tokens are kept in your system's keychain (macOS Keychain, Windows Credential
           Manager, or your Linux desktop's keyring), never in a file. You sign in in your browser,
-          so Mailboat never sees your password. The passwords of mail servers you add are kept in
-          the keychain too.
+          so Mailboat never sees your password. The passwords of mail servers you add and the
+          sign-in to Todoist are kept in the keychain too.
         </li>
         <li>
           Everything Mailboat asks Google for goes over HTTPS. Email is cleaned and shown with
@@ -187,6 +192,16 @@
           Searches you save are kept on your computer until you delete them or delete all data. One
           saved for a single account is deleted when you remove that account. Like a search you
           type, a saved search's text goes to Gmail when the app asks Gmail for its results.
+        </li>
+        <li>
+          The mailing lists you leave, the emails you mark as needing no reply, the warnings you
+          dismiss, and the title, date, time and place of tasks and events you create from an email
+          are kept on your computer. So is a record of the emails you import, so none is added
+          twice. All of these go when you remove the account or delete all data.
+        </li>
+        <li>
+          Mailboat works out on your computer which emails look suspicious, need a reply or are
+          waiting for one.
         </li>
         <li>
           Mailboat encrypts its cache: the mail database and the attachments and images it keeps,
@@ -214,7 +229,10 @@
 
       <h2>When data leaves your computer</h2>
       <ul>
-        <li><strong>Google</strong>, for everything above.</li>
+        <li>
+          <strong>Google</strong>, for everything above. If you import mail from an Apple Mail
+          export, the emails in the mailboxes you choose are uploaded to your own Gmail account.
+        </li>
         <li>
           <strong>Mail servers you add.</strong> If you add an address that sends through its own
           mail server, an email you send from it goes to that server, which you sign in to with the
@@ -222,22 +240,34 @@
           connection signs in to the server with what you typed, and sends nothing.
         </li>
         <li>
-          <strong>AI features.</strong> Apple Intelligence runs on your Mac. Nothing goes to Claude
-          or ChatGPT unless you choose one in Settings → AI. If you choose one for a feature, the
-          text that feature works on (a conversation, or what you are writing or have selected) goes
-          to that provider through its own app, signed in as you, under that provider's terms.
-          Choosing Claude or ChatGPT for the summary above a conversation changes an automatic
-          summary to a Summarize button, so nothing is sent until you press it. If you choose one
-          for the summaries in the list, conversations in the list are sent as you scroll. Depending
-          on your account's settings, the provider may use what it receives to train its models; we
-          recommend turning that off in Claude's or ChatGPT's privacy settings. Mailboat doesn't log
-          prompts or answers.
+          <strong>Mailing lists you leave.</strong> When you unsubscribe, the app sends a request to
+          the list's server, which sees your IP address, or an email to the list's address, or opens
+          the list's page in your browser. It does so only when you ask.
         </li>
         <li>
-          <strong>AI apps, only if you turn them on.</strong> You can let an app such as Claude
-          Desktop search and read mail from the accounts you choose, save drafts, and label and
-          archive conversations. It is off for every account until you turn it on, it can never
-          send, and Spam and Trash are never shared.
+          <strong>Todoist.</strong> If you connect it, a task you create from an email goes to
+          Todoist: its title, due date and notes, and a link to the email in Gmail, which has your
+          account's address in it, unless you leave the link out. The app can add tasks, and can't
+          read yours.
+        </li>
+        <li>
+          <strong>AI features.</strong> Apple Intelligence runs on your Mac. Nothing goes to Claude
+          or ChatGPT unless you choose one in Settings → AI. If you choose one for a feature, the
+          text that feature works on (a conversation, including when you make a task or an event
+          from one of its emails, or what you are writing or have selected) goes to that provider
+          through its own app, signed in as you, under that provider's terms. Choosing Claude or
+          ChatGPT for the summary above a conversation changes an automatic summary to a Summarize
+          button, so nothing is sent until you press it. If you choose one for the summaries in the
+          list, conversations in the list are sent as you scroll. Depending on your account's
+          settings, the provider may use what it receives to train its models; we recommend turning
+          that off in Claude's or ChatGPT's privacy settings. Mailboat doesn't log prompts or
+          answers.
+        </li>
+        <li>
+          <strong>AI apps.</strong> You can let an app such as Claude Desktop search and read mail
+          from the accounts you choose, save drafts, and label and archive conversations. It is off
+          for every account until you turn it on, it can never send, and Spam and Trash are never
+          shared.
         </li>
         <li>
           <strong>Images in email.</strong> Remote images load by default, and the app downloads the
@@ -265,10 +295,10 @@
           small file from getmailboat.app, which passes it on to GitHub, so both see your IP
           address. The check doesn't send the version you run or your kind of computer. When you
           install an update, GitHub also learns your kind of computer. You can turn the checks off
-          in Settings → About. Opening What's new shows a version's page from getmailboat.app in the
-          app, so the site sees your IP address and that version. After an update, the app asks the
-          site for the new version's page when it starts, until it finds it, and shows it once. You
-          can turn that off in Settings → About.
+          in Settings → General. Opening What's new shows a version's page from getmailboat.app in
+          the app, so the site sees your IP address and that version. After an update, the app asks
+          the site for the new version's page when it starts, until it finds it, and shows it once.
+          You can turn that off in Settings → General.
         </li>
       </ul>
 
@@ -291,8 +321,13 @@
         <li>
           AI summaries are saved with their conversation until they are written again, you clear
           them in Settings → AI, the conversation or the account is removed, or an update to the app
-          deletes them. If you turn off Keep saved summaries in Settings → AI, they are cleared when
-          the app quits and when it next starts.
+          deletes them. Translations of emails are saved the same way, until you close them. If you
+          turn off Keep saved summaries in Settings → AI, they are cleared when the app quits and
+          when it next starts.
+        </li>
+        <li>
+          An account you turn off in Settings → Accounts isn't synced. Its mail and sign-in stay on
+          your computer until you remove it.
         </li>
         <li>
           Images the app downloads are kept in a cache of limited size, 500 MB unless you change it
@@ -313,7 +348,13 @@
       <p>
         Delete all data, also in Settings → Accounts, removes every account and everything else the
         app keeps on your computer, except the file from Google Cloud and files you saved to your
-        Downloads folder. Neither changes anything in Gmail.
+        Downloads folder. Neither changes anything in Gmail. Disconnecting Todoist in Settings →
+        Integrations deletes its sign-in from your computer.
+      </p>
+      <p>
+        Uninstalling the app on Windows keeps its data unless you choose to delete it, which also
+        removes the sign-ins and keys it saved in Credential Manager. Uninstalling doesn't end
+        Google's access: remove the account first, or use the page above.
       </p>
 
       <h2>This website</h2>

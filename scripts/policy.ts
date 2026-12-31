@@ -361,7 +361,6 @@ export const CLAIMS: Claim[] = [
   },
   {
     says: [
-      "AI apps, only if you turn them on.",
       "It is off for every account until you turn it on, it can never send, and Spam and Trash are never shared.",
     ],
     file: SETTINGS_RS,
