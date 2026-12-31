@@ -14698,7 +14698,7 @@ Releasing).*
       wasn't tried on Linux; the test covers the locks there. Demo mode has
       nothing to show for it.
 
-- [ ] AI can fill an event's Notes with part of the app's own instructions
+- [x] AI can fill an event's Notes with part of the app's own instructions
       *(found with 0.7.0-beta.7 on the Mac, 2026-12-30)*. On an email of
       one word and a signature, Apple Intelligence copied the list of days
       the prompt names ("The days from then on: ...", `event_fields` in
@@ -14707,6 +14707,10 @@ Releasing).*
       it too. The form shows the text before anything is saved.
       To do: leave out a field that repeats the prompt's own text, with a
       test for both forms.
+      *(Done 2026-12-30, branch `notes-prompt-text`: in both forms, a line
+      of the title or the notes goes when four to six words in a row are the
+      prompt's and not the email's (`without_request`). Tried with made-up
+      answers, not with Apple Intelligence.)*
 
 - [ ] Reactions don't line up with the open email above them *(owner,
       2026-12-30, 0.7.0-beta.7)*. They always start under the sender's name
