@@ -1395,6 +1395,15 @@ Center can be pressed; that is still to be tried from a script.
    app's notifications, and the arrow beside a notification's time shows its
    buttons. Earlier notifications of real mail are in the same list: use only
    the demo's. Don't press one from a demo that has quit.
+6. If the tool's mouse doesn't reach the VM (nothing highlights under it),
+   use keys. After waking the VM, wait about a minute before the first one.
+   In the notification center, Tab three times, then Down, goes to the newest
+   notification of the app at the top, and Enter presses it. From there, Tab
+   goes to the arrow and then on to the buttons. `key:cmd+shift+v` goes to a
+   banner while it's on screen.
+7. To try a build without installing it over the release, copy its
+   `mailboat.exe` into the VM and run it with `--demo`. Windows treats its
+   notifications as the installed app's.
 
 **In the Ubuntu VM.**
 
