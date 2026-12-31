@@ -74,10 +74,39 @@ test("renewing comes first for an ended subscription, a key when there's no lice
   }
 });
 
-test("Renew opens Freemius's page", async ({ page }) => {
-  await open(page, "&license=endedRefused&paused");
+test("Renew opens the license's own checkout, with nothing about subscribing again", async ({
+  page,
+}) => {
+  await open(page, "&license=endedRefused&paused&renew=checkout");
   await banner(page).getByRole("button", { name: "Renew on Freemius" }).click();
-  await expect.poll(() => order(page)).toContain("license_open:portal");
+  await expect.poll(() => order(page)).toContain("license_renew");
+  await drawn(page);
+  await expect(again(page)).toHaveCount(0);
+});
+
+test("Renew pressed twice asks once", async ({ page }) => {
+  await open(page, "&license=endedRefused&paused&renew=held");
+  const renew = banner(page).getByRole("button", { name: "Renew on Freemius" });
+  await renew.click();
+  await renew.click();
+  await page.evaluate(() => (window as unknown as { __releaseRenew: () => void }).__releaseRenew());
+  await expect(again(page)).toBeVisible();
+  expect((await order(page)).filter((c) => c === "license_renew")).toHaveLength(1);
+});
+
+test("Renew in Settings, pressed while the banner's is still asking, asks no more", async ({
+  page,
+}) => {
+  await open(page, "&license=endedRefused&paused&renew=held");
+  await banner(page).getByRole("button", { name: "Renew on Freemius" }).click();
+  await banner(page).getByRole("button", { name: "Enter a key" }).click();
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await page
+    .getByRole("region", { name: "Settings: Subscription" })
+    .getByRole("button", { name: "Renew on Freemius" })
+    .click();
+  await drawn(page);
+  expect((await order(page)).filter((c) => c === "license_renew")).toHaveLength(1);
 });
 
 for (const [state, button, lead] of [
@@ -137,7 +166,7 @@ test("removing this computer after Renew was tried starts the line over", async 
 test("without a checkout in this build, there's no subscribing again", async ({ page }) => {
   await open(page, "&license=endedRefused&paused&checkout=0");
   await banner(page).getByRole("button", { name: "Renew on Freemius" }).click();
-  await expect.poll(() => order(page)).toContain("license_open:portal");
+  await expect.poll(() => order(page)).toContain("license_renew");
   await drawn(page);
   await expect(again(page)).toHaveCount(0);
 });

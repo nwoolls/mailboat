@@ -187,6 +187,21 @@ people already using the free route.
   that has opened the portal, a line under the buttons (and in Settings →
   Subscription) offers Subscribe again, which opens the checkout and the key
   field (owner's choice from a mockup, 2026-12-25).)*
+- *(Built 2026-12-31, with Freemius: Renew asks Freemius about the license
+  first. If the license has reached its end, Renew opens the checkout for that
+  license, without the trial. Once that is paid, the same key and activation
+  work again (seen in the sandbox the same day). If Freemius says the license
+  is good, nothing opens and sync goes on. In every other case it opens the
+  portal, and only then offers Subscribe again: Freemius gives the same "no"
+  for a computer that was removed in the portal, whose subscription may still
+  be running, and paying again would charge twice. The link has the license
+  key in it, since Freemius takes it that way, so the key ends up in the
+  browser's history.)*
+- *(Built 2026-12-31: the app's checkout links carry `cart=false`, which turns
+  off Freemius's emails to people who leave the checkout unfinished. The
+  dashboard has no switch for them. The website's links will need it too. Not
+  tried yet: Freemius shows no checkout, not even a test one, until it has
+  verified the account.)*
 - One free trial per customer: the real store has to refuse a second one
   (owner, 2026-12-25; how Freemius does it is still to see). *(Tried the
   same day in Polar's sandbox, which has a **prevent trial abuse** setting.

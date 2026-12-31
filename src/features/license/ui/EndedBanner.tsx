@@ -3,7 +3,7 @@ import type { Account, LicenseInfo } from "../../../platform/tauri/bindings";
 import { STORE_NAME } from "../../../platform/tauri/bindings";
 import { SubscriptionIcon } from "../../../shared/ui/icons";
 import { endedBanner } from "../model/license";
-import { openStore, SubscribeAgain } from "./SubscribeAgain";
+import { openStore, renew, SubscribeAgain } from "./SubscribeAgain";
 import { SwitchRoute } from "./SwitchRoute";
 
 const BUTTON =
@@ -30,7 +30,7 @@ export function EndedBanner({
   onEnterKey: () => void;
 }) {
   const [switching, setSwitching] = useState(false);
-  // Which button opened the store's page while this banner has been up: "Renew"
+  // Which button opened the store's portal while this banner has been up: "Renew"
   // or, with no license here, "Open". Opening one says nothing about
   // the other, so removing this computer after a renewal starts over.
   const [opened, setOpened] = useState<"renew" | "look" | null>(null);
@@ -62,9 +62,11 @@ export function EndedBanner({
                 <button
                   type="button"
                   onClick={() =>
-                    void openStore("portal").then((ok) => {
-                      if (ok) setOpened(opens);
-                    })
+                    noLicense
+                      ? void openStore("portal").then((ok) => {
+                          if (ok) setOpened("look");
+                        })
+                      : renew((what) => what && setOpened(what === "portal" ? "renew" : null))
                   }
                   className={noLicense ? BUTTON : PRIMARY}
                 >
