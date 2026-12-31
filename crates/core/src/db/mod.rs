@@ -428,6 +428,71 @@ mod tests {
         std::fs::remove_dir_all(&root).unwrap();
     }
 
+    /// Opening the cache keeps SQLite's locks on its files. Without them,
+    /// another program that opens the cache thinks it's alone and resets the
+    /// shared memory file, which crashed the app (`SIGBUS`). A process can't
+    /// see its own locks, so the test starts itself again as that program.
+    #[cfg(unix)]
+    #[test]
+    fn another_program_sees_that_the_cache_is_open() {
+        use std::os::fd::AsRawFd;
+        const AS_ANOTHER: &str = "DB_TEST_OPEN_AS_ANOTHER_PROGRAM";
+        if let Some(path) = std::env::var_os(AS_ANOTHER) {
+            let path = std::path::PathBuf::from(path);
+            let [main, _, shared] = database_files(&path);
+            for file in [main, shared] {
+                let open = std::fs::File::options()
+                    .read(true)
+                    .write(true)
+                    .open(&file)
+                    .unwrap();
+                // SAFETY: `flock` is plain data; `F_GETLK` fills it in.
+                let lock = unsafe {
+                    let mut lock: libc::flock = std::mem::zeroed();
+                    lock.l_type = libc::F_WRLCK as libc::c_short;
+                    assert_eq!(libc::fcntl(open.as_raw_fd(), libc::F_GETLK, &mut lock), 0);
+                    lock
+                };
+                let free = libc::F_UNLCK as libc::c_short;
+                assert_ne!(lock.l_type, free, "no lock on {file:?}");
+            }
+            let conn = Connection::open(&path).unwrap();
+            let n: i64 = conn
+                .query_row("SELECT COUNT(*) FROM probe", [], |r| r.get(0))
+                .unwrap();
+            assert_eq!(n, 1);
+            return;
+        }
+
+        let root = std::env::temp_dir().join(format!("db-locks-{}", fastrand::u64(..)));
+        let path = path_in(&root);
+        let add = "INSERT INTO probe VALUES (1)";
+        let db = Db::open(&path).unwrap();
+        db.conn()
+            .execute_batch(&format!("CREATE TABLE probe (x); {add};"))
+            .unwrap();
+        drop(db);
+        // Again, now that the file exists: a new one didn't show the problem.
+        let db = Db::open(&path).unwrap();
+        let another = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "--nocapture"])
+            .arg("db::tests::another_program_sees_that_the_cache_is_open")
+            .env(AS_ANOTHER, &path)
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&another.stdout).into_owned()
+            + &String::from_utf8_lossy(&another.stderr);
+        if !another.status.success() {
+            // Closing it could crash the test before it can say why.
+            std::mem::forget(db);
+            panic!("the other program: {said}");
+        }
+        assert!(said.contains("1 passed"), "it didn't run: {said}");
+        db.conn().execute_batch(add).unwrap();
+        drop(db);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
     /// The encrypting SQLite is linked, with its default cipher. Fails when
     /// Cargo skipped the workspace's patch and built plain SQLite.
     #[test]

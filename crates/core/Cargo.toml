@@ -126,8 +126,9 @@ windows-sys = { version = "0.101", features = [
 ] }
 
 [target.'cfg(unix)'.dependencies]
-# `O_NOFOLLOW` for `owner_only`, which the standard library doesn't name;
-# already in the build.
+# `fchmodat` for `owner_only` (a mode set without opening the file or
+# following a link), which the standard library doesn't have; already in the
+# build.
 libc = "0.2"
 
 [target.'cfg(target_os = "linux")'.dependencies]

@@ -1301,8 +1301,8 @@ Rules:
 - Ask before writing to a real account. A test calendar event is named as a
   test, has no guests, and is listed for the owner to delete.
 - Never open the real mail cache from another program while the app runs, not
-  even read-only: it crashed 0.7.0-beta.7. Read a copy made while the app is
-  closed.
+  even read-only: it crashes versions from 0.3.0 to 0.7.0-beta.7. Read a copy
+  made while the app is closed.
 - While the real app is open in a VM, never type there without first taking a
   picture that shows a window other than the real app's in front. The tool
   (below) only knows that the VM is in front, not which window inside it. A

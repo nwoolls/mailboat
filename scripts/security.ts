@@ -57,8 +57,9 @@ export const REVIEWED_PERMISSIONS = ["core:event:default", "core:window:allow-st
  */
 export const REVIEWED_UNSAFE: Record<string, number> = {
   "crates/core/src/ai/apps.rs": 4,
+  "crates/core/src/db/mod.rs": 1,
   "crates/core/src/mcp/mod.rs": 1,
-  "crates/core/src/owner_only.rs": 7,
+  "crates/core/src/owner_only.rs": 8,
   "crates/core/src/relaunch.rs": 3,
   "src-tauri/src/dock.rs": 3,
   "src-tauri/src/email_menu.rs": 16,
