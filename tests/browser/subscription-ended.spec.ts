@@ -94,6 +94,21 @@ test("Renew pressed twice asks once", async ({ page }) => {
   expect((await order(page)).filter((c) => c === "license_renew")).toHaveLength(1);
 });
 
+test("Renew in Settings, pressed while the banner's is still asking, asks no more", async ({
+  page,
+}) => {
+  await open(page, "&license=endedRefused&paused&renew=held");
+  await banner(page).getByRole("button", { name: "Renew on Freemius" }).click();
+  await banner(page).getByRole("button", { name: "Enter a key" }).click();
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await page
+    .getByRole("region", { name: "Settings: Subscription" })
+    .getByRole("button", { name: "Renew on Freemius" })
+    .click();
+  await drawn(page);
+  expect((await order(page)).filter((c) => c === "license_renew")).toHaveLength(1);
+});
+
 for (const [state, button, lead] of [
   ["endedRefused", "Renew on Freemius", /Nothing to renew there\?/],
   ["ended", "Renew on Freemius", /Nothing to renew there\?/],

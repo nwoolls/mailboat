@@ -404,13 +404,14 @@ const RENEW_WAIT: Duration = Duration::from_secs(5);
 
 /// Opens where the license is renewed, asking the store first
 /// (`mail_core::license::renewal`): the checkout for this license once it has
-/// ended, otherwise the portal. The demo opens nothing.
+/// ended, otherwise the portal. The demo opens nothing and says the portal, so
+/// that Subscribe again can be seen there.
 #[tauri::command]
 #[specta::specta]
 pub async fn license_renew(app: AppHandle, state: State<'_, AppState>) -> CmdResult<RenewOpened> {
     use license::Renewal;
     if state.demo_license.is_some() {
-        return Ok(RenewOpened::Checkout);
+        return Ok(RenewOpened::Portal);
     }
     let endpoint = Endpoint::built_in().ok_or_else(unavailable)?;
     let http = pinned::client()?;

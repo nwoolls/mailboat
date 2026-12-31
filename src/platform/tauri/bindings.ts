@@ -802,7 +802,8 @@ export const commands = {
 	/**
 	 *  Opens where the license is renewed, asking the store first
 	 *  (`mail_core::license::renewal`): the checkout for this license once it has
-	 *  ended, otherwise the portal. The demo opens nothing.
+	 *  ended, otherwise the portal. The demo opens nothing and says the portal, so
+	 *  that Subscribe again can be seen there.
 	 */
 	licenseRenew: () => typedError<RenewOpened, AppError>(__TAURI_INVOKE("license_renew")),
 	/**

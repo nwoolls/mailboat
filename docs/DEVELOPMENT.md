@@ -173,7 +173,8 @@ finish. Once a key is in, Settings → Subscription shows the license, and
 `MAILBOAT_DEMO_PAID=ended bun run demo` starts with the demo's accounts on
 the paid route and the subscription ended, so their sync is paused and the
 banner above the mail shows. A key entered from the banner's Enter a key (any
-key the demo's stand-in for Freemius accepts) brings the sync back.
+key the demo's stand-in for Freemius accepts) brings the sync back. Renew opens
+nothing in the demo, but shows the line with Subscribe again.
 
 `MAILBOAT_DEMO_PAID=update bun run demo` starts as a copy whose built-in
 secret was turned off (docs/PAID.md → Rotating the secret): the "update is

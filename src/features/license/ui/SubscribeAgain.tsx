@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { commands, type RenewOpened, type StorePage } from "../../../platform/tauri/bindings";
 import { unwrap } from "../../../platform/tauri/ipc";
 
@@ -9,25 +9,24 @@ export const openStore = (page: StorePage): Promise<boolean> =>
     () => false,
   );
 
+// One for the app: the banner and Settings each have a Renew.
+let renewing = false;
+
 /**
  * What Renew does: Rust asks the store first, then opens this license's
  * checkout or the store's portal. `onOpened` gets which, or null when neither
- * could be opened. A second press meanwhile is ignored, so two
- * checkouts never open.
+ * could be opened. A press meanwhile, on either button, is ignored, so one
+ * wait never opens two checkouts.
  */
-export function useRenew(onOpened: (what: RenewOpened | null) => void) {
-  const busy = useRef(false);
-  const renew = () => {
-    if (busy.current) return;
-    busy.current = true;
-    void unwrap(commands.licenseRenew())
-      .catch(() => null)
-      .then((what) => {
-        busy.current = false;
-        onOpened(what);
-      });
-  };
-  return { renew };
+export function renew(onOpened: (what: RenewOpened | null) => void) {
+  if (renewing) return;
+  renewing = true;
+  void unwrap(commands.licenseRenew())
+    .catch(() => null)
+    .then((what) => {
+      renewing = false;
+      onOpened(what);
+    });
 }
 
 /**

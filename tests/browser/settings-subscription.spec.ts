@@ -368,15 +368,19 @@ test("Renew tried without luck in Settings: subscribing again opens the key fiel
   await expect(again).toHaveCount(0);
 });
 
-test("Renew in Settings that opened the license's checkout says nothing more", async ({ page }) => {
-  await openSubscription(page, "&license=endedRefused&renew=checkout");
-  await inSettings(page, "Renew on Freemius").click();
-  await expect.poll(() => switchCalls(page)).toEqual(["license_renew"]);
-  await page.evaluate(
-    () => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))),
-  );
-  await expect(inSettings(page, "Subscribe again")).toHaveCount(0);
-});
+for (const [what, renew] of [
+  ["opened the license's checkout", "checkout"],
+  ["found the license good again", "nothing"],
+] as const)
+  test(`Renew in Settings that ${what} says nothing more`, async ({ page }) => {
+    await openSubscription(page, `&license=endedRefused&renew=${renew}`);
+    await inSettings(page, "Renew on Freemius").click();
+    await expect.poll(() => switchCalls(page)).toEqual(["license_renew"]);
+    await page.evaluate(
+      () => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))),
+    );
+    await expect(inSettings(page, "Subscribe again")).toHaveCount(0);
+  });
 
 test("Subscribe again comes after the other buttons, for the keyboard too", async ({ page }) => {
   await openSubscription(page, "&license=endedRefused");
