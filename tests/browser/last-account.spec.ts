@@ -38,7 +38,7 @@ for (const [who, saved] of [
     await expect(page.getByRole("button", { name: "Add account" })).toBeVisible();
     await expect(page.getByRole("button", { name: /^Remove/ })).toHaveCount(0);
     // Not onboarding.
-    await expect(page.getByText("All your Gmail accounts, in one calm inbox.")).toHaveCount(0);
+    await expect(page.getByText("All your Gmail accounts in one calm inbox.")).toHaveCount(0);
     await expect(page.getByRole("heading", { name: "Make it yours" })).toHaveCount(0);
     expect(problems).toEqual([]);
   });
@@ -58,7 +58,7 @@ test("someone seen with accounts and no saved progress is recorded as past onboa
     .toBe(true);
   await page.goto("/tests/browser/harness.html?mode=shell&accounts=0");
   await expect(page.getByText("No accounts yet")).toBeVisible();
-  await expect(page.getByText("All your Gmail accounts, in one calm inbox.")).toHaveCount(0);
+  await expect(page.getByText("All your Gmail accounts in one calm inbox.")).toHaveCount(0);
 });
 
 test("with no account, writing and syncing are off", async ({ page }) => {
@@ -78,12 +78,12 @@ test("with no accounts left, the mail pane says where to add one", async ({ page
   await open(page, "&accounts=0");
   await expect(page.getByText("No accounts yet")).toBeVisible();
   await expect(page.getByText("Add one in Settings → Accounts.")).toBeVisible();
-  await expect(page.getByText("All your Gmail accounts, in one calm inbox.")).toHaveCount(0);
+  await expect(page.getByText("All your Gmail accounts in one calm inbox.")).toHaveCount(0);
 });
 
 test("a first launch, with no accounts and nothing saved, still starts onboarding", async ({
   page,
 }) => {
   await open(page, "&accounts=0");
-  await expect(page.getByText("All your Gmail accounts, in one calm inbox.")).toBeVisible();
+  await expect(page.getByText("All your Gmail accounts in one calm inbox.")).toBeVisible();
 });
