@@ -142,6 +142,7 @@ const EXPECTED: Record<string, { job: Rule; steps: Record<string, Rule> }> = {
       "bun install --frozen-lockfile": rustUnlessOs("Windows"),
       "dtolnay/rust-toolchain": rustOnly,
       "Swatinem/rust-cache": rustOnly,
+      "scripts/ci-cargo-cache.sh restore": rustOnly,
       "cargo fmt --all --check": rustOnly,
       "cargo clippy --workspace --all-targets -- -D warnings": rustOnly,
       "cargo test --workspace": rustUnlessOs("Windows"),
@@ -149,6 +150,7 @@ const EXPECTED: Record<string, { job: Rule; steps: Record<string, Rule> }> = {
       'bun scripts/make-sbom.ts --version 0.0.0 --out "$RUNNER_TEMP/sbom"': rustUnlessOs("Windows"),
       "bun scripts/make-notices.ts --check": rustUnlessOs("Windows"),
       "cargo test --workspace --exclude desktop --no-fail-fast": rustOnOs("Windows"),
+      "scripts/ci-cargo-cache.sh save": rustOnly,
     },
   },
   // The required check's name, after the browser tests' parts: it runs
@@ -309,12 +311,22 @@ describe("the CI's skips, evaluated", { timeout: 120_000 }, () => {
   });
 
   it("keeps the path filters on the test builds and CodeQL where they belong", () => {
-    const ignored = (file: string) => {
-      const text = readFileSync(resolve(__dirname, `../.github/workflows/${file}`), "utf8");
-      return [...text.matchAll(/^\s+- "([^"]+)"$/gm)].map((m) => m[1]!);
-    };
-    const codeql = ignored("codeql.yml");
-    const build = ignored("build.yml");
+    const quoted = (text: string) => [...text.matchAll(/^\s+- "([^"]+)"$/gm)].map((m) => m[1]!);
+    const codeql = quoted(
+      readFileSync(resolve(__dirname, "../.github/workflows/codeql.yml"), "utf8"),
+    );
+    // (only what a pull request ignores: the list for main says what fills
+    // the cache)
+    const workflow = readFileSync(resolve(__dirname, "../.github/workflows/build.yml"), "utf8");
+    const build = quoted(workflow.slice(0, workflow.indexOf("\n  push:")));
+    expect(quoted(workflow.slice(workflow.indexOf("\n  push:")))).toEqual([
+      "Cargo.lock",
+      "**/Cargo.toml",
+      ".cargo/**",
+      "vendor/**",
+      ".github/workflows/build.yml",
+      "scripts/ci-cargo-cache.sh",
+    ]);
     // CodeQL scans the website's and the scripts' JavaScript, so only docs-like paths are ignored
     expect(new Set(codeql)).toEqual(new Set(["docs/**", ".changeset/**", "*.md"]));
     // the test builds also skip the website, but never the app's scripts or the workflows

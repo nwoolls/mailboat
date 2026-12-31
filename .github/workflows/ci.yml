@@ -170,6 +170,13 @@ jobs:
           components: clippy, rustfmt
       - if: needs.changes.outputs.kind != 'docs' && needs.changes.outputs.kind != 'site' && needs.changes.outputs.kind != 'web'
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: ${{ hashFiles('vendor/**') }}
+          cache-directories: ~/.cache/ci-sqlite
+      # SQLite's build, which rust-cache doesn't keep (scripts/ci-cargo-cache.sh).
+      - if: needs.changes.outputs.kind != 'docs' && needs.changes.outputs.kind != 'site' && needs.changes.outputs.kind != 'web'
+        shell: bash
+        run: scripts/ci-cargo-cache.sh restore
       - if: needs.changes.outputs.kind != 'docs' && needs.changes.outputs.kind != 'site' && needs.changes.outputs.kind != 'web'
         run: cargo fmt --all --check
       - if: needs.changes.outputs.kind != 'docs' && needs.changes.outputs.kind != 'site' && needs.changes.outputs.kind != 'web'
@@ -201,6 +208,9 @@ jobs:
       # application manifest there. The core crate holds the logic.
       - if: needs.changes.outputs.kind != 'docs' && needs.changes.outputs.kind != 'site' && needs.changes.outputs.kind != 'web' && runner.os == 'Windows'
         run: cargo test --workspace --exclude desktop --no-fail-fast
+      - if: needs.changes.outputs.kind != 'docs' && needs.changes.outputs.kind != 'site' && needs.changes.outputs.kind != 'web'
+        shell: bash
+        run: scripts/ci-cargo-cache.sh save
 
   # The browser tests in four parts, each on its own Linux runner with two
   # workers (browser-tests.yml). Linux, since GitHub runs twenty jobs at a
