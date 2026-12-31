@@ -1,12 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { endLabels, niceTicks, renderReport, spark } from "./downloadReport";
+import { endLabels, niceTicks, packagesLine, renderReport, spark } from "./downloadReport";
 import {
   BETA_CHANNEL_TAG,
   bunForJob,
   checkRates,
   classify,
   fromGitHub,
-  lastPerDay,
   parseSnapshots,
   plistXml,
   recentAverage,
@@ -15,7 +14,10 @@ import {
   type Split,
   SPLITS,
   totals,
+  wholeDays,
+  withoutBots,
 } from "./downloadStats";
+import { caskVersion, newestVersion, openPull, packageSummary } from "./packageStatus";
 
 const stable = { tag: "v1.2.0", prerelease: false };
 const beta = { tag: "v1.3.0-beta.1", prerelease: true };
@@ -248,11 +250,25 @@ describe("history", () => {
     expect(series([before, after])[0]).toMatchObject({ check: 2 + 6, install: 0 });
   });
 
-  it("keeps the last snapshot of each day", () => {
-    const a = snap("2026-01-02T08:00:00Z", { checks: 1, dmg: 0, tar: 0 });
-    const b = snap("2026-01-02T20:00:00Z", { checks: 2, dmg: 0, tar: 0 });
-    const c = snap("2026-01-03T08:00:00Z", { checks: 3, dmg: 0, tar: 0 });
-    expect(lastPerDay([a, b, c], (iso) => iso.slice(0, 10))).toEqual([b, c]);
+  it("joins snapshots taken close together into whole days", () => {
+    const at = (time: string, dmg: number) => snap(time, { checks: 0, dmg, tar: 0 });
+    const first = at("2026-01-02T09:00:00Z", 0);
+    // Taken by hand in the evening, then the daily one 11 hours later.
+    const evening = at("2026-01-02T22:00:00Z", 2);
+    const morning = at("2026-01-03T09:00:00Z", 8);
+    const points = wholeDays(series([first, evening, morning], true, "os"));
+    expect(points).toHaveLength(1);
+    expect(points[0]).toMatchObject({ at: morning.at });
+    expect(points[0]!.days).toBeCloseTo(1);
+    expect(points[0]!.install).toBeCloseTo(8);
+    expect(points[0]!.groups!.macOS!.install).toBeCloseTo(8);
+  });
+
+  it("leaves out an unfinished day at the end", () => {
+    const at = (time: string, dmg: number) => snap(time, { checks: 0, dmg, tar: 0 });
+    const day = [at("2026-01-02T09:00:00Z", 0), at("2026-01-03T09:00:00Z", 4)];
+    const later = [...day, at("2026-01-03T14:00:00Z", 9)];
+    expect(wholeDays(series(later))).toEqual(wholeDays(series(day)));
   });
 
   it("gives no average until the history covers a day", () => {
@@ -304,6 +320,102 @@ describe("history", () => {
     const b = snap("2026-01-02T00:00:00Z", { checks: 1, dmg: 0, tar: 0 });
     const text = `${JSON.stringify(a)}\n{"at":"2026-01-04T0\n${JSON.stringify(b)}\n`;
     expect(parseSnapshots(text).map((s) => s.at)).toEqual([b.at, a.at]);
+  });
+});
+
+describe("leaving out what wasn't a person or an update", () => {
+  const exe = (v: string) => `App_${v}_x64-setup.exe`;
+  /** 1.1.0 and the newer 1.2.0, with these counts for their versioned Windows installers. */
+  const two = (at: string, old: number, current: number, winget?: string): Snapshot => ({
+    at,
+    latest: "v1.2.0",
+    packages: { winget },
+    releases: [
+      {
+        tag: "v1.2.0",
+        prerelease: false,
+        publishedAt: "2026-01-01T00:00:00Z",
+        assets: [asset(1, exe("1.2.0"), current)],
+      },
+      {
+        tag: "v1.1.0",
+        prerelease: false,
+        publishedAt: "2025-12-01T00:00:00Z",
+        assets: [asset(2, exe("1.1.0"), old)],
+      },
+    ],
+  });
+  const updates = (snapshots: Snapshot[]) => totals(withoutBots(snapshots).snapshots.at(-1)!).all;
+
+  it("takes a copy of the whole release off the files it covers", () => {
+    const s = two("2026-01-05T00:00:00Z", 0, 5);
+    s.releases[0]!.assets.push(
+      asset(3, `${exe("1.2.0")}.sig`, 2),
+      asset(4, "App_1.2.0_x64.cdx.json", 2),
+      asset(5, "App_x64-setup.exe", 7),
+      asset(6, "latest.json", 30),
+    );
+    const { snapshots, leftOut } = withoutBots([s]);
+    // The website's installer and the update checks aren't part of such a copy.
+    expect(totals(snapshots[0]!).all).toEqual({ install: 7, update: 3, check: 30 });
+    expect(leftOut).toEqual({ crawled: 2, notUpdates: 0 });
+  });
+
+  it("counts an older release's file as an update only before the history starts", () => {
+    const { snapshots, leftOut } = withoutBots([
+      two("2026-01-05T00:00:00Z", 10, 1),
+      two("2026-01-06T00:00:00Z", 52, 4),
+    ]);
+    expect(totals(snapshots[1]!).all.update).toBe(10 + 4);
+    expect(leftOut.notUpdates).toBe(42);
+    expect(series(snapshots)[0]!.update).toBe(3);
+  });
+
+  it("keeps updates to a release that was replaced between two snapshots", () => {
+    const before = two("2025-12-20T00:00:00Z", 3, 0);
+    before.latest = "v1.1.0";
+    before.releases.shift();
+    expect(updates([before, two("2026-01-02T00:00:00Z", 8, 2)]).update).toBe(10);
+  });
+
+  it("leaves out Windows downloads of the version winget offers, even the newest", () => {
+    const days = (winget: string) => [
+      two("2026-01-05T00:00:00Z", 0, 1, winget),
+      two("2026-01-06T00:00:00Z", 0, 40, winget),
+    ];
+    expect(updates(days("1.2.0")).update).toBe(1);
+    expect(updates(days("1.1.0")).update).toBe(40);
+  });
+});
+
+describe("the package managers", () => {
+  const pull = { title: "New version: o.App version 1.10.0", url: "https://example.com/1" };
+
+  it("reads the cask's version, winget's newest and its open pull request", () => {
+    const content = Buffer.from('cask "app" do\n  version "1.2.0"\n').toString("base64");
+    expect(caskVersion({ content })).toBe("1.2.0");
+    const dirs = ["1.9.0", "1.10.0", ".validation"].map((name) => ({ name, type: "dir" }));
+    expect(newestVersion(dirs)).toBe("1.10.0");
+    const item = (title: string, n: number) => ({
+      title,
+      html_url: `https://example.com/${n}`,
+      created_at: `2026-01-0${n}T00:00:00Z`,
+    });
+    const items = [item(pull.title, 1), item("New version: other.Thing", 2)];
+    expect(openPull({ items }, "o.App")).toEqual(pull);
+    expect(openPull({ items: [] }, "o.App")).toBeUndefined();
+  });
+
+  it("says which one is behind the newest release", () => {
+    const text = packageSummary({ homebrew: "1.10.0", winget: "1.9.0" }, "v1.10.0");
+    expect(text).toContain("Homebrew  1.10.0\n");
+    expect(text).toContain("winget    1.9.0 (behind: submit it with komac update)");
+    expect(packageSummary({ winget: "1.9.0", wingetPull: pull }, "v1.10.0")).toContain(pull.url);
+    const line = packagesLine({ winget: "1.9.0", wingetPull: pull }, "v1.10.0");
+    expect(line).toContain("winget: 1.9.0, behind 1.10.0");
+    expect(line).toContain("Homebrew: couldn&#39;t be read");
+    expect(line).toContain(`href="${pull.url}"`);
+    expect(packagesLine(undefined, "v1.10.0")).toBe("");
   });
 });
 
@@ -370,14 +482,14 @@ describe("the report", () => {
       [snap("2026-01-02T12:00:00Z", { checks: 10, dmg: 1, tar: 0 })],
       "owner/app",
     );
-    expect(one).toContain("at least three different days");
+    expect(one).toContain("at least two whole days");
     expect(one).not.toContain("Update checks a day (");
     const days = ["2026-01-02", "2026-01-03", "2026-01-04"].map((d, i) =>
       snap(`${d}T12:00:00Z`, { checks: 10 * (i + 1), dmg: i, tar: 0 }),
     );
     const three = renderReport(days, "owner/app");
     expect(three).toContain("Update checks a day (");
-    expect(three).not.toContain("at least three different days");
+    expect(three).not.toContain("at least two whole days");
   });
 
   it("holds every choice of betas and split, behind checkboxes that start off", () => {
@@ -445,7 +557,9 @@ describe("the report", () => {
   });
 
   it("draws installs blue and updates orange in the bars and tiles too", () => {
-    const html = renderReport([snap("2026-01-05T00:00:00Z", { checks: 1, dmg: 4, tar: 2 })], "o/a");
+    const s = snap("2026-01-05T00:00:00Z", { checks: 1, dmg: 4, tar: 2 });
+    s.releases[0]!.assets.find((a) => a.name.endsWith(".sig"))!.count = 0;
+    const html = renderReport([s], "o/a");
     const bars = /Downloads by release.*?<\/figure>/s.exec(html)![0];
     const fills = [...bars.matchAll(/<path d="[^"]*" fill="var\(--(\w+)\)" class="bar"/g)].map(
       (m) => m[1],
