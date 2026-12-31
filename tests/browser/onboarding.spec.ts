@@ -19,7 +19,7 @@ async function dropFile(page: Page, name: string, text: string) {
 
 test("the welcome leads to choosing how to connect to Google", async ({ page }) => {
   await open(page, "stage=welcome");
-  await expect(page.getByText("All your Gmail accounts, in one calm inbox.")).toBeVisible();
+  await expect(page.getByText("All your Gmail accounts in one calm inbox.")).toBeVisible();
   await expect(
     page.getByText("Straight from Google to your computer. Nothing in between."),
   ).toBeVisible();
