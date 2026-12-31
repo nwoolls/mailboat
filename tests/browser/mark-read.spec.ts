@@ -178,6 +178,8 @@ test("back to a conversation left unread with u before the next one loaded marks
   const [first, second] = await unreadRows(page);
   const a = await first!.getAttribute("data-thread-id");
   await first!.click();
+  // Marked read first, as in the test above.
+  await expect.poll(() => reads(page)).toEqual([`threads_set_read:${a}:true`]);
   await page.keyboard.press("u");
   await expect
     .poll(() => reads(page))

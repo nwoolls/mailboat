@@ -7484,6 +7484,16 @@ the way, and one bug in the app caused flaky failures; all three are in
         long the scene takes to reach its frame depends on how fast the
         machine draws, which isn't what the test is about.
 
+- [x] `mark-read.spec.ts`: "back to a conversation left unread with u before
+      the next one loaded marks it read again".
+      - 2026-12-30, CI on #646 (CI's caches, no app code), part 2 of 4
+        ([run](https://github.com/nwoolls/mailboat/actions/runs/52886261660)):
+        two marks read (`threads_set_read:3:true` twice). The first run of
+        the same commit had passed.
+      - Fixed 2026-12-30 (#646). It pressed `u` before opening had marked
+        the conversation read, as the test before it in the file did until
+        2026-12-14 (above). It now waits for that first mark too.
+
 ## Bug backlog
 
 *Bugs found in passing (started 2026-10-19 at the owner's request).
