@@ -14868,8 +14868,9 @@ Releasing).*
 
 - [x] Subscriptions could still show a mailing list you had just left from
       its email, for a moment, or longer if you had looked at the view just
-      before, with an Unsubscribe button that still worked. Leaving a list in the reader didn't tell the
-      view, so it opened on its last answer *(seen 2026-12-31 in a recording
+      before, with an Unsubscribe button that still worked. Leaving a list
+      in the reader didn't tell the view, so it opened on its last answer
+      *(seen 2026-12-31 in a recording
       of the demo; in 0.7.0-beta.8, and since the view came in with beta.0)*
       *(Done 2026-12-31, branch `subscriptions-stale`: the lists are read
       again as soon as one is left, from the reader or the view.)*
