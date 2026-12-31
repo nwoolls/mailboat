@@ -14635,25 +14635,25 @@ Releasing).*
       a notification left from an earlier run can't open another
       conversation.
 
-- [ ] Another program opening the mail cache while the app runs crashes the
+- [x] Another program opening the mail cache while the app runs crashes the
       app *(found with 0.7.0-beta.7 on the Mac, 2026-12-30)*. After opening
       the cache, `Db::open_at` sets the permissions of the database and its
-      `-wal` and `-shm` files (`owner_only::file`), which opens and closes
-      each one. On macOS and Linux, closing a file once drops every
-      lock the process holds on it, SQLite's included. The next program to
-      open the cache then finds no locks, concludes that no other program
-      has it open, and resets the `-shm` file while the app is reading it
-      (`SIGBUS`). A second program
-      that writes could also damage the cache. It has been there since
-      0.3.0. Reproduced on the Mac with made-up data: it needs a cache that
-      already exists, not a new one, and goes away without the permissions
-      step. Not tried on Linux.
-      To do: set the permissions without dropping the locks (before the
-      cache is opened, or by path without opening the file and without
-      following a link), check that nothing else opens these files while
-      the app has them open, and add a test where a second process opens an
-      existing cache. Until then, a script that reads the cache reads a copy
-      made while the app is closed.
+      `-wal` and `-shm` files (`owner_only::file`), which opened and closed
+      each one. On macOS and Linux, closing a file once drops every lock the
+      process holds on it, SQLite's included. The next program to open the
+      cache then found no locks, concluded that no other program had it
+      open, and reset the `-shm` file while the app was reading it
+      (`SIGBUS`). A second program that writes could also have damaged the
+      cache. It had been there since 0.3.0, and needed a cache that already
+      existed, not a new one.
+      Fixed on 2026-12-30: the permissions are set by path, without opening
+      the file and without following a link. Nothing else in the app opens
+      these files while the cache is open. A test opens an existing cache and
+      checks its locks from a second process. With made-up data on the Mac,
+      the old code crashed the first time another program opened the cache,
+      and the new code kept running through dozens of them. The crash itself
+      wasn't tried on Linux; the test covers the locks there. Demo mode has
+      nothing to show for it.
 
 - [ ] AI can fill an event's Notes with part of the app's own instructions
       *(found with 0.7.0-beta.7 on the Mac, 2026-12-30)*. On an email of

@@ -66,24 +66,28 @@ fn regular_file(path: &Path) -> std::io::Result<bool> {
     }
 }
 
-/// Sets the mode through an opened file, not the path, so a link swapped
-/// in between the check and here isn't followed (`O_NOFOLLOW`). Opened
-/// for reading, or for writing when this user may only write it (0200).
+/// Sets the mode by path, and never opens the file: closing it would drop
+/// every lock this process holds on it (that's how POSIX locks work), and
+/// SQLite relies on its locks on the open mail cache. A link swapped in
+/// between the check and here isn't followed (`AT_SYMLINK_NOFOLLOW`, which
+/// the standard library doesn't offer).
 #[cfg(unix)]
 fn restrict(path: &Path) -> std::io::Result<()> {
-    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-    let open = |read: bool| {
-        std::fs::OpenOptions::new()
-            .read(read)
-            .write(!read)
-            .custom_flags(libc::O_NOFOLLOW)
-            .open(path)
+    use std::os::unix::ffi::OsStrExt;
+    let path = std::ffi::CString::new(path.as_os_str().as_bytes())?;
+    // SAFETY: `path` is a C string that outlives the call.
+    let set = unsafe {
+        libc::fchmodat(
+            libc::AT_FDCWD,
+            path.as_ptr(),
+            0o600,
+            libc::AT_SYMLINK_NOFOLLOW,
+        )
     };
-    let file = match open(true) {
-        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => open(false)?,
-        other => other?,
-    };
-    file.set_permissions(std::fs::Permissions::from_mode(0o600))
+    if set != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(())
 }
 
 /// Windows' access lists: a protected list (nothing inherited from the
@@ -323,6 +327,10 @@ pub(crate) mod tests {
         let link = root.join("link.json");
         std::os::unix::fs::symlink(&elsewhere, &link).unwrap();
         file(&link).unwrap();
+        assert_eq!(mode(&elsewhere), 0o644);
+        // One swapped in after the check isn't followed either. (Linux says
+        // no; macOS changes the link itself.)
+        let _ = restrict(&link);
         assert_eq!(mode(&elsewhere), 0o644);
         std::fs::remove_dir_all(&root).unwrap();
     }

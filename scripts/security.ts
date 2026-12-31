@@ -51,14 +51,16 @@ export const REVIEWED_PERMISSIONS = ["core:event:default", "core:window:allow-st
  * security calls in the core, the taskbar icon's menu on Windows (COM calls
  * on Windows' own objects, `jump_list.rs`), the bold item in the menu of the
  * notification-area icon (`tray.rs`), the relaunch after an update (`fork`,
- * then only calls safe in the child until `execv`), and asking Windows for
- * the folder of the ChatGPT app's package (`ai/apps.rs`). A new one means
- * updating this list.
+ * then only calls safe in the child until `execv`), asking Windows for
+ * the folder of the ChatGPT app's package (`ai/apps.rs`), a file's mode set by
+ * path (`owner_only.rs`), and a test that asks about the mail cache's locks
+ * (`db/mod.rs`). A new one means updating this list.
  */
 export const REVIEWED_UNSAFE: Record<string, number> = {
   "crates/core/src/ai/apps.rs": 4,
+  "crates/core/src/db/mod.rs": 1,
   "crates/core/src/mcp/mod.rs": 1,
-  "crates/core/src/owner_only.rs": 7,
+  "crates/core/src/owner_only.rs": 8,
   "crates/core/src/relaunch.rs": 3,
   "src-tauri/src/dock.rs": 3,
   "src-tauri/src/email_menu.rs": 16,

@@ -114,6 +114,8 @@ pub enum FileState {
     Encrypted,
 }
 
+/// Reads the file, so never call it while this process has the database
+/// open: closing the file would drop SQLite's locks on it (`owner_only`).
 pub fn file_state(path: &Path) -> Result<FileState> {
     let mut file = match File::open(path) {
         Ok(file) => file,
