@@ -370,7 +370,9 @@ request changed only docs, the website, or Rust code and scripts
 Only a run on a Mac tests WebKit as macOS has it, so the full check there
 before a push that changes the UI matters. Playwright's WebKit for Linux says
 it is a Mac, and the test page does too, so shortcuts are the Mac's: press
-`Meta` in a test, not `ControlOrMeta`, which is Ctrl on Linux. To run the
+`Meta` in a test, not `ControlOrMeta`, which is Ctrl on Linux. Select all in
+a plain text field is the browser's own, so that one is `ControlOrMeta`, and
+so are the `windows-*` tests' (Chromium). To run the
 tests on Linux from a Mac, use Playwright's Docker image
 (`mcr.microsoft.com/playwright`, the version in `package.json`) on a copy of
 the repository with its own `bun install`.

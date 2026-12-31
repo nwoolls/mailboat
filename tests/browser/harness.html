@@ -3,10 +3,10 @@
   <head>
     <meta charset="UTF-8" />
     <title>Browser test harness</title>
-    <!-- The page is the Mac app's, on CI's Linux runners too. Playwright's WebKit already
-         says so in its user agent, but the editor's shortcuts (⌘ or Ctrl) go by this. -->
+    <!-- In WebKit the page is the Mac app's, on CI's Linux runners too. Playwright's WebKit
+         already says so in its user agent, but the editor's shortcuts (⌘ or Ctrl) go by this. -->
     <script>
-      if (navigator.platform.startsWith("Linux"))
+      if (navigator.userAgent.includes("Macintosh") && navigator.platform.startsWith("Linux"))
         Object.defineProperty(Navigator.prototype, "platform", { get: () => "MacIntel" });
     </script>
   </head>
