@@ -12,7 +12,9 @@ const order = (page: Page) =>
 
 /** What switching asked of Rust, in order, without the window's other calls. */
 const switchCalls = async (page: Page) =>
-  (await order(page)).filter((c) => /^(route_switch|account_add|moved|license_open):/.test(c));
+  (await order(page)).filter((c) =>
+    /^((route_switch|account_add|moved|license_open):|license_renew$)/.test(c),
+  );
 
 async function openSubscription(page: Page, query: string) {
   await page.goto(`/tests/browser/harness.html?mode=shell&synced=1${query}`);
@@ -362,9 +364,23 @@ test("Renew tried without luck in Settings: subscribing again opens the key fiel
   await inSettings(page, "Renew on Freemius").click();
   await again.click();
   await expect(page.getByLabel("License key")).toBeFocused();
-  expect(await switchCalls(page)).toEqual(["license_open:portal", "license_open:checkout"]);
+  expect(await switchCalls(page)).toEqual(["license_renew", "license_open:checkout"]);
   await expect(again).toHaveCount(0);
 });
+
+for (const [what, renew] of [
+  ["opened the license's checkout", "checkout"],
+  ["found the license good again", "nothing"],
+] as const)
+  test(`Renew in Settings that ${what} says nothing more`, async ({ page }) => {
+    await openSubscription(page, `&license=endedRefused&renew=${renew}`);
+    await inSettings(page, "Renew on Freemius").click();
+    await expect.poll(() => switchCalls(page)).toEqual(["license_renew"]);
+    await page.evaluate(
+      () => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))),
+    );
+    await expect(inSettings(page, "Subscribe again")).toHaveCount(0);
+  });
 
 test("Subscribe again comes after the other buttons, for the keyboard too", async ({ page }) => {
   await openSubscription(page, "&license=endedRefused");
@@ -423,7 +439,7 @@ for (const [why, query] of [
   test(`Settings has no line about subscribing again ${why}`, async ({ page }) => {
     await openSubscription(page, `&license=endedRefused${query}`);
     await inSettings(page, "Renew on Freemius").click();
-    await expect.poll(() => switchCalls(page)).toEqual(["license_open:portal"]);
+    await expect.poll(() => switchCalls(page)).toEqual(["license_renew"]);
     // Two frames, so the answer has been drawn.
     await page.evaluate(
       () => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))),
@@ -442,16 +458,14 @@ test("a checkout the browser couldn't open says so, and can be tried again", asy
       [n, opened] as const,
     );
   await inSettings(page, "Renew on Freemius").click();
-  await expect.poll(async () => (await switchCalls(page)).length).toBe(1);
-  await answer(0, true);
   const again = inSettings(page, "Subscribe again");
   await again.click();
   await expect.poll(async () => (await switchCalls(page)).length).toBe(2);
-  await answer(1, false);
+  await answer(0, false);
   await expect(page.getByText(/^Couldn’t open your browser\./)).toBeVisible();
   await expect(page.getByLabel("License key")).toHaveCount(0);
   await again.click();
   await expect.poll(async () => (await switchCalls(page)).length).toBe(3);
-  await answer(2, true);
+  await answer(1, true);
   await expect(page.getByLabel("License key")).toBeFocused();
 });

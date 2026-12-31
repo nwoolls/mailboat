@@ -4272,6 +4272,12 @@ accounts on both routes in one app), `docs/PAID.md` is newer.*
       which people do on both routes. "Verified by Google" is gone from the
       picker and the sign-out tip. The setup steps keep "credentials", the
       word on Google's own pages. The README, terms and policy follow.
+- [x] Renew opens the checkout for the person's own license once it has
+      ended, not the portal, and the app's checkout links turn off Freemius's
+      emails about unfinished checkouts *(2026-12-31; details in
+      `docs/PAID.md` → When a subscription ends)*
+- [ ] Try the renewal and checkout links once Freemius has verified the
+      account, which it needs before it shows any checkout
 - [ ] Website: today's message stays (free with your own Google Cloud
       project, same drawbacks); the paid option beside it, not the
       headline
