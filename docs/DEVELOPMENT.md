@@ -97,8 +97,8 @@ Newer features to try in the demo:
   Portuguese. Choose Translate in the email's ⋯ menu. With no Portuguese
   downloaded in macOS's translation settings, and on Windows and Linux, it
   needs Claude or ChatGPT. The translation is still there when you come back
-  to the email, until you close its card. On an English email, it says the
-  text is already in that language.
+  to the email, until you close its card. On a Mac set to English, an English
+  email says the text is already in that language.
 - **Find in this conversation.** In the personal account, open "Lisbon in
   May?" and press `⌘F` (`Ctrl+F` on Windows and Linux). "tomas" finds Tomás
   in the open email and in a closed one, which opens when you step to it.
