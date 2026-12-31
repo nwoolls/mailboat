@@ -14866,6 +14866,20 @@ Releasing).*
       personal account has an email in Portuguese,
       "A sua oficina de azulejos". Releases before 0.7.0 had the wording too.)*
 
+- [x] Subscriptions could still show a mailing list you had just left from
+      its email, for a moment, or longer if you had looked at the view just
+      before, with an Unsubscribe button that still worked. Leaving a list in the reader didn't tell the
+      view, so it opened on its last answer *(seen 2026-12-31 in a recording
+      of the demo; in 0.7.0-beta.8, and since the view came in with beta.0)*
+      *(Done 2026-12-31, branch `subscriptions-stale`: the lists are read
+      again as soon as one is left, from the reader or the view.)*
+
+- [x] The demo's Subscriptions had one email in every list, so it couldn't
+      show that the busiest lists come first *(2026-12-31, for the 0.7.0
+      pictures and trailer)* *(Done the same day, same branch: earlier
+      issues of the demo's newsletters and two new lists, one in the work
+      account, all read and archived so the Inbox stays as it was.)*
+
 ### If there's room
 
 - [x] Contact photos next to people. The People API returns contacts'
