@@ -21,7 +21,7 @@ import {
   licenseStatus,
   subscriptionRoute,
 } from "../model/license";
-import { openStore, SubscribeAgain } from "./SubscribeAgain";
+import { openStore, SubscribeAgain, useRenew } from "./SubscribeAgain";
 import { SwitchRoute } from "./SwitchRoute";
 
 // The status dot: green while the license holds, amber while it's ending.
@@ -186,9 +186,10 @@ function LicenseGroup({
   // accepted, Cancel, or leaving Subscription, even if a check meanwhile
   // says the old license still works.
   const keyField = entering || keyWanted;
-  // "Renew" opened the store's page, and the license still needs it. With
+  // "Renew" opened the store's portal, and the license still needs it. With
   // no license here (this computer was removed meanwhile), nothing says so.
   const [renewing, setRenewing] = useState(false);
+  const { renew } = useRenew((what) => what && setRenewing(what === "portal"));
   const renewable = status.needsKey && info.state !== "none";
   if (!renewable && renewing) setRenewing(false);
   return (
@@ -208,17 +209,7 @@ function LicenseGroup({
             {status.needsKey && !keyField && (
               <>
                 {/* With no license here, Plan and billing opens the store. */}
-                {info.portal && renewable && (
-                  <Button
-                    onClick={() =>
-                      void openStore("portal").then((opened) => {
-                        if (opened) setRenewing(true);
-                      })
-                    }
-                  >
-                    Renew on {STORE_NAME}
-                  </Button>
-                )}
+                {info.portal && renewable && <Button onClick={renew}>Renew on {STORE_NAME}</Button>}
                 <Button onClick={() => setEntering(true)}>Enter a key</Button>
               </>
             )}

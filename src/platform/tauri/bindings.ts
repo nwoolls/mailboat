@@ -800,6 +800,12 @@ export const commands = {
 	 */
 	licenseOpen: (page: StorePage) => typedError<null, AppError>(__TAURI_INVOKE("license_open", { page })),
 	/**
+	 *  Opens where the license is renewed, asking the store first
+	 *  (`mail_core::license::renewal`): the checkout for this license once it has
+	 *  ended, otherwise the portal. The demo opens nothing.
+	 */
+	licenseRenew: () => typedError<RenewOpened, AppError>(__TAURI_INVOKE("license_renew")),
+	/**
 	 *  Switches the app to the other route (docs/PAID.md → Switching route):
 	 *  `paid` for the app's own sign-in, which needs a license here, or the
 	 *  user's own Google client, which needs one set up and takes this
@@ -2930,6 +2936,15 @@ export type RemoteImages =
 "correspondents" | 
 /**  Load for no one: each sender has to be allowed. */
 "block";
+
+/**  What pressing Renew opened (`license_renew`). */
+export type RenewOpened = 
+/**  The checkout for this computer's own license. */
+"checkout" | 
+/**  The customer portal, where the person can see what is there to renew. */
+"portal" | 
+/**  Nothing: the store says the license is good again. */
+"nothing";
 
 export type Replied = {
 	who: Person,

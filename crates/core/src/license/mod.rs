@@ -74,6 +74,11 @@ pub fn checkout_page() -> Option<&'static str> {
     page(Endpoint::built_in().is_some(), store::BUILD.checkout)
 }
 
+/// The link that opens it (`store::checkout_link`).
+pub fn checkout_link() -> Option<String> {
+    store::checkout_link(checkout_page()?)
+}
+
 /// The store's customer portal for this build (`store::BUILD`), where
 /// people find their key, change their plan and remove computers.
 pub fn portal_page() -> Option<&'static str> {
@@ -491,7 +496,9 @@ pub async fn activate(
         Ok(store::Answer::Granted(g)) => {
             return adopt(db, secrets, http, endpoint, &new, g).await;
         }
-        Ok(store::Answer::Refused) => CoreError::License(store::CANT_USE_HERE.into()),
+        Ok(store::Answer::Expired | store::Answer::Refused) => {
+            CoreError::License(store::CANT_USE_HERE.into())
+        }
         Err(e) => e,
     };
     let _ = free(secrets, http, endpoint, &new).await;
@@ -620,6 +627,46 @@ pub async fn check(
     check_now(db, secrets, http, endpoint).await
 }
 
+/// Where renewing leads (`renewal`). No `Debug`, since it can hold the key.
+pub enum Renewal {
+    /// The license has ended: this link pays for it again.
+    Checkout(String),
+    /// The store said yes: there's nothing to renew.
+    NotNeeded,
+    /// Anything else, for the person to look at in the store's portal: this
+    /// computer may only have been removed, with the subscription still
+    /// running, and paying again would charge twice.
+    Portal,
+}
+
+/// Asks the store about this device's license, records the answer as `check`
+/// does, and says where renewing leads, with `checkout` as the store's
+/// checkout. Asked right before anyone is sent to pay, since they may have
+/// renewed already, on another computer or from the store's email.
+pub async fn renewal(
+    db: &Db,
+    secrets: &dyn SecretStore,
+    http: &reqwest::Client,
+    endpoint: &Endpoint,
+    checkout: Option<&str>,
+) -> Result<Renewal> {
+    let _one = CHANGING.lock().await;
+    let Some(r) = record_for(&db.conn(), endpoint)? else {
+        return Ok(Renewal::Portal);
+    };
+    let key = key_of(secrets, &r)?;
+    let answer = store::validate(http, endpoint, &key, &r.activation_id).await;
+    let to = match &answer {
+        Ok(store::Answer::Granted(_)) => Renewal::NotNeeded,
+        Ok(store::Answer::Expired) => checkout
+            .and_then(|page| store::renewal_link(page, &key))
+            .map_or(Renewal::Portal, Renewal::Checkout),
+        _ => Renewal::Portal,
+    };
+    save_answer(db, endpoint, &r, answer)?;
+    Ok(to)
+}
+
 async fn check_now(
     db: &Db,
     secrets: &dyn SecretStore,
@@ -632,10 +679,20 @@ async fn check_now(
     };
     let key = key_of(secrets, &r)?;
     let answer = store::validate(http, endpoint, &key, &r.activation_id).await;
+    save_answer(db, endpoint, &r, answer)
+}
+
+/// Records what the store said about the license `r`.
+fn save_answer(
+    db: &Db,
+    endpoint: &Endpoint,
+    r: &Record,
+    answer: Result<store::Answer>,
+) -> Result<Status> {
     let now = now_millis();
     let (answer, granted) = match answer {
         Ok(store::Answer::Granted(g)) => (LastAnswer::Granted, Some(g)),
-        Ok(store::Answer::Refused) => (LastAnswer::Refused, None),
+        Ok(store::Answer::Expired | store::Answer::Refused) => (LastAnswer::Refused, None),
         Err(_) => (LastAnswer::Unreachable, None),
     };
     // A yes counts from the latest time seen, so a clock set back neither

@@ -6,7 +6,8 @@
 //! docs/PAID.md → Changing the store.
 
 pub use super::freemius::{
-    activate, deactivate, looks_like_key, validate, API, BUILD, KEY_SECRET, NAME,
+    activate, checkout_link, deactivate, looks_like_key, renewal_link, validate, API, BUILD,
+    KEY_SECRET, NAME,
 };
 
 /// What a build is told about the store; each is none when it wasn't set.
@@ -47,6 +48,9 @@ pub struct Granted {
 pub enum Answer {
     /// The key is valid, and so is this device's activation.
     Granted(Granted),
+    /// The license has reached its end. Paying for it again makes this same
+    /// key and activation work again.
+    Expired,
     /// The store doesn't accept the key or this device's activation any more.
     Refused,
 }
