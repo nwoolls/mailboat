@@ -68,7 +68,7 @@ export const REVIEWED_UNSAFE: Record<string, number> = {
   "src-tauri/src/keep_running.rs": 2,
   "src-tauri/src/login_item.rs": 4,
   "src-tauri/src/mail_handler.rs": 1,
-  "src-tauri/src/notifications.rs": 6,
+  "src-tauri/src/notifications.rs": 8,
   "src-tauri/src/print.rs": 3,
   "src-tauri/src/quick_look.rs": 15,
   "src-tauri/src/spelling.rs": 1,

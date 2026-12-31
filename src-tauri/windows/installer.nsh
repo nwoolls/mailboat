@@ -71,5 +71,8 @@
   DeleteRegKey HKCU "Software\Classes\${MAINBINARYNAME}.mailto"
   DeleteRegKey HKCU "Software\${PRODUCTNAME}"
   DeleteRegValue HKCU "Software\RegisteredApplications" "${PRODUCTNAME}"
+  ; Which part of the app a pressed notification reaches; the app writes it at
+  ; every start (src/notifications.rs).
+  DeleteRegKey HKCU "Software\Classes\AppUserModelId\${BUNDLEID}"
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
 !macroend

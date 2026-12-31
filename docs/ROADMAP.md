@@ -14727,16 +14727,17 @@ Releasing).*
       pixels, since the first reader. It's 24 now, about a line, so any
       one-line email is shorter.)*
 
-- [ ] On Windows, a click on a notification in the notification center does
+- [x] On Windows, a click on a notification in the notification center does
       nothing *(found with 0.7.0-beta.7 in the Windows VM, 2026-12-30)*. The
       notification goes away, but its conversation doesn't open. A click on
       the banner while it's on screen works, and so do the three buttons in
       the notification center. It failed both times it was tried, with the
       app running and its window open, and the owner got the same by hand.
-      To do: find out whether Windows tells the app about that click at all.
-      The notification has no `launch` text of its own
-      (`toasts::show` in `src-tauri/src/notifications.rs`), which may be
-      why; not confirmed.
+      *(Done 2026-12-30, branch `windows-toast-click`: Windows didn't tell
+      the app about that click. It does once the app registers an
+      "activator", a small object Windows calls. The app now registers one
+      at each start, and the notification's own handler then gets the click.
+      A notification from before the app was last started still does nothing.)*
 
 - [ ] On Ubuntu, closing the app sometimes crashes its web view *(owner,
       seen several times; looked into with 0.7.0-beta.7 in the Ubuntu VM,

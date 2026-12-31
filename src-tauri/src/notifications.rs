@@ -185,7 +185,9 @@ pub fn install(app: &AppHandle) {
     mac::install(app);
     #[cfg(target_os = "linux")]
     linux::install(app);
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    #[cfg(windows)]
+    toasts::install(app);
+    #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
     let _ = app;
 }
 
@@ -230,12 +232,24 @@ pub fn show(app: &AppHandle, notices: Vec<Notice>) {
 }
 
 /// Windows' toasts. Pressing one works while the app runs, also once the
-/// toast has moved to the notification center.
+/// toast has moved to the notification center (which takes `install`).
 #[cfg(windows)]
 mod toasts {
+    use std::ffi::c_void;
+
     use mail_core::mail::notify::Notice;
     use tauri::AppHandle;
     use tauri_winrt_notification::{Duration, Toast};
+    use windows::core::{implement, IUnknown, Interface, Ref, Result, BOOL, GUID, PCWSTR};
+    use windows::Win32::Foundation::CLASS_E_NOAGGREGATION;
+    use windows::Win32::System::Com::{
+        CoInitializeEx, CoRegisterClassObject, IClassFactory, IClassFactory_Impl,
+        CLSCTX_LOCAL_SERVER, COINIT_APARTMENTTHREADED, REGCLS_MULTIPLEUSE,
+    };
+    use windows::Win32::UI::Notifications::{
+        INotificationActivationCallback, INotificationActivationCallback_Impl,
+        NOTIFICATION_USER_INPUT_DATA,
+    };
 
     use super::{pressed, Button};
 
@@ -253,6 +267,86 @@ mod toasts {
         } else {
             app.config().identifier.clone()
         }
+    }
+
+    /// The activator's ID: random, and only this app's.
+    const ACTIVATOR: GUID = GUID::from_u128(0x1a38b1dc_7aa1_4b28_9801_bc95a9b82acc);
+
+    /// What Windows calls when a toast is pressed. It has nothing to do:
+    /// Windows then also tells the toast itself, whose own handler (`show`)
+    /// knows its conversation. But without an activator, Windows drops a
+    /// press on a toast in the notification center (not one on its buttons),
+    /// and the toast never hears of it.
+    #[implement(INotificationActivationCallback)]
+    struct Activator;
+
+    impl INotificationActivationCallback_Impl for Activator_Impl {
+        fn Activate(
+            &self,
+            _app_id: &PCWSTR,
+            _args: &PCWSTR,
+            _inputs: *const NOTIFICATION_USER_INPUT_DATA,
+            _count: u32,
+        ) -> Result<()> {
+            Ok(())
+        }
+    }
+
+    /// Makes the activator when Windows asks for one.
+    #[implement(IClassFactory)]
+    struct Factory;
+
+    impl IClassFactory_Impl for Factory_Impl {
+        fn CreateInstance(
+            &self,
+            outer: Ref<IUnknown>,
+            iid: *const GUID,
+            object: *mut *mut c_void,
+        ) -> Result<()> {
+            if outer.is_some() {
+                return Err(CLASS_E_NOAGGREGATION.into());
+            }
+            let activator: IUnknown = Activator.into();
+            // SAFETY: COM passes a valid `iid` and a place for the object,
+            // and `query` sets that place, to null if it fails.
+            unsafe { activator.query(iid, object).ok() }
+        }
+
+        fn LockServer(&self, _lock: BOOL) -> Result<()> {
+            Ok(())
+        }
+    }
+
+    /// Registers the activator while the app runs. Call on the main thread,
+    /// whose message loop takes Windows' calls. Best effort: without it, a
+    /// press in the notification center does nothing.
+    pub fn install(app: &AppHandle) {
+        let id = app_id(app);
+        // PowerShell's toasts aren't the app's to answer.
+        if id != Toast::POWERSHELL_APP_ID {
+            let _ = register(&id);
+        }
+    }
+
+    fn register(id: &str) -> Result<()> {
+        let factory: IClassFactory = Factory.into();
+        // SAFETY: the main thread's COM is set up here, or was already, the
+        // same way, for its windows; it stays up as long as the app. COM
+        // keeps its own reference to the factory.
+        unsafe {
+            CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;
+            CoRegisterClassObject(
+                &ACTIVATOR,
+                &factory,
+                CLSCTX_LOCAL_SERVER,
+                REGCLS_MULTIPLEUSE,
+            )?;
+        }
+        // Where Windows looks up an app's activator. The uninstaller deletes
+        // the key (windows/installer.nsh).
+        windows_registry::CURRENT_USER
+            .create(format!(r"Software\Classes\AppUserModelId\{id}"))?
+            .set_string("CustomActivator", format!("{{{ACTIVATOR:?}}}"))
     }
 
     pub fn show(app: &AppHandle, notices: Vec<Notice>) {
