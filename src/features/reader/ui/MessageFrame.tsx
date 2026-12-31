@@ -69,7 +69,8 @@ export function contentHeight(frame: HTMLIFrameElement): number {
   const height = doc.documentElement.scrollHeight;
   frame.style.height = kept;
   for (const [el, top] of scrolled) if (el.scrollTop !== top) el.scrollTop = top;
-  return Math.max(60, height);
+  // At least a line, for an email with no text.
+  return Math.max(24, height);
 }
 
 export function MessageFrame({

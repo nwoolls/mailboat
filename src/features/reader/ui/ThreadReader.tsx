@@ -929,6 +929,7 @@ function ThreadBody({
                   <div style={{ zoom }}>
                     <Reactions
                       reactions={reacted}
+                      open={isOpen}
                       nameOf={(a) => displayName(a, selfEmails)}
                       isMe={isMe}
                       onReact={actions && m.canReact ? (emoji) => react(m.id, emoji) : undefined}
