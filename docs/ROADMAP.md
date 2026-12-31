@@ -4146,10 +4146,14 @@ accounts on both routes in one app), `docs/PAID.md` is newer.*
       email. Where other items in this milestone name Polar, read Freemius,
       except in notes on what was tried in Polar's sandbox. *(2026-12-30:
       built, and the license code ran against Freemius's sandbox with a
-      trial's key and a paid one. Left: what a key says after a cancellation,
-      a refund, a failed payment and a trial's end, a 100% code, a second
-      trial and the customer portal (`docs/PAID.md` → Moving to Freemius),
-      then trying the whole route in the app)*
+      trial's key and a paid one)* *(2026-12-31: cancellation, refund, the end
+      of a trial and of a paid period, paying again, a 100% code and the
+      customer portal tried in the sandbox, and the store's dashboard set up
+      (`docs/PAID.md` → Moving to Freemius). Left: trying the whole route in
+      the app)*
+- [ ] One free trial per customer: Freemius gives the same customer another
+      one. Decide what to do once it has answered whether it can refuse
+      *(found 2026-12-31; `docs/PAID.md` → When a subscription ends)*
 - [x] Keep what is specific to Polar in one module, so the store can be
       replaced if Polar can't be used *(owner, 2026-12-28)*. Nothing changes
       on screen. What a move to another store still takes is in
@@ -4277,7 +4281,8 @@ accounts on both routes in one app), `docs/PAID.md` is newer.*
       emails about unfinished checkouts *(2026-12-31; details in
       `docs/PAID.md` → When a subscription ends)*
 - [ ] Try the renewal and checkout links once Freemius has verified the
-      account, which it needs before it shows any checkout
+      account, which it needs before it shows any checkout. Verification
+      has been asked for
 - [x] A subscription comes with a way to email us, in the Help menu, ⌘K and
       Settings → Subscription *(owner, 2026-12-31; `docs/PAID.md` → Support)*
 - [ ] Website: today's message stays (free with your own Google Cloud
