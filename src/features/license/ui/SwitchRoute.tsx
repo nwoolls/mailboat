@@ -285,10 +285,10 @@ function ToOwn({ configured }: { configured: boolean }) {
   return (
     <>
       <h2 id="switch-route-title" className="text-[16px] font-semibold">
-        Use your own Google credentials?
+        Use your own Google Cloud project?
       </h2>
       <p className="mt-2 leading-relaxed text-content/70">
-        {APP_NAME} will sign in through a Google Cloud project you set up.{" "}
+        {APP_NAME} will sign in through your project.{" "}
         {configured
           ? "It’s free, and yours is already set up."
           : "It’s free, and setting it up takes about 10 minutes."}

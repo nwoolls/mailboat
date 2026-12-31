@@ -74,6 +74,9 @@ test("a license here before the switch can be used for it, or removed", async ({
   await openSubscription(page, "&license=active&freeAccounts");
   await expect(page.getByText("In use")).toBeVisible();
   await expect(page.getByRole("button", { name: "Start free trial" })).toHaveCount(0);
+  // Nothing left to subscribe to.
+  await expect(page.getByRole("heading", { name: "Your subscription" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Subscribe", exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: /^Remove this (Mac|computer)$/ })).toBeVisible();
   await page.getByRole("button", { name: "Switch with your license" }).click();
   const dialog = page.getByRole("dialog");
@@ -90,9 +93,9 @@ test("the two cards stand side by side when there's room, and stack when there i
   page,
 }) => {
   const cards = async () => {
-    const paid = await page.getByRole("heading", { name: "Sign in with Google" }).boundingBox();
+    const paid = await page.getByRole("heading", { name: "Subscribe", exact: true }).boundingBox();
     const own = await page
-      .getByRole("heading", { name: "Your own Google credentials" })
+      .getByRole("heading", { name: "Your own Google Cloud project" })
       .boundingBox();
     return { paid: paid!, own: own! };
   };
@@ -172,7 +175,7 @@ test("switching to your own credentials leaves the license first", async ({ page
   await page.getByRole("button", { name: "Switch…" }).click();
   const dialog = page.getByRole("dialog");
   await expect(
-    dialog.getByRole("heading", { name: "Use your own Google credentials?" }),
+    dialog.getByRole("heading", { name: "Use your own Google Cloud project?" }),
   ).toBeVisible();
   await expect(dialog.getByText(/leaves your license, freeing its place/)).toBeVisible();
   await dialog.getByRole("button", { name: "Continue" }).click();
@@ -205,7 +208,7 @@ test("a switch to your own credentials that fails says so and stays put", async 
   await dialog.getByRole("button", { name: "Continue" }).click();
   await expect(dialog.getByRole("alert")).toHaveText("database error");
   await expect(
-    dialog.getByRole("heading", { name: "Use your own Google credentials?" }),
+    dialog.getByRole("heading", { name: "Use your own Google Cloud project?" }),
   ).toBeVisible();
 });
 

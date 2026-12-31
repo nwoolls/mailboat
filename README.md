@@ -28,8 +28,8 @@ A fast, keyboard-first Gmail client for macOS, Windows and Linux. Free and open 
 
 > Version 0.6.0 is out, with signed downloads for Mac (Intel and Apple silicon) and
 > Windows on the [releases page](https://github.com/nwoolls/mailboat/releases/latest),
-> and it offers updates that you install when you choose. You bring your own
-> Google credentials, and the app walks you through it (about ten minutes, once).
+> and it offers updates that you install when you choose. You use your own
+> Google Cloud project, and the app walks you through it (about ten minutes, once).
 
 ## Why Mailboat
 
@@ -175,7 +175,7 @@ More pictures of more features, in [docs/FEATURES.md](docs/FEATURES.md).
 | Meeting invitations answered in the email | Yes | Yes | Yes |
 | Lets AI apps (Claude, others) use your mail | Yes, over MCP, off by default | No | Not documented |
 | Source code | Public | Closed | Closed |
-| Setup | Your own Google credentials, once | None | Sign in with Google |
+| Setup | Your own Google Cloud project, once | None | Sign in with Google |
 | Maturity | Early development | Mature | Mature |
 
 *Mimestream's column comes from its website and release notes, checked on
@@ -195,7 +195,7 @@ be done. Check each product's site for today's details.*
    want to open an app from the internet, as it does for any app that isn't from
    the App Store. Rather build it yourself? See
    [Build from source](#build-from-source).
-2. **Create your own Google credentials**, once. The app walks you through it:
+2. **Create your own Google Cloud project**, once. The app walks you through it:
    one card per step, each with a button that opens the right Google page, then
    you drop the downloaded file on the window. The short version, and the full
    guide, are in [docs/GOOGLE-SETUP.md](docs/GOOGLE-SETUP.md).
@@ -266,16 +266,16 @@ test suite, demo mode and the rest are in
 
 ## FAQ
 
-**Why do I need my own Google credentials?**
+**Why do I need my own Google Cloud project?**
 Google asks apps that read Gmail to pass a yearly paid security assessment.
 Mailboat has no server that touches your mail, so the assessment would only
-exist to tick a box. Using your own credentials means there is no review, no
+exist to tick a box. Using your own project means there is no review, no
 user limit and nobody in the middle. A paid, no-setup version may come later
 ([docs/RELEASE.md](docs/RELEASE.md)); the open-source one stays.
 
 **Google signs me out every seven days.**
-While a project is in Google's "Testing" mode, which is how your own Google
-credentials are set up, Google ends each sign-in after seven days. Signing in
+While a project is in Google's "Testing" mode, which is how you
+set yours up, Google ends each sign-in after seven days. Signing in
 again takes one click.
 
 **Is it safe?**

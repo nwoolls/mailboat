@@ -143,7 +143,8 @@ export function subscriptionRoute(
 export const SIGN_OUT_TIP_STORAGE_KEY = "prefs.signOutTipHidden";
 
 /** The tip under the signed-out notice, on the free route. */
-export const SIGN_OUT_TIP = `On your own credentials, Google ends sign-ins every 7 days. ${APP_NAME}’s own sign-in, verified by Google, stays signed in.`;
+export const SIGN_OUT_TIP =
+  "With your own Google Cloud project, Google ends sign-ins every 7 days. With a subscription, you stay signed in.";
 
 /**
  * Whether the signed-out notice carries the tip: in a build with the paid

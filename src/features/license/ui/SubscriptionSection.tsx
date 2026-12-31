@@ -82,10 +82,7 @@ export function SubscriptionSection({
           )}
           {info.state !== "none" && <ComputerGroup limit={info.deviceLimit} />}
           <Group title="Sign-in">
-            <Row
-              label="Use your own Google credentials"
-              description="Free, through a Google Cloud project you set up."
-            >
+            <Row label="Use your own Google Cloud project" description="Free, and you set it up.">
               <Button onClick={() => setSwitching({ to: "own" })}>Switch…</Button>
             </Row>
           </Group>
@@ -137,6 +134,7 @@ function Pitch({
       </p>
       <RouteCards
         inUse
+        licensed={licensed}
         price={price}
         paid={
           licensed ? (
