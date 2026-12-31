@@ -336,6 +336,12 @@ pub fn run() {
     // Before GTK starts: an AppImage's own theme would freeze the look.
     #[cfg(target_os = "linux")]
     theme::linux::take_appimage_theme();
+    // Before GTK starts too: the name the window gives the desktop, which
+    // would be the program's file name. KDE finds the title bar's icon by
+    // it, in the menu entry of that name, and the packages name the entry
+    // after the product.
+    #[cfg(target_os = "linux")]
+    gtk::glib::set_prgname(Some(mail_core::brand::NAME));
     // Before any web view is made, which reads it once.
     spelling::check_while_typing();
     // Before any window: the app's ID, which the taskbar icon's menu is

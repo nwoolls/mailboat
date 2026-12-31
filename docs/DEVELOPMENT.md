@@ -1363,7 +1363,8 @@ Known problems, and ways around them:
   often ignored. It isn't the app: by hand it works (owner, 2026-12-30).
   Click twice, and check which conversation is open before typing.
 - In the Fedora VM, the tool's click on the app's taskbar icon did nothing.
-  By hand it works. Start the app from the terminal.
+  By hand it works. Start the app from the terminal: click the empty desktop
+  and type `konsole`, which opens KDE's search.
 - Before logging something odd as a bug, have the owner try it by hand.
 - The answer to a demo reply comes about 14 seconds after sending: Undo
   send's wait, then 8 seconds. To wait for its banner, use
@@ -1415,6 +1416,8 @@ Center can be pressed; that is still to be tried from a script.
    opens the notification list, where the arrow on a notification unfolds the
    app's notifications and shows the buttons. The list stays open after a
    button is pressed, and a second click on the clock closes it.
+   A small blank page in the window's top left corner is VMware's, not the
+   app's: it shows over other apps too.
 4. To see whether something crashed, run `coredumpctl list`. Crashes from
    before 2026-12-30 are in `/var/log/apport.log`. `journalctl` shows when the
    app started from the dock and when it ended. Read only the stack trace: a
