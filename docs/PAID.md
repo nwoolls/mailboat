@@ -349,6 +349,36 @@ people already using the free route.
   Google verification; changing the consent screen's links, name, logo or
   home page, or adding a permission, does.
 
+#### The price on the website
+
+The pricing section (`#pricing` in `website/index.html`) must show the price
+when it goes live. The page in the repository says "Free trial then a
+subscription" instead, because the price is kept only on Freemius and never
+written here. So the price is pulled from Freemius each time the site is
+published, as it is for the app's builds. This isn't built yet. Build it in
+the pricing section's own pull request, since merging that publishes the site:
+
+1. Give `scripts/paid-client.sh` a command that prints the two prices. Its
+   `paid_store_prices` already reads them from the checkout page, and stops if
+   it can't find exactly one monthly and one yearly price in US dollars.
+2. In `.github/workflows/website.yml`, add a step before Deploy that puts them
+   in the runner's copy of `website/index.html`: the monthly and yearly price
+   replace what's inside the Subscribe card's `<p class="cost">`. Nothing is
+   committed. If a price can't be read, or its place in the page isn't
+   found, the step fails, and the site stays as it was.
+3. In the same step, link "Start the free trial in the app" to the checkout as
+   well ("or start it here"). Add `&cart=false` to the link only:
+   `paid_store_prices` refuses a `PAID_STORE_CHECKOUT` that has it.
+4. Set `PAID_STORE_PRODUCT` and `PAID_STORE_CHECKOUT` as variables of the
+   `website` environment on GitHub, with the same values as the release's. The release's variables are in an
+   environment that this workflow can't read. Freemius has to have verified
+   the account first: until then its checkout page shows no price.
+
+After each publish, compare the price on getmailboat.app with the checkout
+page. After a price change on Freemius, run the Website workflow by hand on
+`main`; until then the site shows the old price. The app shows a new price
+only from its next release.
+
 ### Moving to Freemius
 
 Freemius replaced Polar as the store on 2026-12-30 (owner). Polar was built
