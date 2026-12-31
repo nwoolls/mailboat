@@ -172,6 +172,8 @@ const PART_STEPS: Record<string, Rule> = {
   "oven-sh/setup-bun": always,
   "bun install --frozen-lockfile": always,
   "bunx playwright install --with-deps webkit chromium": always,
+  // The same again, when the first try hung or failed.
+  "|": always,
   'bun run test:browser --shard="$SHARD/4" --workers=2': always,
   "actions/upload-artifact": always,
 };
@@ -269,9 +271,11 @@ describe("the CI's skips, evaluated", { timeout: 120_000 }, () => {
       for (const step of steps[0]!.steps)
         expect(runs(step.cond, kind, "Linux"), step.key).toBe(PART_STEPS[step.key]!(kind, "Linux"));
     // `runs` passes conditions it doesn't read (as `${{ false }}`), so the
-    // conditions themselves are pinned: only the report waits for a failure.
+    // conditions themselves are pinned: the second try at the browsers waits
+    // for the first to fail, and the report for any failure.
     expect(Object.fromEntries(steps[0]!.steps.map((s) => [s.key, s.cond]))).toEqual({
       ...Object.fromEntries(Object.keys(PART_STEPS).map((k) => [k, undefined])),
+      "|": "steps.browsers.outcome != 'success'",
       "actions/upload-artifact": "failure()",
     });
   });

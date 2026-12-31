@@ -29,7 +29,19 @@ jobs:
         with:
           bun-version-file: package.json
       - run: bun install --frozen-lockfile
-      - run: bunx playwright install --with-deps webkit chromium
+      # Under a minute as a rule. It once hung until the job's own limit, so
+      # it is stopped and tried once more.
+      - id: browsers
+        timeout-minutes: 4
+        continue-on-error: true
+        run: bunx playwright install --with-deps webkit chromium
+      - name: Install the browsers again
+        if: steps.browsers.outcome != 'success'
+        timeout-minutes: 8
+        run: |
+          sudo pkill -9 apt-get || true
+          sudo dpkg --configure -a
+          bunx playwright install --with-deps webkit chromium
       - env:
           SHARD: ${{ inputs.shard }}
         run: bun run test:browser --shard="$SHARD/4" --workers=2
