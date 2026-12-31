@@ -23,9 +23,10 @@ async function open(page: Page, query: string) {
   await expect(page.getByRole("heading", { name: "Inbox" })).toBeVisible();
 }
 
+/** ⌘K with `text` in its search. Meta, as WebKit's page says it's a Mac on CI's Linux too. */
 const palette = async (page: Page, text: string) => {
-  await page.keyboard.press("ControlOrMeta+k");
-  await page.keyboard.insertText(text);
+  await page.keyboard.press("Meta+k");
+  await page.getByRole("dialog").getByRole("combobox").fill(text);
 };
 
 test("Give feedback on GitHub opens the page to start an issue", async ({ page }) => {
@@ -86,8 +87,7 @@ for (const [why, query] of [
     await palette(page, "feedback");
     await expect(page.getByRole("option", { name: "Give feedback on GitHub" })).toBeVisible();
     await expect(page.getByRole("option", { name: "Email us" })).toHaveCount(0);
-    await page.keyboard.press("ControlOrMeta+a");
-    await page.keyboard.insertText("email us");
+    await page.getByRole("dialog").getByRole("combobox").fill("email us");
     await expect(page.getByRole("option", { name: "Give feedback on GitHub" })).toHaveCount(0);
     await expect(page.getByRole("option", { name: "Email us" })).toHaveCount(0);
   });
