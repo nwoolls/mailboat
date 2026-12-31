@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { cursorBackOver } from "./cursor";
 
 /**
  * Templates (docs/ROADMAP.md → 0.4.0 → Templates), with demo mode's
@@ -21,7 +22,7 @@ test.use({ locale: "en-US" });
 test("a template goes in at the cursor, as one undo step", async ({ page }) => {
   await newMessageWith(page, "Before after");
   // The cursor between the two words.
-  for (let i = 0; i < "after".length; i++) await page.keyboard.press("ArrowLeft");
+  await cursorBackOver(page, "after");
 
   await page.keyboard.press("Meta+Shift+T");
   const picker = page

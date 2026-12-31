@@ -27,6 +27,8 @@ const VITE = "tests/browser/vite.config.ts";
 
 export default defineConfig({
   testDir: "./tests/browser",
+  // A new runner is slow to open its first page: tests/browser/warmUp.ts.
+  globalSetup: process.env.CI ? "./tests/browser/warmUp.ts" : undefined,
   workers: 1,
   timeout: SLOW ? 180_000 : 30_000,
   outputDir: PORT === 1436 ? "test-results" : `test-results-${PORT}`,

@@ -2,6 +2,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { readerLineStep } from "../../src/features/reader/model/readerKeys";
 import { REPLY_FOLLOW_EVENT } from "../../src/shared/lib/replyFollow";
 import { openTextShown, scrollSettled } from "./reader";
+import { cursorBackOver } from "./cursor";
 
 /**
  * An open conversation with the keyboard (owner, 2026-11-23): → or Enter
@@ -722,7 +723,7 @@ test("Enter back into the reply keeps the cursor where it was", async ({ page })
   await expect(text).toBeFocused();
   await page.keyboard.type("See you Friday");
   // The cursor after "See you".
-  for (let i = 0; i < " Friday".length; i++) await page.keyboard.press("ArrowLeft");
+  await cursorBackOver(page, " Friday");
   await page.keyboard.press("Escape");
   await expect(page.locator(".reader-scroll[data-outline-reply]")).toHaveCount(1);
   await page.keyboard.press("Enter");
