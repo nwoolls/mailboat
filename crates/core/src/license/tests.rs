@@ -1334,6 +1334,88 @@ async fn an_ended_license_is_refused_by_its_end_and_not_activated() {
 }
 
 #[tokio::test]
+async fn renewing_pays_only_for_a_license_the_store_says_has_ended() {
+    let ended = |end: &str, cancelled: bool| {
+        let mut body = granted_body();
+        body["expiration"] = end.into();
+        body["is_cancelled"] = cancelled.into();
+        ResponseTemplate::new(200).set_body_json(body)
+    };
+    let past = "2020-01-01 00:00:00";
+    for (answer, to, recorded) in [
+        (ended(past, false), "checkout", LastAnswer::Refused),
+        (no(403, "license_expired"), "checkout", LastAnswer::Refused),
+        // Renewed meanwhile: no one is sent to pay again.
+        (
+            ended("2999-12-31 23:59:59", false),
+            "none",
+            LastAnswer::Granted,
+        ),
+        // This computer was removed, or the key is dead: the subscription may
+        // still be running.
+        (
+            no(403, "invalid_license_key"),
+            "portal",
+            LastAnswer::Refused,
+        ),
+        (no(404, "install_not_found"), "portal", LastAnswer::Refused),
+        (ended(past, true), "portal", LastAnswer::Refused),
+        // No answer isn't one either.
+        (
+            ResponseTemplate::new(502),
+            "portal",
+            LastAnswer::Unreachable,
+        ),
+    ] {
+        let server = MockServer::start().await;
+        let e = endpoint(&server);
+        Mock::given(method("GET"))
+            .and(path(VALIDATE))
+            .respond_with(answer)
+            .expect(1)
+            .mount(&server)
+            .await;
+        let (db, secrets) = licensed(&e, GRACE + DAY, LastAnswer::Refused);
+        let page = Some("https://checkout.example/1/?trial=free");
+        let http = reqwest::Client::new();
+        let went = match renewal(&db, &secrets, &http, &e, page).await.unwrap() {
+            Renewal::Checkout(link) => {
+                assert!(link.contains("license_key=") && !link.contains("trial"));
+                "checkout"
+            }
+            Renewal::NotNeeded => "none",
+            Renewal::Portal => "portal",
+        };
+        assert_eq!(
+            (went, record(&db.conn()).unwrap().unwrap().answer),
+            (to, recorded)
+        );
+    }
+}
+
+#[tokio::test]
+async fn renewing_without_a_license_or_a_checkout_leads_to_the_portal() {
+    let server = MockServer::start().await;
+    let e = endpoint(&server);
+    let http = reqwest::Client::new();
+    let (db, secrets) = (Db::open_in_memory().unwrap(), MemoryStore::default());
+    let page = Some("https://checkout.example/1/");
+    let to = renewal(&db, &secrets, &http, &e, page).await.unwrap();
+    assert!(matches!(to, Renewal::Portal));
+    // Without a license the store isn't asked.
+    assert!(server.received_requests().await.unwrap().is_empty());
+
+    Mock::given(method("GET"))
+        .and(path(VALIDATE))
+        .respond_with(no(403, "license_expired"))
+        .mount(&server)
+        .await;
+    let (db, secrets) = licensed(&e, DAY, LastAnswer::Granted);
+    let to = renewal(&db, &secrets, &http, &e, None).await.unwrap();
+    assert!(matches!(to, Renewal::Portal));
+}
+
+#[tokio::test]
 async fn an_answer_whose_time_cant_be_read_is_compared_with_the_computers_clock() {
     for (end, granted) in [
         ("2999-12-31 23:59:59", true),
