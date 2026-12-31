@@ -365,6 +365,12 @@ every round (owner, 2026-11-26). For a later round, add a "What changed
 since the last round" section inside it, so the fixes are verified first;
 never hand over that section, or any other part, on its own.
 
+When the `codex` and `grok` command-line tools are installed, offer to run
+the reviewers yourself instead of handing the prompt over (owner,
+2026-12-30). Ask before each run, naming how many reviewers and which models,
+and follow `docs/REVIEW-PROMPT.md` → Running the reviewers yourself. Suggest
+Codex at high effort only when the change needs it (owner, 2026-12-31).
+
 How many reviews (owner, 2026-11-26):
 
 - Two independent reviewers is the baseline for the first round. When you

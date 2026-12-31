@@ -948,9 +948,11 @@ activation it makes.
 
 ### Trying a trial's end in the sandbox
 
-This hasn't been tried on Freemius yet. `docs/PAID.md` → Moving to Freemius
-lists what is still to see there (a trial's end, a canceled subscription, a
-refund, a failed payment). The steps will go here once it has been tried.
+A trial lasts 14 days, but its end can be moved. In the Freemius dashboard,
+open the product's **Licenses**, find the sandbox license, choose **Extend**
+and give a date in the past. The app treats the license as ended once it has
+asked Freemius again, which it does once a day while the last answer was a yes.
+`docs/PAID.md` → Moving to Freemius lists what Freemius answers in each case.
 
 After a trial or subscription ends, the banner shows only 7 days after Freemius
 last accepted the key, or at once after **Remove this Mac**. To see it
