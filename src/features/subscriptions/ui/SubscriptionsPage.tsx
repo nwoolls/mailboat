@@ -159,7 +159,6 @@ export function SubscriptionsPage({
             // The list's emails offer "Unsubscribed" now, wherever shown.
             void qc.invalidateQueries({ queryKey: ["thread"] });
             if (result === "unsubscribed") setLeft((l) => [...l, asking]);
-            void qc.invalidateQueries({ queryKey: ["subscriptions"] });
           }}
           onClose={() => setAsking(null)}
         />

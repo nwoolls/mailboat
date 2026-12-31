@@ -134,12 +134,17 @@ export function UnsubscribeConfirm({
   onDone: (result: UnsubscribeResult) => void;
   onClose: () => void;
 }) {
+  const qc = useQueryClient();
   const accounts = useAccounts();
   const address = accounts.data?.find((a) => a.id === accountId)?.email ?? null;
   const run = useMutation({
     mutationFn: () => unwrap(commands.messageUnsubscribe(messageId)),
     onSuccess: (result) => {
       onDone(result);
+      // Read now, not when the Subscriptions view next opens: it would open
+      // on its old answer, with the list just left still there to leave.
+      if (result === "unsubscribed")
+        void qc.invalidateQueries({ queryKey: ["subscriptions"], refetchType: "all" });
       onClose();
       const toast = result === "unsubscribed" ? unsubscribedToast(offer, list) : null;
       if (toast) showToast({ message: toast });
