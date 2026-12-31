@@ -23,7 +23,7 @@ export type Command = {
   enabled: boolean;
   key?: string;
   accel?: string;
-  /** Left out of the menus, as it needs setting up first; ⌘K still has it. */
+  /** Left out of the menus, as it needs setting up first; ⌘K still has it if it's enabled. */
   unlisted?: boolean;
   /** For a conversation action: what it does to them. */
   action?: ThreadAction;
@@ -62,6 +62,8 @@ export type AppCommandId =
   | "shortcuts"
   | "subscriptions"
   | "whatsNew"
+  | "feedback"
+  | "emailUs"
   | "import"
   | GoToId;
 
@@ -241,6 +243,8 @@ export function appCommands(o: {
   hasConversation: boolean;
   /** Writing and syncing need an account: off once every one is removed. */
   hasAccounts?: boolean;
+  /** A license that works here, so there's a subscription to help with. */
+  licensed?: boolean;
 }): Command[] {
   const hasAccounts = o.hasAccounts ?? true;
   return [
@@ -287,6 +291,16 @@ export function appCommands(o: {
     { id: "subscriptions", title: "Go to Subscriptions", enabled: true },
     // This version's page, in a sheet (`features/updates`).
     { id: "whatsNew", title: `What’s new in ${APP_NAME}`, enabled: true },
+    // Problems and ideas alike, in the browser.
+    { id: "feedback", title: "Give feedback on GitHub", enabled: true },
+    // For anything, a request too: people who pay shouldn't need a GitHub
+    // account (docs/PAID.md → Support). Not there without a subscription.
+    {
+      id: "emailUs",
+      title: "Email us",
+      enabled: hasAccounts && (o.licensed ?? false),
+      unlisted: !o.licensed,
+    },
     // An Apple Mail export into Gmail (`features/import`).
     { id: "import", title: "Import Mail…", enabled: hasAccounts },
   ];
@@ -352,7 +366,7 @@ export const MENU_BAR: MenuSpec[] = [
       "translate",
     ],
   },
-  { title: "Help", items: ["whatsNew"] },
+  { title: "Help", items: ["whatsNew", "-", "feedback", "emailUs"] },
 ];
 
 /** What the More menu holds besides `moved`, a line between the groups. */

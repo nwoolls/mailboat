@@ -4272,6 +4272,8 @@ accounts on both routes in one app), `docs/PAID.md` is newer.*
       which people do on both routes. "Verified by Google" is gone from the
       picker and the sign-out tip. The setup steps keep "credentials", the
       word on Google's own pages. The README, terms and policy follow.
+- [x] A subscription comes with a way to email us, in the Help menu, ⌘K and
+      Settings → Subscription *(owner, 2026-12-31; `docs/PAID.md` → Support)*
 - [ ] Website: today's message stays (free with your own Google Cloud
       project, same drawbacks); the paid option beside it, not the
       headline
@@ -14989,6 +14991,7 @@ Releasing).*
 
 - [ ] Release docs: website, policy, `docs/FEATURES.md` and pictures for
       0.7.0, in one draft pull request merged after the release
+      - Give feedback on GitHub: a `docs/FEATURES.md` line. No picture.
       - What's new: the 0.7.0 page (`website/whats-new/0.7.0/`) isn't part
         of this pull request. Each beta's release session updates it, with
         pictures and loops taken in demo mode, and this pull request reuses
@@ -15467,6 +15470,15 @@ shouldn't wait for one, it moves out again, with a note.*
       has a count. With several accounts, the row's tooltip names the one a
       search is for, and on a search with a cloud it says why there's no
       count. A screen reader hears the same as before.
+
+- [x] A way to reach us from the app *(owner, 2026-12-31)*: "Give feedback on
+      GitHub" in the Mac's Help menu and ⌘K, for problems and requests. With a
+      subscription there's also "Email us" (`docs/PAID.md` → Support), hidden
+      until the paid option ships.
+      Permission: none. Effort: low
+      Built on 2026-12-31. The issue forms now list Linux.
+      Not in the demo by default: "Email us" needs a license there
+      (`docs/DEVELOPMENT.md` → Demo mode).
 
 ## 1.0.0
 

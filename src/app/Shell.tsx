@@ -1,9 +1,12 @@
 import {
+  isLicensed,
   showsSignOutTip,
   showsSubscription,
   SIGN_OUT_TIP,
   SIGN_OUT_TIP_STORAGE_KEY,
 } from "../features/license/model/license";
+import { supportEmail } from "../features/license/model/support";
+import { ISSUES_PAGE } from "../shared/lib/brand";
 import { nextOpened, type Opened } from "../features/mailbox/model/readButton";
 import {
   Fragment,
@@ -260,6 +263,7 @@ import {
   useTemplates,
   useThread,
   useThreads,
+  useAppInfo,
   useLicense,
 } from "../shared/lib/queries";
 import type {
@@ -848,6 +852,7 @@ export function Shell() {
     setSettings((open) => open ?? "general");
   }, []);
   const license = useLicense().data;
+  const appVersion = useAppInfo().data?.version;
   const subscription = showsSubscription(license);
   // A section not listed in this build (a saved Subscription, in a build
   // without the paid option) shows General instead.
@@ -2075,6 +2080,7 @@ export function Shell() {
     readerOpen,
     hasConversation: chosenId !== null,
     hasAccounts: accountList.length > 0,
+    licensed: isLicensed(license),
   });
   const allCommands = [...conversationList, ...appList];
 
@@ -2251,6 +2257,18 @@ export function Shell() {
         return;
       case "whatsNew":
         openWhatsNew({ from: "app" });
+        return;
+      case "feedback":
+        void unwrap(commands.linkOpen(ISSUES_PAGE)).catch((e: unknown) =>
+          showToast({
+            tone: "error",
+            message: `Couldn’t open GitHub: ${e instanceof Error ? e.message : String(e)}`,
+          }),
+        );
+        return;
+      case "emailUs":
+        if (mailtoAccount !== undefined)
+          void startFromMailto(mailtoAccount, supportEmail(appVersion));
         return;
       case "import":
         openImport();

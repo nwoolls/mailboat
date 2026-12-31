@@ -2,6 +2,7 @@ import { useIsMutating } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import type { LicenseInfo, LicensePrice } from "../../../platform/tauri/bindings";
 import { STORE_NAME } from "../../../platform/tauri/bindings";
+import { SUPPORT_EMAIL } from "../../../shared/lib/brand";
 import { IS_MAC } from "../../../shared/lib/platform";
 import {
   ACTIVATE_LICENSE,
@@ -86,6 +87,7 @@ export function SubscriptionSection({
               <Button onClick={() => setSwitching({ to: "own" })}>Switch…</Button>
             </Row>
           </Group>
+          <ContactGroup />
         </>
       ) : (
         <>
@@ -101,6 +103,7 @@ export function SubscriptionSection({
             <>
               <LicenseGroup info={info} />
               <ComputerGroup limit={info.deviceLimit} />
+              <ContactGroup />
             </>
           )}
         </>
@@ -323,6 +326,18 @@ function KeyRow({
         </p>
       )}
     </form>
+  );
+}
+
+/**
+ * Where to write to us, to copy: once a subscription has ended,
+ * sending is paused, so Help → Email us isn't there.
+ */
+function ContactGroup() {
+  return (
+    <Group title="Contact us">
+      <Row label="Email" description={<span className="selectable">{SUPPORT_EMAIL}</span>} />
+    </Group>
   );
 }
 
