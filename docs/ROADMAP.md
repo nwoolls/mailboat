@@ -14801,9 +14801,10 @@ Releasing).*
       the two tests (`events.spec.ts`, `send-reaction.spec.ts`).
       *(Done 2026-12-30, branch `lost-focus-esc`: with no focus, a key went
       to the mail behind the dialog, so Esc hid the reader there and `e`
-      would have archived. The window's shortcuts now wait while any dialog
-      is open. Esc from the emojis goes back to the email when the smiley
-      was clicked. Both tests run on Linux again.)*
+      would have archived. The window's shortcuts and the Mac's menu bar
+      commands now wait while any dialog is open. Esc from the emojis goes
+      back to the email when the smiley was clicked. Both tests run on Linux
+      again.)*
 
 - [x] A failed translation shows some of the app's internal wording *(found
       with 0.7.0-beta.7 on the Mac, 2026-12-30)*: "Couldn't translate:
