@@ -797,6 +797,10 @@ const mailtoLate = new URLSearchParams(location.search).get("mailto") === "late"
  * and presses new-mail notifications (`window.__openNotified`).
  */
 const syncEvents = new URLSearchParams(location.search).has("syncEvents");
+/** `&syncEvents`, `window.__menuCommand(id)`: a menu bar item chosen, or its
+ *  shortcut. */
+(window as unknown as { __menuCommand: (id: string) => Promise<void> }).__menuCommand = (id) =>
+  emit("menu-command-event", id);
 /** `&offerEvents=1` (updates): `window.__offerUpdate(version)` sends Rust's
  *  "update available" event, as a look nobody asked for does. */
 const offerEvents = new URLSearchParams(location.search).has("offerEvents");

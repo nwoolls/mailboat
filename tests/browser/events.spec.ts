@@ -21,6 +21,7 @@ type W = {
   __failEvent?: string;
   __failSignIn?: boolean;
   __releaseThreads?: () => void;
+  __menuCommand: (id: string) => Promise<void>;
 };
 const asked = (page: Page, name: string) =>
   page.evaluate(
@@ -361,8 +362,6 @@ test("an event refused for its sign-in offers a new one", async ({ page }) => {
 });
 
 test("one sign-in is enough for two events refused for it", async ({ page }) => {
-  // A known bug, not the test's (docs/ROADMAP.md → Bugs: "On Linux, Esc can do nothing").
-  test.fixme(process.platform === "linux", "the clicked button takes the focus with it");
   await open(page);
   await page.evaluate(() => {
     (window as unknown as W).__failSignIn = true;
@@ -381,6 +380,22 @@ test("one sign-in is enough for two events refused for it", async ({ page }) => 
   await expect(form(page).getByLabel("Title")).toHaveValue("Second");
   await expect(add(page)).toBeEnabled();
   await expect(signIn).toHaveCount(0);
+});
+
+test("with the focus lost, keys stay with the form, not the mail behind it", async ({ page }) => {
+  await open(page, "&syncEvents");
+  await create(page);
+  // As when a clicked button goes away, where a click focuses buttons.
+  await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+  await expect(page.locator("body")).toBeFocused();
+  const before = (await asked(page, "")).length;
+  await page.keyboard.press("e");
+  // The Mac's menu bar has its own shortcuts, which skip the page.
+  await page.evaluate(() => (window as unknown as W).__menuCommand("archive"));
+  await page.keyboard.press("Escape");
+  await expect(form(page)).toHaveCount(0);
+  await expect(page.locator("section[data-message-id]").first()).toBeVisible();
+  expect((await asked(page, "")).slice(before)).toEqual([]);
 });
 
 test("two events refused close together open one form each", async ({ page }) => {

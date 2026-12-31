@@ -14792,7 +14792,7 @@ Releasing).*
       To do: check the window's name on both KDE and GNOME, and make the two match without
       breaking the taskbar or dock pin or the default email app setting.
 
-- [ ] On Linux, Esc can do nothing after a click on a button that then goes
+- [x] On Linux, Esc can do nothing after a click on a button that then goes
       away *(found by running the browser tests in WebKit on Linux,
       2026-12-30)*. There a click gives the button the focus, which WebKit
       on the Mac doesn't do, and the focus is lost with the button. Two
@@ -14804,6 +14804,12 @@ Releasing).*
       To do: put the focus somewhere sensible when the button goes, look for
       other buttons that replace themselves, and take the `test.fixme` off
       the two tests (`events.spec.ts`, `send-reaction.spec.ts`).
+      *(Done 2026-12-30, branch `lost-focus-esc`: with no focus, a key went
+      to the mail behind the dialog, so Esc hid the reader there and `e`
+      would have archived. The window's shortcuts and the Mac's menu bar
+      commands now wait while any dialog is open. Esc from the emojis goes
+      back to the email when the smiley was clicked. Both tests run on Linux
+      again.)*
 
 - [x] A failed translation shows some of the app's internal wording *(found
       with 0.7.0-beta.7 on the Mac, 2026-12-30)*: "Couldn't translate:

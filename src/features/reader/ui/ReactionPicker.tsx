@@ -19,6 +19,16 @@ import {
 const recentEmojis = localStore("recentReactions", parseRecent);
 
 /**
+ * What had the keyboard. A click gives it to the smiley on Windows and Linux,
+ * where the Mac gives it to the email: then it's the email, whose keys work.
+ */
+function cameFrom(): Element | null {
+  const at = document.activeElement;
+  if (!at || at.matches(":focus-visible")) return at;
+  return at.closest("section[data-message-id]") ?? at;
+}
+
+/**
  * Chooses the emoji to react to an email with: six common ones, and "+" for
  * all of them with a search (owner, 2026-12-29: mockup A).
  */
@@ -43,7 +53,7 @@ export function ReactionPicker({
   const before = useRef<Element | null>(null);
   useEffect(() => {
     // Once: development runs effects twice, the second time from in here.
-    before.current ??= document.activeElement;
+    before.current ??= cameFrom();
     ref.current?.querySelector("button")?.focus();
   }, [ref]);
   // Asked for as the first six show, so "+" has them.
