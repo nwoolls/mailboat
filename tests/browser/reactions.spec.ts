@@ -57,30 +57,38 @@ test("an open email that proves to be a reaction gives way to the one it answers
   await expect(chips.first()).toBeVisible();
 });
 
-test("reactions line up with an open email's text, right under it, and with a closed one's name", async ({
-  page,
-}) => {
-  const [first, ...rest] = await open(page, "&oneWord");
-  await react(page, first!, Object.fromEntries(rest.map((id) => [id, "👍"])));
-  const card = page.locator(`section[data-message-id="${first}"]`);
-  await expect(header(page, first!)).toHaveAttribute("aria-expanded", "true");
-  const chip = reactions(page).getByRole("listitem").first();
-  const box = async (of: Locator) => (await of.boundingBox())!;
-  const frame = card.locator("iframe");
-  const text = frame.contentFrame().locator("body");
-  await expect(text).toHaveText("Lunch?");
-  await expect.poll(async () => (await box(chip)).x - (await box(frame)).x).toBe(0);
-  await expect
-    .poll(async () => {
-      const word = await box(text);
-      return (await box(chip)).y - (word.y + word.height);
-    })
-    .toBeLessThan(24);
+for (const size of ["default", "larger"])
+  test(`reactions line up with an open email's text, right under it, and with a closed one's name (${size} text)`, async ({
+    page,
+  }) => {
+    await page.addInitScript(
+      (at) => localStorage.setItem("prefs.textSize", JSON.stringify(at)),
+      size,
+    );
+    const [first, ...rest] = await open(page, "&oneWord");
+    await react(page, first!, Object.fromEntries(rest.map((id) => [id, "👍"])));
+    const card = page.locator(`section[data-message-id="${first}"]`);
+    await expect(header(page, first!)).toHaveAttribute("aria-expanded", "true");
+    const chip = reactions(page).getByRole("listitem").first();
+    const box = async (of: Locator) => (await of.boundingBox())!;
+    /** Whole pixels, as a scaled one can be a fraction off. */
+    const across = async (a: Locator, b: Locator) =>
+      Math.abs(Math.round((await box(a)).x - (await box(b)).x));
+    const frame = card.locator("iframe");
+    await expect(frame.contentFrame().locator("body")).toHaveText("Lunch?");
+    await expect.poll(() => across(chip, frame)).toBe(0);
+    await expect
+      .poll(async () => {
+        const word = await box(frame);
+        return (await box(chip)).y - (word.y + word.height);
+      })
+      .toBeLessThan(24);
+    expect((await box(frame)).height).toBeLessThan(40);
 
-  await header(page, first!).click();
-  const name = card.getByText("Maya Chen", { exact: true }).first();
-  await expect.poll(async () => (await box(chip)).x - (await box(name)).x).toBe(0);
-});
+    await header(page, first!).click();
+    const name = card.getByText("Maya Chen", { exact: true }).first();
+    await expect.poll(() => across(chip, name)).toBe(0);
+  });
 
 test("the last open email stays closed after another became a reaction", async ({ page }) => {
   const ids = await open(page);

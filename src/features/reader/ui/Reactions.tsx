@@ -10,12 +10,15 @@ import { type Reacted, reactionGroups } from "../model/reactions";
 export function Reactions({
   reactions,
   open,
+  zoom,
   nameOf,
   isMe,
   onReact,
 }: {
   reactions: Reacted[];
   open: boolean;
+  /** The text size around them, which the open email's edge doesn't follow. */
+  zoom: number;
   nameOf: (person: Address) => string;
   isMe: (person: Address) => boolean;
   onReact?: (emoji: string) => void;
@@ -24,7 +27,8 @@ export function Reactions({
   return (
     <ul
       aria-label="Reactions"
-      className={`flex flex-wrap gap-1.5 pr-4 pb-3 text-xs transition-[padding-left] duration-200 ease-out motion-reduce:transition-none ${open ? "pl-4" : "pl-14"}`}
+      className={`flex flex-wrap gap-1.5 pr-4 pb-3 text-xs transition-[padding-left] duration-200 ease-out motion-reduce:transition-none ${open ? "" : "pl-14"}`}
+      style={open ? { paddingLeft: `calc(var(--spacing) * 4 / ${zoom})` } : undefined}
     >
       {reactionGroups(reactions, nameOf, isMe).map(({ emoji, names, mine }) => {
         const inside = (
