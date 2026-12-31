@@ -242,7 +242,27 @@ describe("menu bar", () => {
   });
 
   it("puts What's new in macOS's Help menu", () => {
-    expect(MENU_BAR.find((m) => m.title === "Help")?.items).toEqual(["whatsNew"]);
+    expect(MENU_BAR.find((m) => m.title === "Help")?.items[0]).toBe("whatsNew");
+  });
+
+  it("offers Email us only with a license, and feedback on GitHub to everyone", () => {
+    const help = (licensed?: boolean, hasAccounts = true) => {
+      const states = menuStates(
+        appCommands({
+          sidebarOpen: true,
+          readerOpen: true,
+          hasConversation: true,
+          hasAccounts,
+          licensed,
+        }),
+      );
+      const items = menuBarSpecs(MENU_BAR, states).find((m) => m.title === "Help")!.items;
+      return items.flatMap((i) => (i.kind === "item" ? [i.enabled ? i.id : `${i.id} (off)`] : []));
+    };
+    expect(help()).toEqual(["whatsNew", "feedback"]);
+    expect(help(true)).toEqual(["whatsNew", "feedback", "emailUs"]);
+    // Nothing to send it from.
+    expect(help(true, false)).toEqual(["whatsNew", "feedback", "emailUs (off)"]);
   });
 
   it("puts Import Mail… in the File menu", () => {

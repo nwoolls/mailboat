@@ -20,6 +20,8 @@ const GROUPS: Partial<Record<CommandId, string>> = {
   reader: "View",
   shortcuts: "View",
   whatsNew: "View",
+  feedback: "Help",
+  emailUs: "Help",
   summarize: "AI",
   replyAi: "AI",
   translate: "AI",

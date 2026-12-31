@@ -20,6 +20,7 @@ import { dismissToast, showToast, toastUp } from "../../../shared/lib/toast";
 import * as S from "../model/composeState";
 import type { Size, Spot } from "../model/snap";
 import {
+  htmlToText,
   type ComposeKind,
   type Draft,
   hasChanges,
@@ -619,11 +620,20 @@ export function useComposeActions(accounts: Account[]) {
     [identities, emailOf],
   );
 
-  /** A new message, to `to` if given (a person's card in the reader). */
+  /**
+   * A new message, to `to` if given (a person's card in the reader), and
+   * starting with `html` (Help → Email us).
+   */
   const startNew = useCallback(
-    async (accountId: AccountId, to: Address[] = []) => {
+    async (accountId: AccountId, to: Address[] = [], html = "") => {
       const draft = await blankDraft(accountId);
-      set(S.openCard(state, to.length > 0 ? { ...draft, to } : draft));
+      set(
+        S.openCard(state, {
+          ...draft,
+          ...(to.length > 0 && { to }),
+          ...(html && { html, text: htmlToText(html) }),
+        }),
+      );
     },
     [blankDraft],
   );

@@ -212,6 +212,20 @@ people already using the free route.
   *(2026-12-26: in the sandbox, an address that differed only in the part
   after a "+" seemed to count as the same customer.)*
 
+### Support
+
+- *(Owner, 2026-12-31; built the same day.)* People with a subscription can
+  email us about anything, a request included, without a GitHub account. The
+  Mac's Help menu and ⌘K have "Email us", which starts a new message to the
+  support address with the app's version and the system filled in, for the
+  person to see and delete.
+- Everyone has "Give feedback on GitHub" there, for problems and requests.
+- "Email us" is there only while the license works, since sending is paused
+  once a subscription has ended. Settings → Subscription shows the address at
+  all times on the paid route, and on the free route while there's a license
+  on the computer.
+- The app gives no reply time.
+
 ### Privacy
 
 - The free route makes no network request it doesn't make today. Freemius is
