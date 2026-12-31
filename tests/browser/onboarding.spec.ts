@@ -170,7 +170,7 @@ test("a build with the paid option asks which way to connect, row by row", async
   await open(page, "stage=welcome&paid");
   await page.getByRole("button", { name: "Get started" }).click();
   await expect(page.getByText("Nothing to set up or maintain")).toBeVisible();
-  await expect(page.getByText("You maintain a Google Cloud project")).toBeVisible();
+  await expect(page.getByText("You create and look after the project")).toBeVisible();
   await expect(page.getByText(/switch later/)).toHaveCount(0);
   await page.getByRole("button", { name: "Set up my own project" }).click();
   await expect(

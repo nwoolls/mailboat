@@ -14,7 +14,7 @@ import type { Route } from "../model/onboarding";
 const pointsFor = (price: LicensePrice | null): { paid: string; own: string; wins: Route }[] => [
   {
     paid: "Nothing to set up or maintain",
-    own: "You maintain a Google Cloud project",
+    own: "You create and look after the project",
     wins: "paid",
   },
   { paid: "Stays signed in", own: "Signed out by Google every 7 days", wins: "paid" },
@@ -167,6 +167,7 @@ export function RouteCards({
   paid,
   own,
   inUse = false,
+  licensed = false,
   className = "",
   style,
 }: {
@@ -174,6 +175,8 @@ export function RouteCards({
   paid: React.ReactNode;
   own: React.ReactNode;
   inUse?: boolean;
+  /** A license is here already, so there's nothing left to subscribe to. */
+  licensed?: boolean;
   className?: string;
   style?: React.CSSProperties;
 }) {
@@ -184,8 +187,8 @@ export function RouteCards({
         <Card
           lit
           icon={<PrivacyIcon size={18} />}
-          title="Sign in with Google"
-          subtitle={`Uses ${APP_NAME}’s sign-in, verified by Google.`}
+          title={licensed ? "Your subscription" : "Subscribe"}
+          subtitle="Sign in with Google, and you’re done."
           time="No setup"
           cost={
             price && (
@@ -202,8 +205,8 @@ export function RouteCards({
         <Card
           className="mt-4 @[34rem]:mt-0"
           icon={<AdvancedIcon size={18} />}
-          title={inUse ? "Your own Google credentials" : "Use your own Google credentials"}
-          subtitle="Uses credentials from your own Google Cloud project."
+          title={inUse ? "Your own Google Cloud project" : "Use your own Google Cloud project"}
+          subtitle="Google Cloud is Google’s service for developers."
           time={inUse ? "In use" : "About 10 minutes to set up"}
           cost={price && <span className="text-[15px] font-semibold">Free</span>}
           current={inUse}

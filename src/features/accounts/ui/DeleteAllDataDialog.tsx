@@ -90,7 +90,7 @@ export function DeleteAllDataDialog({ onCancel }: { onCancel: () => void }) {
       </p>
       <p>
         It can&apos;t be undone. Nothing changes in Gmail, files you saved to Downloads stay, and so
-        does the Google credentials file, so you can sign in again.
+        does the file from Google Cloud, so you can sign in again.
       </p>
     </ConfirmDialog>
   );

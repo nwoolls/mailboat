@@ -4266,9 +4266,17 @@ accounts on both routes in one app), `docs/PAID.md` is newer.*
       as it is, since the window never contacts Polar. Still to do in
       1.0.0's release docs: the policy, with all of the above, and the
       `BEHAVIORS` pin for the free route)*
+- [x] Clearer names for the two routes *(owner, 2026-12-31)*: "Use your own
+      Google Cloud project" instead of "Google credentials", which reads as
+      the Gmail password, and "Subscribe" instead of "Sign in with Google",
+      which people do on both routes. "Verified by Google" is gone from the
+      picker and the sign-out tip. The setup steps keep "credentials", the
+      word on Google's own pages. The README, terms and policy follow.
 - [ ] Website: today's message stays (free with your own Google Cloud
       project, same drawbacks); the paid option beside it, not the
       headline
+      *(2026-12-31: mockup of a pricing section made, with the picker's two
+      cards. The site takes the same names.)*
 - [ ] The website's terms get the subscription text in `docs/PAID.md` →
       The website and legal, before anyone pays *(owner, 2026-12-25: it
       replaces the refund policy and the wind-down promise planned here)*

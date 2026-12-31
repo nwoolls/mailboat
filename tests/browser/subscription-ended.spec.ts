@@ -183,7 +183,7 @@ test("Use your own Google Cloud project starts the switch", async ({ page }) => 
   await banner(page).getByRole("button", { name: "Use your own Google Cloud project" }).click();
   const dialog = page.getByRole("dialog");
   await expect(
-    dialog.getByRole("heading", { name: "Use your own Google credentials?" }),
+    dialog.getByRole("heading", { name: "Use your own Google Cloud project?" }),
   ).toBeVisible();
   await dialog.getByRole("button", { name: "Continue" }).click();
   await expect(dialog.getByRole("heading", { name: "All set" })).toBeVisible();
