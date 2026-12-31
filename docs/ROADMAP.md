@@ -14713,7 +14713,7 @@ Releasing).*
       (`without_request`). Tried with made-up answers, not with Apple
       Intelligence.)*
 
-- [ ] Reactions don't line up with the open email above them *(owner,
+- [x] Reactions don't line up with the open email above them *(owner,
       2026-12-30, 0.7.0-beta.7)*. They always start under the sender's name
       (`pl-14` in `Reactions.tsx`), which is right on a closed email, but an
       open email's text starts further left, under the sender's picture. In
@@ -14721,6 +14721,11 @@ Releasing).*
       To do: on an open email, start them at the text's left edge. Look at
       the empty space above them too: on a one-word email it was much taller
       than Gmail's, and the cause isn't known yet.
+      *(Done 2026-12-30, branch `reactions-align`: they start at the open
+      email's left edge and slide under the sender's name as it closes. The
+      space above them came from a minimum height every email had, 60
+      pixels, since the first reader. It's 24 now, about a line, so any
+      one-line email is shorter.)*
 
 - [ ] On Windows, a click on a notification in the notification center does
       nothing *(found with 0.7.0-beta.7 in the Windows VM, 2026-12-30)*. The
