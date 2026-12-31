@@ -16149,6 +16149,11 @@ owner has published 1.0.0 (`docs/DEVELOPMENT.md` → Releasing).*
         workers, beside another session's browser tests, made no captures
         in any of its 8 browser processes, and the system's IOSurfaces
         went back down after it.
+      - One worker per performance core since 2026-12-31 (owner; branch
+        `browser-workers-cores`), which is 8 on the owner's Mac. A quarter
+        of the suite passed on 4, 6 and 8 workers, with no pile-up of
+        IOSurfaces at any of them.
+        The whole suite took 3.7 minutes on 8, and 5.9 on 4.
 - [x] `labels.spec.ts`: "opened at a right-click low in the list, the label
       picker stays inside a shorter window".
       - 2026-12-08, local: two repeated runs of the whole browser suite on

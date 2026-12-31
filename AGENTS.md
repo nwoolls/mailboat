@@ -707,11 +707,12 @@ stops:
   "A browser test that fails now and then" (CI's trace, a separate
   worktree, reproduce, force the timing, fail without the fix). Loading
   the machine with `gitleaks` is one of its steps: ask the owner each time
-  before running it. On the owner's Mac, never use more than 4 workers or
-  load processes in total (owner, 2026-12-06; on 2026-12-02 stress runs
-  with more crashed the machine). Browser tests also crashed macOS's
-  window server, through trace screenshots, which capture the page's
-  window up to 20 times a second: they stay off outside CI
+  before running it. On the owner's Mac, never use more workers and
+  load processes in total than it has performance cores
+  (`sysctl -n hw.perflevel0.physicalcpu`; 8 now), other sessions' included
+  (owner, 2026-12-31; it was 4 while browser tests crashed macOS's window
+  server). The crashes came from trace screenshots, which capture the
+  page's window up to 20 times a second: they stay off outside CI
   (`playwright.config.ts`). Never turn them on for a whole run here;
   `PW_TRACE_SCREENSHOTS=1` is for one test on 1 worker.
 - Web tests are written robust from the start (owner, 2026-12-02). Most
@@ -757,7 +758,7 @@ stops:
   stay out of `bun run check` unless a test needs one to force its own
   race. A new or changed browser test that checks timing, motion, scrolling
   or focus is tried before the branch's first review: on its own with
-  `--repeat-each` (at most 4 workers), and once on the slowed page
+  `--repeat-each` (at most one worker per performance core), and once on the slowed page
   (`bun run test:browser:slow` on that file only). One changed after that is
   tried again before the push, that test only.
 - Windows-only behavior: `tests/browser/windows-*.spec.ts` run in Chromium
