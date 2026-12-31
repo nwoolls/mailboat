@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { buttonsGrown, openTextShown, scrollSettled } from "./reader";
 
 /**
  * Focus in the open conversation after a click, on Windows. Chromium
@@ -49,4 +50,21 @@ test("a click on Details in an email leaves focus on it", async ({ page }) => {
   await details.click();
   await frames(page);
   await expect(details).toBeFocused();
+});
+
+test("Esc from the emojis goes back to the email, not to the smiley clicked", async ({ page }) => {
+  await open(page);
+  const card = cards(page).last();
+  await openTextShown(page);
+  await scrollSettled(page);
+  // Until a key or a hand moves the reader, it's kept on the first unread email.
+  await page.keyboard.press("Shift");
+  await card.locator("button[aria-expanded]").first().hover();
+  await buttonsGrown(card);
+  await card.getByRole("button", { name: /^React: / }).click();
+  const picker = page.getByRole("dialog", { name: "React" });
+  await expect(picker.getByRole("button").first()).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(picker).toHaveCount(0);
+  await expect(card).toBeFocused();
 });

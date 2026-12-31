@@ -2309,6 +2309,10 @@ export function Shell() {
       // A menu or dialog handles its own keys.
       if (e.target instanceof Element && e.target.closest("[role=menu], [role=dialog], dialog"))
         return;
+      // One that lost the focus still does: a clicked button takes it on
+      // Windows and Linux, and the button can go away or turn off. The key
+      // then comes from the page, and would act on the mail behind.
+      if (document.querySelector("dialog[open]")) return;
       // Windows has no menu bar: its shortcuts are matched here instead
       // (Ctrl for ⌘). The panels and the palette have their own below.
       if (!IS_MAC) {
