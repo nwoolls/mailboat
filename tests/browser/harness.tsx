@@ -3139,7 +3139,10 @@ const answer = (cmd: string, args: unknown): unknown => {
         shipment: null,
         document: new URLSearchParams(location.search).has("find")
           ? findableDocument(id)
-          : `<!doctype html><html><body style="margin:0;font:14px/1.5 sans-serif">${longBody(text)}</body></html>`,
+          : `<!doctype html><html><body style="margin:0;font:14px/1.5 sans-serif">${
+              // `&oneWord`: an email of a single word.
+              new URLSearchParams(location.search).has("oneWord") ? "Lunch?" : longBody(text)
+            }</body></html>`,
         blockedImages: 0,
         loadedImages: colorsMode === "1" ? 2 : 0,
         trackersRemoved: 0,
