@@ -13043,14 +13043,15 @@ within Mimestream and can't sync with Gmail.
             tests the updated cask and commits it, so this repository holds
             no token for it. The install line goes in the 0.6.0 release
             docs.
-      - [ ] winget *(submitted 2026-12-13)*: the package `nwoolls.Mailboat`
+      - [x] winget *(submitted 2026-12-13, merged 2026-12-30)*: the package
+            `nwoolls.Mailboat`
             (`winget install nwoolls.Mailboat`), stable releases only, with
             the publisher the installer writes (`nwoolls`). Version 0.5.0 is
-            microsoft/winget-pkgs#505049, waiting on Microsoft's review;
-            tick this when it's merged. Later versions are submitted by
-            hand after each stable release (`docs/DEVELOPMENT.md` →
-            Releasing → winget), since automating it would need a token
-            that can also push to this repository.
+            microsoft/winget-pkgs#505049, and 0.6.0 was submitted on
+            2026-12-31 (microsoft/winget-pkgs#523604). Later versions are
+            submitted by hand after each stable release
+            (`docs/DEVELOPMENT.md` → Releasing → winget), since automating
+            it would need a token that can also push to this repository.
 
 - [x] A writing style for each account *(owner, 2026-12-11)*: a few words
       on how the AI should write drafts from that account, such as
@@ -15527,6 +15528,17 @@ shouldn't wait for one, it moves out again, with a note.*
       Built on 2026-12-31. The issue forms now list Linux.
       Not in the demo by default: "Email us" needs a license there
       (`docs/DEVELOPMENT.md` → Demo mode).
+
+- [x] Download stats closer to real people, and a way to see what winget
+      offers *(owner, 2026-12-31)*. After winget published 0.5.0, automated
+      downloads of its Windows installers showed up as a jump in updates,
+      made bigger by scaling a few hours up to a day. The report now leaves
+      out copies of whole releases, update downloads of older versions and
+      winget's downloads, and charts whole days only. `bun run downloads
+      packages` and the report show which version Homebrew and winget offer,
+      and winget's open pull request.
+      Permission: none. Effort: low
+      Built on 2026-12-31. Tooling only, so there's nothing for the demo.
 
 ## 1.0.0
 

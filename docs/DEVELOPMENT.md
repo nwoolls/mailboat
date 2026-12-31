@@ -1253,6 +1253,7 @@ notes for people:
    an install of that channel.
 6. Stable releases only: submit the new version to winget (**winget**, below),
    and check a few hours later that the Homebrew tap has it (**Homebrew**).
+   `bun run downloads packages` shows what both offer.
 
 **Homebrew.** The tap `nwoolls/homebrew-tap` picks up a published stable
 release by itself within six hours: its workflow
@@ -1282,11 +1283,24 @@ GITHUB_TOKEN=$(gh auth token) komac update nwoolls.Mailboat --version <version> 
 previous version, downloads both installers to work out their checksums, and
 opens the pull request from the fork `nwoolls/winget-pkgs`. Microsoft's checks
 and a moderator then merge it, usually within a few days, and `winget upgrade`
-offers it after that. Betas are never submitted. The manifest depends on the
-installers' names (`<App>_<version>_x64-setup.exe` and
-`…_arm64-setup.exe`) and on the uninstall entry the installer writes (name
-Mailboat, publisher `nwoolls`), so a change to either updates the manifest in
-the same release.
+offers it after that. Betas are never submitted.
+
+To see whether a version has been merged, run `bun run downloads packages`.
+It prints the newest stable release, the versions Homebrew and winget offer,
+and winget's open pull request if there is one. The download stats report
+shows the same versions and pull request at the top, as of its last
+snapshot. GitHub also emails the account that opened the pull request when
+it's merged or a moderator asks for something, unless its notifications are
+off. Check the day after submitting, since a request for changes waits for
+an answer, and run `bun run downloads packages` before each stable release.
+If winget is still a version behind when a new release is out, submit the
+new one anyway: `komac update` needs the package to be there, not the
+version just before.
+
+The manifest depends on the installers' names
+(`<App>_<version>_x64-setup.exe` and `…_arm64-setup.exe`) and on the
+uninstall entry the installer writes (name Mailboat, publisher `nwoolls`),
+so a change to either updates the manifest in the same release.
 
 **Trying an update before shipping it.** Install the newest release by hand
 once and set Update channel to Beta. Cut a beta numbered above it, as above.
@@ -1647,9 +1661,29 @@ The counts, as `scripts/downloadStats.ts` reads them:
   Windows installers and Linux packages (AppImage, `.deb`, `.rpm`), which
   the updater fetches. Someone picking a versioned one from the release
   page counts here too.
-- Every download counts, including tests by hand, bots and the release
-  workflow, so each test version shows a few update downloads that are
-  likely the workflow's own.
+
+GitHub doesn't say who downloaded a file, so the report leaves out the
+downloads that the counts show weren't a person or an update
+(`withoutBots`), and says at the top how many that was:
+
+- Something downloads every file of each release, signatures and bills of
+  materials included. A release's typical count for those files comes off
+  each of its files with a version in the name or a signature.
+- The updater offers only the newest version of a channel. Downloads of an
+  older version's update files are left out, since they come from winget,
+  mirrors or scanners.
+- winget uses the same versioned Windows installers as the updater. While it
+  offers the newest version, all Windows downloads of those files are left
+  out, real updates included.
+
+Tests by hand and bots that download the website's installers still count.
+Downloads from before the first snapshot can't be dated, so only the first
+rule applies to them. The snapshots keep GitHub's own numbers, so a changed
+rule applies to the whole history.
+
+The charts show whole days. Snapshots less than 20 hours apart are joined,
+and downloads since the last full day of snapshots are in the totals but not
+yet in the charts.
 
 ## Files on your Mac
 

@@ -3,6 +3,7 @@
 //   bun run downloads snapshot     add today's totals to the history and rewrite the report
 //   bun run downloads report       take a snapshot, write the report and open it
 //   bun run downloads report --offline   the report from the history alone
+//   bun run downloads packages     which version Homebrew and winget offer
 //   bun run downloads schedule     take a snapshot every day (macOS launchd)
 //   bun run downloads unschedule   stop the daily snapshot
 //
@@ -23,7 +24,15 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import brand from "../brand.json";
 import { renderReport } from "./downloadReport";
-import { bunForJob, fromGitHub, parseSnapshots, plistXml, type Snapshot } from "./downloadStats";
+import {
+  bunForJob,
+  fromGitHub,
+  type Packages,
+  parseSnapshots,
+  plistXml,
+  type Snapshot,
+} from "./downloadStats";
+import { caskVersion, newestVersion, openPull, packageSummary } from "./packageStatus";
 
 const repo = new URL(brand.repository).pathname.replace(/^\/|\/$/g, "");
 const dir = resolve(
@@ -68,11 +77,47 @@ async function fetchLatestTag(): Promise<string | undefined> {
   return latest.tag_name;
 }
 
+const owner = repo.split("/")[0]!;
+const wingetId = `${owner}.${brand.name}`;
+
+const json = async (path: string): Promise<unknown> => (await github(`${API}${path}`)).json();
+
+/** What `get` reads, or nothing, with a warning, when it can't. */
+async function read<T>(what: string, get: () => Promise<T>): Promise<T | undefined> {
+  try {
+    return await get();
+  } catch (e) {
+    console.warn(`download-stats: couldn't read ${what}: ${String(e)}`);
+    return undefined;
+  }
+}
+
+/**
+ * The versions Homebrew and winget offer, and winget's open pull request.
+ * One that can't be read is left out with a warning, so the counts are kept.
+ */
+async function fetchPackages(): Promise<Packages> {
+  const winget = `manifests/${owner[0]!.toLowerCase()}/${owner}/${brand.name}`;
+  const query = encodeURIComponent(`repo:microsoft/winget-pkgs is:pr is:open in:title ${wingetId}`);
+  const [homebrew, versions, wingetPull] = await Promise.all([
+    read("the Homebrew tap", async () =>
+      caskVersion(await json(`/repos/${owner}/homebrew-tap/contents/Casks/${brand.shortName}.rb`)),
+    ),
+    read("winget's versions", async () =>
+      newestVersion(await json(`/repos/microsoft/winget-pkgs/contents/${winget}`)),
+    ),
+    read("winget's pull requests", async () =>
+      openPull(await json(`/search/issues?q=${query}`), wingetId),
+    ),
+  ]);
+  return { homebrew, winget: versions, wingetPull };
+}
+
 async function snapshot(): Promise<Snapshot> {
   const releases = fromGitHub(await fetchReleases());
-  const latest = await fetchLatestTag();
+  const [latest, packages] = await Promise.all([fetchLatestTag(), fetchPackages()]);
   // Stamped once the counts are in, so a run that read later sorts later.
-  const s: Snapshot = { at: new Date().toISOString(), latest, releases };
+  const s: Snapshot = { at: new Date().toISOString(), latest, packages, releases };
   mkdirSync(dir, { recursive: true });
   // A run cut short can leave a line without its newline; start on a new line then.
   const text = existsSync(historyFile) ? readFileSync(historyFile, "utf8") : "";
@@ -155,6 +200,11 @@ switch (command) {
   case "report":
     await report(flags.includes("--offline"));
     break;
+  case "packages": {
+    const [latest, packages] = await Promise.all([fetchLatestTag(), fetchPackages()]);
+    console.log(packageSummary(packages, latest));
+    break;
+  }
   case "schedule":
     schedule();
     break;
@@ -163,7 +213,7 @@ switch (command) {
     break;
   default:
     console.error(
-      "Usage: bun run downloads <snapshot | report [--offline] | schedule | unschedule>",
+      "Usage: bun run downloads <snapshot | report [--offline] | packages | schedule | unschedule>",
     );
     process.exit(2);
 }
