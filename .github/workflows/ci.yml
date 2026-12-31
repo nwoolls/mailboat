@@ -181,6 +181,8 @@ jobs:
         run: cargo fmt --all --check
       - if: needs.changes.outputs.kind != 'docs' && needs.changes.outputs.kind != 'site' && needs.changes.outputs.kind != 'web'
         run: cargo clippy --workspace --all-targets -- -D warnings
+        env:
+          CARGO_TERM_VERBOSE: ${{ runner.os == 'Windows' }} # temporary: why AWS-LC is built again
       # Includes the test that fails when src/platform/tauri/bindings.ts is
       # out of date (it doesn't depend on the platform).
       - if: needs.changes.outputs.kind != 'docs' && needs.changes.outputs.kind != 'site' && needs.changes.outputs.kind != 'web' && runner.os != 'Windows'

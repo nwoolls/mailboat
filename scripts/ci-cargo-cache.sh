@@ -26,6 +26,7 @@ case "${1:-}" in
     if [ -d "$sources" ]; then
       find "$sources" -mindepth 2 -type d -path '*-sys-*' -exec touch -t "$old" {} +
     fi
+    ls -ld "$sources"/*/aws-lc-sys-*/ "$sources"/*/aws-lc-sys-*/{aws-lc,builder} || true # temporary
     if [ -d "$kept/target" ]; then
       mkdir -p target
       cp -Rp "$kept/target/." target/
