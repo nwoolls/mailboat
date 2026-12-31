@@ -267,7 +267,7 @@ describe("ci-app-changed.sh", { timeout: 120_000 }, () => {
     );
     for (const path of named)
       expect(
-        answer(() => write(path.replace("*", "new"), "changed\n")),
+        answer(() => write(path.replaceAll("*", "new"), "changed\n")),
         path,
       ).toBe("app");
   });
