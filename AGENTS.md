@@ -468,6 +468,7 @@ shipped and the workaround is gone.
 | Browser tests (Playwright, WebKit) | `bun run test:browser` |
 | Format TS | `bun run fmt` |
 | Regenerate TS bindings | `cargo test -p desktop bindings` |
+| Try a published release on the Mac and in the VMs (`docs/DEVELOPMENT.md` → Releasing → Trying a release) | `scripts/drive/drive.sh` |
 | Regenerate app icons (needs Xcode) | `scripts/build-app-icon.sh` |
 
 ### macOS keychain prompts in dev

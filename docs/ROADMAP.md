@@ -13626,7 +13626,10 @@ Releasing).*
       extra quota cost, and an email cached before that asks Gmail once when
       it opens. Settings → Privacy lists it. In demo mode, the newsletter and two
       store emails offer one-click (which sends nothing there) and the climbing list
-      offers the email kind. The owner hasn't tried it yet.)*
+      offers the email kind. Tried in the demo of 0.7.0-beta.7 on the Mac,
+      2026-12-30: both kinds work, from an email and from Subscriptions, and
+      the unsubscribe email lands in Sent. The owner has also left a real
+      list with it.)*
 
 - [x] Subscriptions view, like Gmail's "Manage subscriptions" *(owner,
       2026-12-17: in 0.7.0, its own pull request after the Unsubscribe
@@ -13665,7 +13668,10 @@ Releasing).*
       found and it keeps going if the view is left, until the account is
       removed. If it stops on an error or can't start, the view says so
       instead of "No mailing lists", and it tries
-      again the next time. Esc goes back to the mail. The owner hasn't tried it yet.)*
+      again the next time. Esc goes back to the mail. Tried in the demo of
+      0.7.0-beta.7 on the Mac, 2026-12-30: the lists, their emails and
+      leaving two of them work. The owner tried the view on real mail the
+      same day, and it looked right.)*
 
 - [x] Keep translations after Mailboat quits *(known limitation, owner,
       2026-10-26: "for later")*: a translation in an email lives only in
@@ -13684,8 +13690,8 @@ Releasing).*
       saved, since nothing shows it. Saved translations follow Settings →
       AI → Keep saved summaries (off: forgotten at quit) and its Clear
       button, and go with the email or the account. Settings → Privacy's
-      row is now "Saved AI summaries and translations". The owner hasn't
-      tried it yet.)*
+      row is now "Saved AI summaries and translations". The owner tried it
+      with 0.7.0-beta.7, 2026-12-30: it works.)*
 
 - [x] AI apps can label and archive conversations through the MCP server
       *(moved from AI Spike 2 when it closed, owner, 2026-10-25)*: each
@@ -14629,6 +14635,110 @@ Releasing).*
       a notification left from an earlier run can't open another
       conversation.
 
+- [ ] Another program opening the mail cache while the app runs crashes the
+      app *(found with 0.7.0-beta.7 on the Mac, 2026-12-30)*. After opening
+      the cache, `Db::open_at` sets the permissions of the database and its
+      `-wal` and `-shm` files (`owner_only::file`), which opens and closes
+      each one. On macOS and Linux, closing a file once drops every
+      lock the process holds on it, SQLite's included. The next program to
+      open the cache then finds no locks, concludes that no other program
+      has it open, and resets the `-shm` file while the app is reading it
+      (`SIGBUS`). A second program
+      that writes could also damage the cache. It has been there since
+      0.3.0. Reproduced on the Mac with made-up data: it needs a cache that
+      already exists, not a new one, and goes away without the permissions
+      step. Not tried on Linux.
+      To do: set the permissions without dropping the locks (before the
+      cache is opened, or by path without opening the file and without
+      following a link), check that nothing else opens these files while
+      the app has them open, and add a test where a second process opens an
+      existing cache. Until then, a script that reads the cache reads a copy
+      made while the app is closed.
+
+- [ ] AI can fill an event's Notes with part of the app's own instructions
+      *(found with 0.7.0-beta.7 on the Mac, 2026-12-30)*. On an email of
+      one word and a signature, Apple Intelligence copied the list of days
+      the prompt names ("The days from then on: ...", `event_fields` in
+      `crates/core/src/ai/prompts.rs`) into Notes. A second try on the same
+      email didn't. The task form's prompt names the same days, so it may do
+      it too. The form shows the text before anything is saved.
+      To do: leave out a field that repeats the prompt's own text, with a
+      test for both forms.
+
+- [ ] Reactions don't line up with the open email above them *(owner,
+      2026-12-30, 0.7.0-beta.7)*. They always start under the sender's name
+      (`pl-14` in `Reactions.tsx`), which is right on a closed email, but an
+      open email's text starts further left, under the sender's picture. In
+      Gmail the two line up.
+      To do: on an open email, start them at the text's left edge. Look at
+      the empty space above them too: on a one-word email it was much taller
+      than Gmail's, and the cause isn't known yet.
+
+- [ ] On Windows, a click on a notification in the notification center does
+      nothing *(found with 0.7.0-beta.7 in the Windows VM, 2026-12-30)*. The
+      notification goes away, but its conversation doesn't open. A click on
+      the banner while it's on screen works, and so do the three buttons in
+      the notification center. It failed both times it was tried, with the
+      app running and its window open, and the owner got the same by hand.
+      To do: find out whether Windows tells the app about that click at all.
+      The notification has no `launch` text of its own
+      (`toasts::show` in `src-tauri/src/notifications.rs`), which may be
+      why; not confirmed.
+
+- [ ] On Ubuntu, closing the app sometimes crashes its web view *(owner,
+      seen several times; looked into with 0.7.0-beta.7 in the Ubuntu VM,
+      2026-12-30)*. Ubuntu then says "WebKitWebProcess closed unexpectedly".
+      Its logs hold five of these crashes since 2026-11-25. Each of the four
+      that could be matched to a run of the app came as it was closed, 11 to
+      20 seconds after it opened. One was in the copy an update had just
+      started, but two came after an ordinary start from the dock.
+      Fedora keeps a record of crashes too, and has none of this one.
+      Not reproduced: 19 closes in demo mode (9 with an email open) and 9 of
+      the real app, all started from a terminal, were clean.
+      The one report still there says `SIGSEGV`, a bad memory access. It
+      doesn't look like a shortage of memory: nothing was killed for memory,
+      and most of the VM's was free soon after. Ubuntu's "not enough free
+      memory" is probably about the size of the crash dump, since WebKit
+      reserves about 71 GB of addresses and uses a small part of it. So the
+      report has no dump, and nothing says where it crashed.
+      To do: get a stack trace (`systemd-coredump` is in the VM since
+      2026-12-30, so `coredumpctl list` shows the next one), and look for the
+      same crash in WebKitGTK's and Tauri's trackers. If it is WebKit
+      crashing as the app's process goes away, closing the web view before
+      the app exits may avoid it.
+
+- [ ] On Linux, the app uses the processor while nobody touches it *(found
+      with 0.7.0-beta.7 in the Ubuntu and Fedora VMs, 2026-12-30)*. With a
+      real account it kept a good part of one core busy, mostly in the web
+      view, for as long as it was watched. On Fedora it did so even with its
+      window fully covered. The demo's Inbox, left alone the same way on
+      Ubuntu, used almost none.
+      The likely cause is the glow behind an empty list, which was on screen
+      on Fedora. `PixelGlow.tsx` draws all of it again on every frame and
+      never stops, even when nothing in it moves. Not measured yet with the
+      glow on and off.
+      To do: measure that, on the Mac and Windows too. Then stop drawing once
+      the glow stands still, and look at the other animated styles
+      (`AsciiGlow.tsx`, the toys) for the same.
+
+- [ ] On Linux, the window's title bar shows a generic icon instead of the
+      app's *(found with 0.7.0-beta.7 in the Fedora VM, and by the owner in
+      the Ubuntu VM, 2026-12-30)*: Wayland's own on KDE, a blank page on
+      GNOME. The taskbar or dock and the notifications show the right one.
+      The title bar's icon is the same whether the app is started from a
+      terminal or through the menu entry. Probably the menu entry's file
+      name (`Mailboat.desktop`) doesn't match the name the window gives
+      itself, which looks to be `mailboat`; not confirmed.
+      To do: check the window's name on both KDE and GNOME, and make the two match without
+      breaking the taskbar or dock pin or the default email app setting.
+
+- [ ] A failed translation shows some of the app's internal wording *(found
+      with 0.7.0-beta.7 on the Mac, 2026-12-30)*: "Couldn't translate:
+      invalid input: That text is already in that language."
+      To do: leave out "invalid input:" there, and look for other messages
+      that show it. The demo has no email in another language, so add one:
+      translating, and the saved translation, can't be shown there now.
+
 ### If there's room
 
 - [x] Contact photos next to people. The People API returns contacts'
@@ -14954,7 +15064,8 @@ shouldn't wait for one, it moves out again, with a note.*
       "Ends the next day" note. The app reads the range from the email itself
       ("16–23 May", "May 30 to June 2", "Friday 6 pm to Sunday 2 pm") when AI
       fills in the form, in English only. Demo mode has one in "Your stay at
-      Casa Azul". Still to try on a real Google Calendar.
+      Casa Azul". Tried on a real Google Calendar on 2026-12-30, all day
+      and with times: both cover the right days.
 
 - [x] Leave an account out of the unified folders *(owner, 2026-12-23)*:
       a setting per account in Settings → Accounts. The account keeps
@@ -15129,11 +15240,23 @@ shouldn't wait for one, it moves out again, with a note.*
       here and with the app's own Reply (R).
       Demo mode shows it: the answer to a reply, and the sign-in code that
       arrives after 45 seconds, each bring a real notification.
-- [ ] Try the notification buttons on each system *(owner, from the item
+- [x] Try the notification buttons on each system *(owner, from the item
       above)*: on the Mac (also with the window closed, and with the network
       off), in the Windows VM (also from the notification center) and on
       Linux. Tests cover the Linux buttons against a stand-in service, and
       no test shows a real notification.
+      2026-12-30: all three work on the Mac in 0.7.0-beta.7, with the
+      window closed and with the network off too. In the Windows VM all
+      three work, Archive and Mark as read from the notification center with
+      the window open, and Reply from there with the window closed. A click
+      on the notification itself works only on the banner (Bugs, above).
+      On Ubuntu (GNOME) the three buttons and a click on the notification
+      itself work from the notification list, and Reply works on the banner
+      with the window minimized. Closing the window there quits the app, and
+      its notifications go away with it.
+      On Fedora (KDE) the three buttons and View, which is KDE's click on
+      the notification, work from the notification list, and a click on the
+      banner brings back a minimized window on the right conversation.
 
 - [x] Warn about a suspicious sender *(app survey, owner, 2026-12-28;
       "Phishing warnings" in the notes under "Later / unscheduled" → From
@@ -15199,8 +15322,8 @@ shouldn't wait for one, it moves out again, with a note.*
       only if their saved preview says "reacted via Gmail", so not in another
       language. Not handled: the conversation's count
       and preview in the list still include the reaction. It was tested
-      with made-up emails in Google's documented format, not yet with a real
-      reaction.
+      with made-up emails in Google's documented format. On 2026-12-30 a real
+      one, sent from the app, showed in Gmail and in the other account.
 
 - [x] Send an emoji reaction *(moved from Later, owner, 2026-12-29; follows
       "Gmail's emoji reactions" above)*. Design picked by the owner from
