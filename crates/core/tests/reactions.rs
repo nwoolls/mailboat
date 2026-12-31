@@ -2,7 +2,7 @@
 //! as one on the email it answers. The reader shows it there
 //! (`src/features/reader/model/reactions.ts`).
 
-mod common;
+use crate::common;
 
 use common::*;
 use mail_core::auth::tokens::MemoryStore;

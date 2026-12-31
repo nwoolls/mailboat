@@ -1,7 +1,7 @@
 //! Importing an Apple Mail export into Gmail (`mail_core::import`), against
 //! a stand-in for Gmail. Every email here is made up.
 
-mod common;
+use crate::common;
 
 use std::collections::{HashSet, VecDeque};
 use std::path::Path;

@@ -1,7 +1,7 @@
 //! Rules (Gmail filters): listing, creating, editing (Gmail has no update,
 //! so it's create-then-delete), deleting, and applying to existing mail.
 
-mod common;
+use crate::common;
 
 use common::*;
 use mail_core::auth::oauth::GMAIL_SETTINGS_SCOPE;

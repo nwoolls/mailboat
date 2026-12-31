@@ -1,7 +1,7 @@
 //! Full sync, incremental sync and per-account worker independence, driven
 //! by Gmail JSON fixtures served from a mock server.
 
-mod common;
+use crate::common;
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};

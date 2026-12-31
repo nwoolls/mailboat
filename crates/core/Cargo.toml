@@ -1,9 +1,18 @@
+# Most files in tests/ are one program (tests/all.rs says why and which not).
+test = [
+  { name = "all", path = "tests/all.rs" },
+  { name = "ai_live", path = "tests/ai_live.rs" },
+  { name = "image_proxy", path = "tests/image_proxy.rs" },
+  { name = "license_live", path = "tests/license_live.rs" },
+]
+
 [package]
 name = "mail-core"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 description = "The app's sync, storage, auth and mail logic. No Tauri dependency, so it tests fast."
+autotests = false
 
 [lints]
 workspace = true

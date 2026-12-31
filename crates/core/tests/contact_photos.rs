@@ -2,7 +2,7 @@
 //! contacts, and each account downloads its own copies, replaced when a
 //! photo changes and removed when it's gone.
 
-mod common;
+use crate::common;
 
 use common::*;
 use std::collections::HashSet;

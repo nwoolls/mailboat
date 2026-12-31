@@ -1,6 +1,6 @@
 //! Token refresh against a mock Google token endpoint.
 
-mod common;
+use crate::common;
 
 use common::http;
 use std::sync::Arc;

@@ -3,7 +3,7 @@
 //! that syncs into a muted conversation leaves the Inbox before it can
 //! notify.
 
-mod common;
+use crate::common;
 
 use common::*;
 use mail_core::actions;

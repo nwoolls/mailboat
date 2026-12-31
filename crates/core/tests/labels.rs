@@ -1,7 +1,7 @@
 //! Creating, renaming and deleting user labels goes to the owning account
 //! and keeps the cache in step.
 
-mod common;
+use crate::common;
 
 use common::*;
 use mail_core::db::{accounts, query, store, Db};

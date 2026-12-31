@@ -1,7 +1,7 @@
 //! Loading mail older than the cache on demand (`sync::older`), against
 //! Gmail fixtures on a mock server.
 
-mod common;
+use crate::common;
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};

@@ -2,7 +2,7 @@
 //! sync: the demo mail syncs, sending lands in Sent and gets an answer,
 //! scheduled mail arrives, and searches, labels and drafts work.
 
-mod common;
+use crate::common;
 
 use common::http;
 use std::time::Duration;

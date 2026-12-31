@@ -1,7 +1,7 @@
 //! Calendar events made from emails (`mail_core::email_events`), against a
 //! stand-in Google Calendar.
 
-mod common;
+use crate::common;
 
 use common::*;
 use mail_core::db::{accounts, query, store, Db};

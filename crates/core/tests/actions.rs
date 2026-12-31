@@ -1,7 +1,7 @@
 //! Actions go to the owning account only, apply locally at once, and are
 //! undone locally if Gmail refuses.
 
-mod common;
+use crate::common;
 
 use std::collections::HashMap;
 

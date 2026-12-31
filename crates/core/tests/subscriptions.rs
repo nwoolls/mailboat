@@ -2,7 +2,7 @@
 //! how they're counted, and asking Gmail for the list headers of mail
 //! cached before sync kept them.
 
-mod common;
+use crate::common;
 
 use common::*;
 use mail_core::db::{accounts, store, Db};

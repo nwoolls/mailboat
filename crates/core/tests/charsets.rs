@@ -3,7 +3,7 @@
 //! `MIGRATION_V28`, and `MIGRATION_V31` for the multi-byte charsets, to be
 //! fetched again).
 
-mod common;
+use crate::common;
 
 use base64::Engine;
 use common::*;

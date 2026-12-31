@@ -3,7 +3,7 @@
 //! archiving only where allowed, two accounts with colliding Gmail IDs kept apart, and every
 //! request logged without content.
 
-mod common;
+use crate::common;
 
 use std::sync::{Arc, Mutex};
 
