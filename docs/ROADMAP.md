@@ -7517,6 +7517,10 @@ the way, and one bug in the app caused flaky failures; all three are in
         ([run](https://github.com/nwoolls/mailboat/actions/runs/52927246512)):
         two marks read (`threads_set_read:3:true` twice). The full check had
         passed on the same commit locally.
+      - 2026-12-31, CI on #657 (the Help menu), part 2 of 4
+        ([run](https://github.com/nwoolls/mailboat/actions/runs/52932420212)),
+        before it had the fix below: the same error in "reopened while the
+        next conversation loads, the last one shown isn't marked read".
       - Fixed 2026-12-31 (branch `flaky-mark-read-reopen`), in the test. The
         two fixes above waited until the mark was sent, but `u` goes by what
         the row shows, and the row is drawn a moment later. Every `u` in the
