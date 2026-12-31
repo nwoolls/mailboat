@@ -14708,9 +14708,10 @@ Releasing).*
       To do: leave out a field that repeats the prompt's own text, with a
       test for both forms.
       *(Done 2026-12-30, branch `notes-prompt-text`: in both forms, a line
-      of the title or the notes goes when four to six words in a row are the
-      prompt's and not the email's (`without_request`). Tried with made-up
-      answers, not with Apple Intelligence.)*
+      of the title or the notes goes when six words in a row, or all of a line
+      of four or five, are the prompt's and not the email's
+      (`without_request`). Tried with made-up answers, not with Apple
+      Intelligence.)*
 
 - [ ] Reactions don't line up with the open email above them *(owner,
       2026-12-30, 0.7.0-beta.7)*. They always start under the sender's name

@@ -506,8 +506,9 @@ fn capitalized(text: &str) -> String {
 
 /// The text without the lines that repeat the request itself, as small models
 /// can when the email says little (the list of days, say). `None` if nothing
-/// is left. A line repeats it when a run of words is in the request and not
-/// in the emails.
+/// is left. A line repeats it when six words in a row (all of them, in a line
+/// of four or five) are in the request and not in the emails. Fewer in a long
+/// line can be the model's own.
 fn without_request(text: &str, request: &str, thread: &ThreadText) -> Option<String> {
     let request = plain_words(request);
     let mut emails = plain_words(&thread.subject);
@@ -2526,9 +2527,10 @@ mod tests {
         );
         assert_eq!(fields.notes.as_deref(), Some("Lunch with Jordan."));
         // Words the email has too are the email's.
-        let same = "Please say what to bring or prepare for the trip.";
-        let fields = event_from(same, &format!("Title: Trip\nNotes: {same}"));
-        assert_eq!(fields.notes.as_deref(), Some(same));
+        let same = "Tell me what is planned and what to bring.";
+        let notes = |email: &str| event_from(email, &format!("Title: Trip\nNotes: {same}")).notes;
+        assert_eq!(notes(same).as_deref(), Some(same));
+        assert_eq!(notes(short), None);
 
         let task = |notes: &str| {
             parse_task_fields(
