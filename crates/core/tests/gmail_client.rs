@@ -1,6 +1,6 @@
 //! Gmail client behavior against a mock server serving recorded-shape JSON.
 
-mod common;
+use crate::common;
 
 use std::sync::atomic::Ordering;
 

@@ -1,7 +1,7 @@
 //! Find in this conversation reads emails nobody has opened
 //! (`sync::document_to_search`).
 
-mod common;
+use crate::common;
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use common::*;

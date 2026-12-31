@@ -1,7 +1,7 @@
 //! Sending goes through the From account, threads replies in that
 //! account only, is never sent twice, and caches the result at once.
 
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 use std::time::Duration;

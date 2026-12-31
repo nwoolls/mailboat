@@ -1,7 +1,7 @@
 //! Signatures and the vacation responder go to the owning account's Gmail
 //! settings and keep the cache in step.
 
-mod common;
+use crate::common;
 
 use common::*;
 use mail_core::auth::oauth::GMAIL_SETTINGS_SCOPE;

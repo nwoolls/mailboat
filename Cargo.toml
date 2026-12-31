@@ -48,6 +48,12 @@ specta = { version = "=2.0.0-rc.25", features = ["derive"] }
 [profile.release]
 strip = true
 
+# SQLite is optimized in development builds too, as it is in the app people
+# get. Almost every test opens a database, and unoptimized SQLite took a good
+# part of their time. It is only rebuilt when it changes.
+[profile.dev.package.libsqlite3-sys]
+opt-level = 3
+
 # The local cache's SQLite is SQLite3 Multiple Ciphers, an encrypting build
 # of SQLite, compiled by this copy of rusqlite's `libsqlite3-sys` in place of
 # plain SQLite (rusqlite doesn't offer it). The version must match the one

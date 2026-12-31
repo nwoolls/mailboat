@@ -358,6 +358,13 @@ rebuild and never removes the old ones, and a folder that size slows
 anything that lists it. The full build after a clean takes about a minute and
 a half. Set `CHECK_MAX_DEPS` to use a different limit.
 
+The Rust tests in `crates/core/tests` are built as one program,
+`tests/all.rs`, since linking one per file took most of the time. Add a new
+file there as a module (a test fails if you forget), and run one file's tests
+with `cargo test -p mail-core --test all sync::`. The live tests, and the one
+that sets environment variables for its whole process, are programs of their
+own.
+
 On CI, the browser tests run in four parts, each on its own Linux runner with
 two workers (`--shard`): four jobs, `browser-1` to `browser-4`, that each
 call `.github/workflows/browser-tests.yml` with their part's number. The job

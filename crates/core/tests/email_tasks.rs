@@ -1,7 +1,7 @@
 //! Tasks made from emails (`mail_core::email_tasks`) and Todoist
 //! (`mail_core::todoist`), against a stand-in Todoist.
 
-mod common;
+use crate::common;
 
 use std::sync::Arc;
 

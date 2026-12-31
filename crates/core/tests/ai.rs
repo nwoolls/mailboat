@@ -3,7 +3,7 @@
 //! accounts with the same Gmail IDs keep their own.
 #![cfg(unix)]
 
-mod common;
+use crate::common;
 
 use mail_core::ai::summaries::{self, SummaryKind};
 use mail_core::ai::tasks::{self, Summarized, SummaryRequest};

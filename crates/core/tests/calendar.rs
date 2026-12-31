@@ -2,7 +2,7 @@
 //! Google Calendar (stood in for by wiremock) for your answer, clashes,
 //! answering and adding invitations that aren't on the calendar.
 
-mod common;
+use crate::common;
 
 use common::*;
 use mail_core::auth::oauth::{CALENDAR_SCOPE, LEGACY_CALENDAR_SCOPE, SCOPES};

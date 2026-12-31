@@ -3,7 +3,7 @@
 //! one-click request itself is tested in the module, against a stand-in
 //! server.
 
-mod common;
+use crate::common;
 
 use common::*;
 use mail_core::auth::tokens::MemoryStore;

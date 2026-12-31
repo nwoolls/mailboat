@@ -1,7 +1,7 @@
 //! Received attachments: recorded when a body is fetched, downloaded into
 //! the account's cache folder encrypted, and inline images embedded.
 
-mod common;
+use crate::common;
 
 use common::*;
 use mail_core::attachments;

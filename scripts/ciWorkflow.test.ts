@@ -138,8 +138,8 @@ const EXPECTED: Record<string, { job: Rule; steps: Record<string, Rule> }> = {
       "actions/checkout": rustOnly,
       "sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libdbus-1-dev bubblewrap dbus":
         rustOnOs("Linux"),
-      "oven-sh/setup-bun": rustOnly,
-      "bun install --frozen-lockfile": rustOnly,
+      "oven-sh/setup-bun": rustUnlessOs("Windows"),
+      "bun install --frozen-lockfile": rustUnlessOs("Windows"),
       "dtolnay/rust-toolchain": rustOnly,
       "Swatinem/rust-cache": rustOnly,
       "cargo fmt --all --check": rustOnly,
