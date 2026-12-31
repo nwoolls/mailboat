@@ -15057,8 +15057,8 @@ Releasing).*
       - Subscriptions view: a feature card (or a line on the Unsubscribe
         card) and a `docs/FEATURES.md` line. Nothing new leaves the
         computer: the fill-in reads the account's own mail from Gmail, as
-        sync does. The demo has four lists with one email each, so a
-        picture showing "busiest first" needs more list mail in the demo.
+        sync does. The demo has six lists with different numbers of emails,
+        so a picture can show "busiest first".
       - Tab to the subject: a `docs/FEATURES.md` line for the Cc and Bcc
         shortcuts (⇧⌘C, ⇧⌘B) and block quote's new ⇧⌘9.
       - Saved translations: the policy's "Retention and deletion" line on
