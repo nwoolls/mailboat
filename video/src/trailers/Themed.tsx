@@ -109,7 +109,7 @@ export function themed(features: Feature[], options: ThemedOptions = {}): Traile
     captions,
     flip: at(FIRST + 4),
     endBar: END,
-    tagline: options.tagline ?? "All your Gmail accounts, in one calm inbox.",
+    tagline: options.tagline ?? "All your Gmail accounts in one calm inbox.",
     small: options.small,
     mark: options.mark,
   };

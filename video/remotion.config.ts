@@ -11,6 +11,8 @@ Config.setVideoImageFormat("png");
 Config.setCodec("h264");
 Config.setPixelFormat("yuv420p");
 Config.setCrf(16);
+// Draw on the graphics chip: a 4K frame takes about a fifth of the time.
+Config.setChromiumOpenGlRenderer("angle");
 Config.setColorSpace("bt709");
 Config.overrideWebpackConfig((config) => ({
   ...config,

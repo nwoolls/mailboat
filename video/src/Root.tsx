@@ -1,6 +1,6 @@
 import { Composition } from "remotion";
 import { DURATION_SECONDS, SwipeArchive } from "./SwipeArchive";
-import { Trailer } from "./trailer/Trailer";
+import { mainGrid, Trailer } from "./trailer/Trailer";
 import { grid, MUSIC } from "./trailer/beats";
 import { FastTrailer, GmailTrailer, ToyboxTrailer } from "./trailers/Themed";
 import { ReleaseTrailer, releaseGrid } from "./trailers/Release";
@@ -29,7 +29,12 @@ export function Root() {
         defaultProps={{ theme: "light" as const }}
       />
       {/* The trailers (video/src/trailer, video/src/trailers): music from video/public/music/. */}
-      <Composition id="Trailer" component={Trailer} {...trailer} />
+      <Composition
+        id="Trailer"
+        component={Trailer}
+        {...trailer}
+        durationInFrames={mainGrid.durationInFrames}
+      />
       <Composition id="TrailerToybox" component={ToyboxTrailer} {...trailer} />
       <Composition id="TrailerGmail" component={GmailTrailer} {...trailer} />
       <Composition id="TrailerFast" component={FastTrailer} {...trailer} />
