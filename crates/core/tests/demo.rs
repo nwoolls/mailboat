@@ -156,6 +156,25 @@ async fn demo_mail_has_reactions_on_one_of_your_emails() {
     assert_eq!(on_mine, [("Lena Fischer", "🎉"), ("Jordan Park", "👍")]);
 }
 
+/// Translate can be shown: one email is in Portuguese, long enough for its
+/// language to be told.
+#[test]
+fn demo_mail_has_an_email_in_another_language() {
+    let data = serde_json::from_str::<serde_json::Value>(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../demo/mail.json"
+    )))
+    .unwrap();
+    let conversations = data["accounts"][0]["conversations"].as_array().unwrap();
+    let email = conversations
+        .iter()
+        .map(|c| &c["messages"][0])
+        .find(|m| m["subject"] == "A sua oficina de azulejos")
+        .expect("the email in Portuguese");
+    let text = email["text"].as_str().unwrap();
+    assert!(text.contains("está confirmada") && text.len() > 200);
+}
+
 /// Sending one works there too: Google's copy reads back as a reaction, and
 /// nobody answers it, as they do an email.
 #[tokio::test]

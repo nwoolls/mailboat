@@ -16,6 +16,10 @@
       "name": "Tomás Silva",
       "email": "tomas@casa-azul.example"
     },
+    "azulejo": {
+      "name": "Oficina do Azulejo",
+      "email": "reservas@oficina-azulejo.example"
+    },
     "ternair": {
       "name": "Tern Air",
       "email": "bookings@ternair.example"
@@ -413,6 +417,18 @@
                 ],
                 "oneClick": true
               }
+            }
+          ]
+        },
+        {
+          "labels": ["INBOX", "Travel"],
+          "summary": "Your two places at the tile painting workshop are confirmed.",
+          "messages": [
+            {
+              "from": "azulejo",
+              "ago": "4d",
+              "subject": "A sua oficina de azulejos",
+              "text": "Olá Alex,\n\nA sua reserva para a oficina de pintura de azulejos está confirmada, para duas pessoas. A oficina dura cerca de duas horas e todo o material está incluído.\n\nTraga roupa que possa sujar. Os azulejos ficam prontos no dia seguinte, depois de irem ao forno.\n\nSe precisar de mudar a data, basta responder a este email.\n\nAté breve,\nOficina do Azulejo"
             }
           ]
         },

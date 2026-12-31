@@ -14698,7 +14698,7 @@ Releasing).*
       wasn't tried on Linux; the test covers the locks there. Demo mode has
       nothing to show for it.
 
-- [ ] AI can fill an event's Notes with part of the app's own instructions
+- [x] AI can fill an event's Notes with part of the app's own instructions
       *(found with 0.7.0-beta.7 on the Mac, 2026-12-30)*. On an email of
       one word and a signature, Apple Intelligence copied the list of days
       the prompt names ("The days from then on: ...", `event_fields` in
@@ -14707,6 +14707,11 @@ Releasing).*
       it too. The form shows the text before anything is saved.
       To do: leave out a field that repeats the prompt's own text, with a
       test for both forms.
+      *(Done 2026-12-30, branch `notes-prompt-text`: in both forms, a line
+      of the title or the notes goes when six words in a row, or all of a line
+      of four or five, are the prompt's and not the email's
+      (`without_request`). Tried with made-up answers, not with Apple
+      Intelligence.)*
 
 - [ ] Reactions don't line up with the open email above them *(owner,
       2026-12-30, 0.7.0-beta.7)*. They always start under the sender's name
@@ -14756,13 +14761,20 @@ Releasing).*
       view, for as long as it was watched. On Fedora it did so even with its
       window fully covered. The demo's Inbox, left alone the same way on
       Ubuntu, used almost none.
-      The likely cause is the glow behind an empty list, which was on screen
-      on Fedora. `PixelGlow.tsx` draws all of it again on every frame and
-      never stops, even when nothing in it moves. Not measured yet with the
-      glow on and off.
-      To do: measure that, on the Mac and Windows too. Then stop drawing once
-      the glow stands still, and look at the other animated styles
-      (`AsciiGlow.tsx`, the toys) for the same.
+      The cause is the glow, or the toy chosen in its place, behind an empty
+      list. It draws all of itself again on every frame, for as long as it's
+      visible.
+      *(Measured 2026-12-30 in WebKit on Linux, with no graphics card, as a
+      share of one core: no toy, about 1%. The glow, over 300% at 50 frames
+      a second and about 120% at 10. The pixel sky, about 270%. The cost is
+      in each frame shown: drawing the glow small and scaling it up saved
+      little. On the Mac, macOS stops the frames of a fully covered window.)*
+      The toys and the screensaver must stay smooth whenever they're on
+      screen, also while another app has the focus (owner, 2026-12-30), so
+      don't slow or freeze them there. Stopping once nothing moves doesn't
+      help either, since the glow drifts and the sky moves all the time.
+      To do: make each frame cheaper on Linux, or stop drawing there while
+      the window is fully covered.
 
 - [ ] On Linux, the window's title bar shows a generic icon instead of the
       app's *(found with 0.7.0-beta.7 in the Fedora VM, and by the owner in
@@ -14793,12 +14805,19 @@ Releasing).*
       is open. Esc from the emojis goes back to the email when the smiley
       was clicked. Both tests run on Linux again.)*
 
-- [ ] A failed translation shows some of the app's internal wording *(found
+- [x] A failed translation shows some of the app's internal wording *(found
       with 0.7.0-beta.7 on the Mac, 2026-12-30)*: "Couldn't translate:
       invalid input: That text is already in that language."
       To do: leave out "invalid input:" there, and look for other messages
       that show it. The demo has no email in another language, so add one:
       translating, and the saved translation, can't be shown there now.
+      *(Done 2026-12-30, branch `translate-message`: the words came from
+      `CoreError` itself, so any error message in the app could start with
+      "invalid input:", "configuration error:", "not found:" or "sign-in
+      required:". The first two are gone. The other two stay only on a
+      message that isn't a whole sentence ("not found: thread 5"). The demo's
+      personal account has an email in Portuguese,
+      "A sua oficina de azulejos". Releases before 0.7.0 had the wording too.)*
 
 ### If there's room
 
