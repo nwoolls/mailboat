@@ -34,16 +34,46 @@ test("Give feedback on GitHub opens the page to start an issue", async ({ page }
   await expect.poll(() => order(page)).toContain(`link_open ${brand.repository}/issues/new/choose`);
 });
 
-test("Email us starts a message with the version, for a person with a subscription", async ({
-  page,
-}) => {
+test("Email us starts a message with the version under a line to write on", async ({ page }) => {
   await open(page, "&license=active");
   await palette(page, "email us");
   await page.getByRole("option", { name: "Email us" }).click();
   await expect(page.getByText(brand.support)).toBeVisible();
-  await expect(page.locator(".tiptap").filter({ hasText: brand.name })).toContainText(
-    `${brand.name} 0.1.0 on `,
-  );
+  const editor = page.locator(".tiptap").filter({ hasText: brand.name });
+  const lines = editor.locator("p");
+  await lines.first().click();
+  await expect(editor).toBeFocused();
+  await page.keyboard.insertText("Could it do this?");
+  await expect(lines.first()).toHaveText("Could it do this?");
+  await expect(lines.last()).toHaveText(new RegExp(`^${brand.name} 0\\.1\\.0 on \\w+$`));
+});
+
+test("Email us chosen over Settings closes them, so the message is on the mail", async ({
+  page,
+}) => {
+  await open(page, "&license=active");
+  await page.getByRole("button", { name: "Settings" }).click();
+  await expect(page.getByRole("button", { name: "Notifications" })).toBeVisible();
+  await choose(page, "emailUs");
+  await expect(page.getByText(brand.support)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Notifications" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Inbox" })).toBeVisible();
+});
+
+test("Email us is from the account a new message is from, not the open conversation's", async ({
+  page,
+}) => {
+  await open(page, "&license=active&rows=1&accounts=2&workRows=1&workAddress=1");
+  const from = page.getByLabel("From", { exact: true });
+  await choose(page, "new");
+  const usual = await from.inputValue();
+  // The second account's conversation, as `workRows` has it.
+  const work = page.locator('.thread-row[aria-label*="alex@northwind.example"]');
+  await work.first().click();
+  await expect(work.first()).toHaveAttribute("aria-selected", "true");
+  await choose(page, "emailUs");
+  await expect(page.getByText(brand.support)).toBeVisible();
+  await expect(from).toHaveValue(usual);
 });
 
 for (const [why, query] of [

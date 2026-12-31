@@ -257,12 +257,12 @@ describe("menu bar", () => {
         }),
       );
       const items = menuBarSpecs(MENU_BAR, states).find((m) => m.title === "Help")!.items;
-      return items.flatMap((i) => (i.kind === "item" && i.enabled ? [i.id] : []));
+      return items.flatMap((i) => (i.kind === "item" ? [i.enabled ? i.id : `${i.id} (off)`] : []));
     };
     expect(help()).toEqual(["whatsNew", "feedback"]);
     expect(help(true)).toEqual(["whatsNew", "feedback", "emailUs"]);
     // Nothing to send it from.
-    expect(help(true, false)).toEqual(["whatsNew", "feedback"]);
+    expect(help(true, false)).toEqual(["whatsNew", "feedback", "emailUs (off)"]);
   });
 
   it("puts Import Mail… in the File menu", () => {

@@ -5,7 +5,7 @@ import {
   SIGN_OUT_TIP,
   SIGN_OUT_TIP_STORAGE_KEY,
 } from "../features/license/model/license";
-import { supportEmail } from "../features/license/model/support";
+import { SUPPORT, supportBody } from "../features/license/model/support";
 import { ISSUES_PAGE } from "../shared/lib/brand";
 import { nextOpened, type Opened } from "../features/mailbox/model/readButton";
 import {
@@ -2266,10 +2266,18 @@ export function Shell() {
           }),
         );
         return;
-      case "emailUs":
-        if (mailtoAccount !== undefined)
-          void startFromMailto(mailtoAccount, supportEmail(appVersion));
+      case "emailUs": {
+        const from = accountForNew(
+          baseSelection.accounts,
+          accountList.map((a) => a.id),
+        );
+        if (from === undefined) return;
+        // Settings would be behind the message (the menu bar works there).
+        setSettings(null);
+        setSubscriptions(null);
+        void openNew(from, [SUPPORT], supportBody(appVersion));
         return;
+      }
       case "import":
         openImport();
         return;

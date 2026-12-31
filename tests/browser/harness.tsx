@@ -1487,6 +1487,9 @@ const answer = (cmd: string, args: unknown): unknown => {
             signature: "<p>Alex Rivera, Northwind</p>",
           },
         ];
+      // `&workAddress=1` (with `&accounts=2`): the second account's address too.
+      if (onboardingParams.has("workAddress"))
+        return [identity, { ...identity, accountId: workAccount.id, email: workAccount.email }];
       // `&ownServer`: the address sends through a mail server of its own.
       return [
         {
