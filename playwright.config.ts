@@ -23,6 +23,8 @@ const SLOW = Number(process.env.VITE_SLOW_MACHINE ?? 0) > 0;
 /** `BROWSER_TESTS_PORT` lets a second run go beside a long one. */
 const PORT = Number(process.env.BROWSER_TESTS_PORT ?? 1436);
 
+const VITE = "tests/browser/vite.config.ts";
+
 export default defineConfig({
   testDir: "./tests/browser",
   workers: 1,
@@ -60,7 +62,9 @@ export default defineConfig({
     { name: "windows", use: { browserName: "chromium" }, testMatch: WINDOWS_ONLY },
   ],
   webServer: {
-    command: `bunx vite --host 127.0.0.1 --port ${PORT} --strictPort`,
+    // Built once (about a second), then served as files: tests/browser/vite.config.ts.
+    command: `bunx vite build --config ${VITE} --mode development --logLevel warn && bunx vite preview --config ${VITE} --host 127.0.0.1 --port ${PORT} --strictPort`,
+    env: { NODE_ENV: "development" },
     url: `http://127.0.0.1:${PORT}/tests/browser/harness.html`,
     reuseExistingServer: false,
   },

@@ -28,7 +28,7 @@ async function longPalette(page: Page) {
   await page.setViewportSize({ width: 1200, height: 500 });
   await page.goto("/tests/browser/harness.html?mode=shell&rows=1");
   await expect(page.getByRole("option").first()).toBeVisible();
-  await page.keyboard.press("ControlOrMeta+k");
+  await page.keyboard.press("Meta+k");
   const palette = page.getByRole("dialog", { name: "Command palette" });
   await expect(palette.getByRole("combobox")).toBeFocused();
   return palette.getByRole("option");

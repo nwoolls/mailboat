@@ -297,7 +297,7 @@ test("the menus have it once Todoist is connected, and ⌘K shows where to conne
   await expect(page.getByRole("menuitem", { name: /^Create a task/ })).toHaveCount(0);
   await page.keyboard.press("Escape");
 
-  await page.keyboard.press("ControlOrMeta+K");
+  await page.keyboard.press("Meta+K");
   await page.keyboard.insertText("create a task");
   await page.keyboard.press("Enter");
   await expect(page.getByRole("heading", { level: 1, name: "Integrations" })).toBeVisible();

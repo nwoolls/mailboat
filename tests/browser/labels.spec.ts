@@ -525,6 +525,7 @@ test("a pointer that left a filtered list doesn't take the highlight once the li
   await expect(options.first()).toHaveAttribute("aria-selected", "true");
   // Out of the list, to where the third label was and will be.
   await page.mouse.move(parked.x + parked.width / 2, parked.y + 4, { steps: 5 });
+  // The field's own select all, which goes by the machine the test runs on.
   await page.keyboard.press("ControlOrMeta+a");
   await page.keyboard.press("Backspace");
   await expect(options).toHaveCount(5);

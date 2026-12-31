@@ -23,7 +23,7 @@ test("a template goes in at the cursor, as one undo step", async ({ page }) => {
   // The cursor between the two words.
   for (let i = 0; i < "after".length; i++) await page.keyboard.press("ArrowLeft");
 
-  await page.keyboard.press("ControlOrMeta+Shift+T");
+  await page.keyboard.press("Meta+Shift+T");
   const picker = page
     .getByRole("combobox", { name: "Find a template…" })
     .or(page.getByPlaceholder("Find a template…"));
@@ -36,7 +36,7 @@ test("a template goes in at the cursor, as one undo step", async ({ page }) => {
   const fill = page.getByRole("dialog", { name: "Thanks, will review" });
   await expect(fill).toBeVisible();
   await expect(fill.getByLabel("By")).toHaveValue(/^\d{4}-\d{2}-\d{2}$/);
-  await page.keyboard.press("ControlOrMeta+Enter");
+  await page.keyboard.press("Meta+Enter");
   await expect(fill).toHaveCount(0);
 
   // The template's first paragraph joins the text before the cursor, its
@@ -54,7 +54,7 @@ test("a template goes in at the cursor, as one undo step", async ({ page }) => {
     .toContain("template_used 3");
 
   // One undo takes the whole template out again.
-  await page.keyboard.press("ControlOrMeta+Z");
+  await page.keyboard.press("Meta+Z");
   await expect(editor).toHaveText("Before after");
 });
 
@@ -64,7 +64,7 @@ test("the picker works from the keyboard, and Esc goes back to the text", async 
   // wrapping to the last row scrolls the list, so WebKit's mouse move for
   // the row that slid under a still pointer selects that row instead.
   await page.mouse.move(0, 0);
-  await page.keyboard.press("ControlOrMeta+Shift+T");
+  await page.keyboard.press("Meta+Shift+T");
   const list = page.getByRole("listbox");
   await expect(list).toBeVisible();
   const selected = list.locator("[aria-selected=true]");
@@ -136,7 +136,7 @@ test("a long text becomes bullets, and the template fills the new message's peop
 test("⌘K starts a new message from a template", async ({ page }) => {
   await page.goto("/tests/browser/harness.html?mode=shell&rows=1");
   await expect(page.getByRole("option").first()).toBeVisible();
-  await page.keyboard.press("ControlOrMeta+K");
+  await page.keyboard.press("Meta+K");
   const palette = page.getByRole("dialog", { name: "Command palette" });
   await expect(palette).toBeVisible();
   await page.keyboard.type("change control");
@@ -148,7 +148,7 @@ test("⌘K starts a new message from a template", async ({ page }) => {
   await expect(fill).toBeVisible();
   await expect(fill).toContainText("To Change board · Cc Priya Raman");
   await fill.getByLabel("Rollback").fill("Restore the previous image");
-  await page.keyboard.press("ControlOrMeta+Enter");
+  await page.keyboard.press("Meta+Enter");
   await expect(fill).toHaveCount(0);
   await expect(card(page).locator("[data-address-line=to]")).toContainText("Change board");
   await expect(card(page).getByRole("textbox", { name: "Subject" })).toHaveText(
@@ -161,7 +161,7 @@ test("⌘K starts a new message from a template", async ({ page }) => {
 test("canceling Fill in after ⌘K leaves a blank message, and it stays closed", async ({ page }) => {
   await page.goto("/tests/browser/harness.html?mode=shell&rows=1");
   await expect(page.getByRole("option").first()).toBeVisible();
-  await page.keyboard.press("ControlOrMeta+K");
+  await page.keyboard.press("Meta+K");
   const palette = page.getByRole("dialog", { name: "Command palette" });
   await page.keyboard.type("change control");
   await expect(palette.getByRole("option", { selected: true })).toContainText("Change control");
@@ -189,7 +189,7 @@ type TemplatesWindow = {
 /** The app's start page, then ⌘K and the template whose name is `name`. */
 async function fromPalette(page: Page, name: string) {
   await expect(page.getByRole("option").first()).toBeVisible();
-  await page.keyboard.press("ControlOrMeta+K");
+  await page.keyboard.press("Meta+K");
   const palette = page.getByRole("dialog", { name: "Command palette" });
   await page.keyboard.type(name.toLowerCase());
   await expect(palette.getByRole("option", { selected: true })).toContainText(name);
@@ -216,7 +216,7 @@ test("Fill in after ⌘K keeps its template when the list is refreshed", async (
   await expect(fill.getByLabel("Rollback")).toHaveValue("Restore the previous image");
   await expect(message(page)).toHaveText("");
 
-  await page.keyboard.press("ControlOrMeta+Enter");
+  await page.keyboard.press("Meta+Enter");
   await expect(fill).toHaveCount(0);
   await expect(message(page)).toContainText("Rollback: Restore the previous image");
 });
@@ -558,7 +558,7 @@ test("the subject line types, pastes and sends as a text box did", async ({ page
   // The card's title follows it.
   await expect(card(page).getByRole("heading")).toHaveText("Lunch on Friday?");
   // Pasted lines stay on one line, words apart.
-  await page.keyboard.press("ControlOrMeta+A");
+  await page.keyboard.press("Meta+A");
   await page.evaluate(() => {
     const data = new DataTransfer();
     data.setData("text/plain", "Two\nlines");
@@ -691,7 +691,7 @@ test("Go to it leaves Send's other warnings on the line", async ({ page }) => {
     .click();
   await expect(message(page).locator("span[data-field]")).toHaveCount(1);
   await subjectLine(page).click();
-  await page.keyboard.press("ControlOrMeta+A");
+  await page.keyboard.press("Meta+A");
   await page.keyboard.press("Backspace");
   await card(page).getByRole("button", { name: "Send" }).click();
   const alert = card(page).getByRole("alert");
@@ -724,7 +724,7 @@ test("Send anyway asks again when the subject's field comes back", async ({ page
   // Undo brings the subject's field back: Send anyway was shown for a
   // message without it, so it asks again.
   await subjectLine(page).click();
-  await page.keyboard.press("ControlOrMeta+Z");
+  await page.keyboard.press("Meta+Z");
   await expect(subjectLine(page).locator(".template-field")).toHaveCount(1);
   await alert.getByRole("button", { name: "Send anyway" }).click();
   await expect(alert).toBeVisible();

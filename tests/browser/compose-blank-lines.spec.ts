@@ -155,7 +155,7 @@ test("turning the vacation responder on leaves a reply written in Gmail as it is
   await expect(editor).toBeFocused();
   await page.keyboard.insertText("x");
   await expect(discard).toBeVisible();
-  await page.keyboard.press("ControlOrMeta+z");
+  await page.keyboard.press("Meta+z");
   await expect(discard).toHaveCount(0);
   await page.keyboard.insertText("x");
   await discard.click();

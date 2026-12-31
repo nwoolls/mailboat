@@ -7,7 +7,8 @@ import { expect, test } from "@playwright/test";
  * elsewhere) open Cc and Bcc and put the focus there, and block quote
  * moved to Cmd+Shift+9 to free the Bcc key in the text.
  */
-const mod = process.platform === "darwin" ? "Meta" : "Control";
+// The page is the Mac's, whatever the tests run on.
+const mod = "Meta";
 
 test("Tab from To goes to the subject; the shortcuts open Cc and Bcc", async ({ page }) => {
   await page.goto("/tests/browser/harness.html?mode=card");

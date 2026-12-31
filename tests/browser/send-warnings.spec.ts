@@ -61,7 +61,7 @@ test("no subject and no file: one line, each fixed in turn, then it sends", asyn
 test("Send anyway sends without a subject", async ({ page }) => {
   const card = await newMessage(page);
   await write(page, "See you at noon.");
-  await page.keyboard.press("ControlOrMeta+Enter");
+  await page.keyboard.press("Meta+Enter");
   const line = card.getByRole("alert");
   await expect(line).toContainText("This message has no subject.");
   expect(await sent(page)).toBe(false);

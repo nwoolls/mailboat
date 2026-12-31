@@ -92,13 +92,13 @@ test("⌘Z undoes the newest, then the one before", async ({ page }) => {
   await expect(cards(page)).toHaveCount(2);
   await expect(page.locator("[data-toast] kbd")).toHaveCount(1);
   await expect(cards(page).last().locator("kbd")).toHaveCount(1);
-  await page.keyboard.press("ControlOrMeta+z");
+  await page.keyboard.press("Meta+z");
   await expect
     .poll(() => sent(page))
     .toEqual([`archived=true:${first}`, `archived=true:${second}`, `archived=false:${second}`]);
   // What the Undo says comes last, and the first archive's key is still there.
   expect(await messages(page)).toEqual(["Conversation archived", "Conversation moved to Inbox"]);
-  await page.keyboard.press("ControlOrMeta+z");
+  await page.keyboard.press("Meta+z");
   await expect.poll(async () => (await sent(page)).at(-1)).toBe(`archived=false:${first}`);
   expect(await messages(page)).toEqual(["Conversation moved to Inbox"]);
 });
@@ -115,7 +115,7 @@ test("Sending… keeps its Undo and its place through other actions, then says i
   await editor.click();
   await page.keyboard.insertText("The second option, please.");
   await holdTime(page);
-  await page.keyboard.press("ControlOrMeta+Enter");
+  await page.keyboard.press("Meta+Enter");
   const sending = card(page, "Sending…");
   await expect(sending).toBeVisible();
   const id = await sending.getAttribute("data-toast");
@@ -142,7 +142,7 @@ test("Undo of a send still works after another toast has come", async ({ page })
   await editor.click();
   await page.keyboard.insertText("The second option, please.");
   await holdTime(page);
-  await page.keyboard.press("ControlOrMeta+Enter");
+  await page.keyboard.press("Meta+Enter");
   await expect(card(page, "Sending…")).toBeVisible();
   await archive(page, 1);
   await card(page, "Sending…").getByRole("button", { name: "Undo", exact: true }).click();
@@ -170,7 +170,7 @@ test("a send that fails says so in view, not behind newer toasts", async ({ page
   await editor.click();
   await page.keyboard.insertText("The second option, please.");
   await holdTime(page);
-  await page.keyboard.press("ControlOrMeta+Enter");
+  await page.keyboard.press("Meta+Enter");
   await expect(card(page, "Sending…")).toBeVisible();
   await advance(page, 3000);
   for (let i = 0; i < 3; i++) await archive(page);
