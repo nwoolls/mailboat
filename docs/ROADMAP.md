@@ -7451,6 +7451,39 @@ the way, and one bug in the app caused flaky failures; all three are in
         failed run's trace wasn't kept, so the cause isn't known: keep it
         next time.
 
+- [x] The first test of each worker in CI: `account-options.spec.ts`,
+      "notifications turn off for one account, and dim when they're off for
+      all", and `account-queue.spec.ts`, "u after a mark-read on open
+      reaches Gmail after it, not before".
+      - 2026-12-30, CI on `main` after #643, the first run there with the
+        browser tests on Linux, part 1 of 4 ([run](https://github.com/nwoolls/mailboat/actions/runs/52879439474)):
+        both passed their 30 s limit. The traces show WebKit taking 28.8 s
+        to open its first page, in both workers at the same moment. The
+        same tests had passed on Linux in the pull request's two runs.
+      - Fixed 2026-12-30 (branch `flaky-linux-runners`): in CI, a page is
+        opened and closed before the first test, with no limit
+        (`tests/browser/warmUp.ts`). It logs how long that took.
+
+- [x] `templates.spec.ts`: "a template goes in at the cursor, as one undo
+      step".
+      - 2026-12-30, the same run, part 4 of 4: the template went in one
+        letter off ("Before aHi Recipient's first name,"). The test pressed
+        ← five times and then the picker's shortcut, all within 80 ms, and
+        the editor hadn't been told of the last ←.
+      - Fixed 2026-12-30 (branch `flaky-linux-runners`): the test waits
+        until the editor has been told (`tests/browser/cursor.ts`). With
+        that event 100 ms late, the old way failed and the new one passed.
+        `reader-keyboard.spec.ts`, "Enter back into the reply keeps the
+        cursor where it was", moved the cursor the same way and uses it too.
+
+- [x] `settings-toybox.spec.ts`: "a still picture is never seen moving: it
+      shows only once it has its frame".
+      - 2026-12-30, the same run, part 4 of 4: the Style picture was still
+        playing out of sight when the test's 5 s ended.
+      - Fixed 2026-12-30 (branch `flaky-linux-runners`): it gets 20 s. How
+        long the scene takes to reach its frame depends on how fast the
+        machine draws, which isn't what the test is about.
+
 ## Bug backlog
 
 *Bugs found in passing (started 2026-10-19 at the owner's request).

@@ -66,7 +66,9 @@ test("a still picture is never seen moving: it shows only once it has its frame"
   await page.goto(open);
   const style = page.getByRole("radiogroup", { name: "Style" }).locator("canvas").first();
   await expect(style).toHaveCSS("visibility", "hidden");
-  await expect(style).toHaveCSS("visibility", "visible", { timeout: 5000 });
+  // Its scene plays out of sight first, for longer on a slow machine
+  // (`untilStill`).
+  await expect(style).toHaveCSS("visibility", "visible", { timeout: 20_000 });
 });
 
 test("choosing another screensaver stops the last one where it is, without starting over", async ({
