@@ -677,6 +677,10 @@ On the Mac, closing the window keeps Mailboat running in the Dock, as Apple Mail
 
 By default the app checks for a new version at launch and about once a day (Settings, General can turn that off), and it never installs one by itself. The update notice's What's new shows the version's page in the app, with pictures. After an update the page shows once when the app starts, which you can turn off. Settings, General can switch to the Beta channel, for test versions first. The Mac app is one download for Intel and Apple silicon Macs; Intel Macs are supported until Apple stops their security updates. Linux has a `.deb`, an `.rpm` and an AppImage, each for x86-64 and Arm, and all three update themselves.
 
+### Feedback
+
+Give feedback on GitHub, in ⌘K and in the Mac's Help menu, opens a page in your browser where you can report a problem or ask for a feature.
+
 ### Open-source licenses
 
 **See the license of every package the app is built with.**
