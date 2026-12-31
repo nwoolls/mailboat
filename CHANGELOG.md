@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.7.0-beta.8
+
+### Fixes
+
+- On macOS and Linux, the app no longer crashes when another program opens its mail cache.
+- A conversation opens at its first unread email on a busy computer too. It could stay at the top instead.
+- Keys pressed in a dialog no longer act on the mail behind it. This could happen after you clicked a button that then went away.
+- On Windows, clicking a notification in the notification center opens its conversation.
+- On KDE, the window's title bar shows the app's icon.
+- Reactions line up with the text of an open email, and a very short email no longer has empty space under it.
+- When AI fills in a task or an event, it no longer puts its own instructions in the notes.
+- Error messages no longer start with internal wording such as "invalid input:".
+
 ## 0.7.0-beta.7
 
 ### New
