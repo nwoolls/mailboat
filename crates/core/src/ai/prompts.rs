@@ -424,12 +424,9 @@ fn days_from(written: Date) -> String {
     days.join(", ")
 }
 
-/// A task's title, due date and notes from the conversation's last email.
-/// `written` is the email's date.
-pub fn task_fields(thread: &ThreadText, written: Date, provider: AiProvider) -> Prompt {
-    // The request comes after the email, as in `reply_ideas`.
-    let mut input = context::render(thread, context::budget(provider).min(6_000));
-    input.push_str(&format!(
+/// What `task_fields` asks, after the email.
+fn task_request(written: Date) -> String {
+    format!(
         "\n\n---\n\nThe latest message was written on {}. The days from then on: {}.\n\n\
 Turn what the latest message above asks of me into one task for my to-do list. Answer with three lines:\n\
 Title: what I have to do, as a short command starting with a verb, in at most 10 words; if it asks nothing of me, the word none\n\
@@ -437,7 +434,15 @@ Due: only if the message names a day to do it by: the words it uses for that day
 Notes: one or two short sentences with the details I need to do it, such as amounts, places, names or numbers; otherwise the word none",
         day_name(written),
         days_from(written),
-    ));
+    )
+}
+
+/// A task's title, due date and notes from the conversation's last email.
+/// `written` is the email's date.
+pub fn task_fields(thread: &ThreadText, written: Date, provider: AiProvider) -> Prompt {
+    // The request comes after the email, as in `reply_ideas`.
+    let mut input = context::render(thread, context::budget(provider).min(6_000));
+    input.push_str(&task_request(written));
     Prompt {
         instructions: format!(
             "You turn an email into a to-do item for the person who received it. \
@@ -459,6 +464,8 @@ pub fn parse_task_fields(
     written: Date,
 ) -> TaskFields {
     let [title, due, notes] = labeled(answer, ["title", "due", "notes"]);
+    let own = |text: String| without_request(&text, &task_request(written), thread);
+    let (title, notes) = (title.and_then(own), notes.and_then(own));
     // Nothing to do, so nothing it says about it counts either.
     let Some(title) = title else {
         return TaskFields::default();
@@ -495,6 +502,33 @@ fn capitalized(text: &str) -> String {
     chars
         .next()
         .map_or_else(String::new, |c| c.to_uppercase().chain(chars).collect())
+}
+
+/// The text without the lines that repeat the request itself, as small models
+/// can when the email says little (the list of days, say). `None` if nothing
+/// is left. A line repeats it when six words in a row (all of them, in a line
+/// of four or five) are in the request and not in the emails. Fewer in a long
+/// line can be the model's own.
+fn without_request(text: &str, request: &str, thread: &ThreadText) -> Option<String> {
+    let request = plain_words(request);
+    let mut emails = plain_words(&thread.subject);
+    for m in &thread.messages {
+        emails.extend(plain_words(&m.text));
+    }
+    let has = |all: &[String], run: &[String]| all.windows(run.len()).any(|w| w == run);
+    let kept: Vec<&str> = text
+        .lines()
+        .filter(|line| {
+            let words = plain_words(line);
+            // Shorter ones ("What to bring") can be the model's own words.
+            let run = words.len().clamp(4, 6);
+            !words
+                .windows(run)
+                .any(|run| has(&request, run) && !has(&emails, run))
+        })
+        .collect();
+    let kept = kept.join("\n").trim().to_string();
+    (!kept.is_empty()).then_some(kept)
 }
 
 /// The parts of an answer written as "Label: text" lines, without those that
@@ -562,11 +596,9 @@ pub struct EventFields {
     pub notes: Option<String>,
 }
 
-/// An event's title, time, place and notes from the conversation's last
-/// email. `written` is the email's date.
-pub fn event_fields(thread: &ThreadText, written: Date, provider: AiProvider) -> Prompt {
-    let mut input = context::render(thread, context::budget(provider).min(6_000));
-    input.push_str(&format!(
+/// What `event_fields` asks, after the email.
+fn event_request(written: Date) -> String {
+    format!(
         "\n\n---\n\nThe latest message was written on {}. The days from then on: {}.\n\n\
 Turn the plan in the latest message above into one event for my calendar. Answer with six lines:\n\
 Title: what the event is, in at most 8 words, without its day or time\n\
@@ -577,7 +609,14 @@ Place: where it happens, exactly as the message has it; otherwise the word none\
 Notes: one to three short sentences with what is planned and what to bring or prepare; otherwise the word none",
         day_name(written),
         days_from(written),
-    ));
+    )
+}
+
+/// An event's title, time, place and notes from the conversation's last
+/// email. `written` is the email's date.
+pub fn event_fields(thread: &ThreadText, written: Date, provider: AiProvider) -> Prompt {
+    let mut input = context::render(thread, context::budget(provider).min(6_000));
+    input.push_str(&event_request(written));
     Prompt {
         instructions: format!(
             "You turn an email into a calendar event for the person who received it. \
@@ -600,6 +639,8 @@ pub fn parse_event_fields(
 ) -> EventFields {
     let [title, day, start, end, place, notes] =
         labeled(answer, ["title", "day", "start", "end", "place", "notes"]);
+    let own = |text: String| without_request(&text, &event_request(written), thread);
+    let (title, notes) = (title.and_then(own), notes.and_then(own));
     let email = thread
         .messages
         .last()
@@ -2460,6 +2501,50 @@ mod tests {
                 start: Some("10:00".into()),
                 ..Default::default()
             }
+        );
+    }
+
+    /// Seen on an email of one word and a signature: the prompt's list of
+    /// days, in the notes.
+    #[test]
+    fn a_field_that_repeats_the_request_is_left_out() {
+        let written = "2026-12-26".parse().unwrap();
+        let days = format!("The days from then on: {}.", days_from(written));
+        let short = "Lunch?\n\nJordan Park\nNorthwind Studio";
+        for copied in [
+            days.as_str(),
+            "Sunday 2026-12-27, Monday 2026-12-28",
+            "One to three short sentences with what is planned.",
+        ] {
+            let fields = event_from(short, &format!("Title: Lunch\nNotes: {copied}"));
+            assert_eq!(fields.title.as_deref(), Some("Lunch"));
+            assert_eq!(fields.notes, None, "{copied}");
+        }
+        // The rest of the notes stays.
+        let fields = event_from(
+            short,
+            &format!("Title: Lunch\nNotes: Lunch with Jordan.\n{days}"),
+        );
+        assert_eq!(fields.notes.as_deref(), Some("Lunch with Jordan."));
+        // Words the email has too are the email's.
+        let same = "Tell me what is planned and what to bring.";
+        let notes = |email: &str| event_from(email, &format!("Title: Trip\nNotes: {same}")).notes;
+        assert_eq!(notes(same).as_deref(), Some(same));
+        assert_eq!(notes(short), None);
+
+        let task = |notes: &str| {
+            parse_task_fields(
+                &format!("Title: Answer Jordan\nDue: none\nNotes: {notes}"),
+                &thread_of(short),
+                written,
+                written,
+            )
+        };
+        assert_eq!(task(&days).title.as_deref(), Some("Answer Jordan"));
+        assert_eq!(task(&days).notes, None);
+        assert_eq!(
+            task("Jordan asks about lunch.").notes.as_deref(),
+            Some("Jordan asks about lunch.")
         );
     }
 
