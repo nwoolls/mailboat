@@ -2,12 +2,12 @@
 # Everything (`bun run check`); AGENTS.md says when it's needed. The web and
 # Rust checks
 # run side by side (they print in turn when both are done), then the browser
-# tests on 4 workers. The browser tests never run beside a Rust build: their
+# tests, on one worker per performance core. The browser tests never run beside a Rust build: their
 # timing tests fail more often on a busy Mac (docs/ROADMAP.md → Flaky
-# tests). For a while they ran on 2, after 4 workers or more often crashed
-# the owner's Mac's window server; the crashes came from the traces'
-# screenshots, now off outside CI (playwright.config.ts), and the owner put
-# 4 back (2026-12-06).
+# tests). For a while they ran on 2, then 4, after more often crashed the
+# owner's Mac's window server; the crashes came from the traces' screenshots,
+# now off outside CI (playwright.config.ts), and the owner lifted the limit
+# (2026-12-31).
 #
 # On macOS, Rust keeps every build's object files in target/debug/deps for
 # debug info and never removes the old ones, a few thousand per rebuild.
@@ -86,6 +86,9 @@ if [ "$web_status" -ne 0 ] || [ "$rust_status" -ne 0 ]; then
   exit 1
 fi
 
-echo "check: browser tests, 4 workers"
-bun run test:browser --workers=4 || exit 1
+# Apple's performance cores; elsewhere, half of what the system counts.
+workers=$(sysctl -n hw.perflevel0.physicalcpu 2>/dev/null) ||
+  workers=$((($(getconf _NPROCESSORS_ONLN) + 1) / 2))
+echo "check: browser tests, workers: $workers"
+bun run test:browser --workers="$workers" || exit 1
 echo "check: passed"
