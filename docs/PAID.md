@@ -134,22 +134,24 @@ people already using the free route.
   them: the app keeps the latest time it has seen.)*
 - A 14-day free trial, with no card asked for. A trial's key ends when the
   trial does. The app then stops accepting it, as with an expired
-  subscription. (Not seen on Freemius yet: see Moving to Freemius.)
+  subscription.
 - Free licenses for the owner, friends and testers are 100% discount codes
   on the normal checkout ("forever" for a subscription), so they get the
   same kind of key as everyone else and the app needs no special path. In
   Polar's sandbox (2026-12-16), a 100% "forever" code on the monthly plan
   issued a license key at checkout, during the trial and with no card asked
-  for, and the app's license code activated and checked it. Still to see on
-  Freemius: that such a code gives a key that lasts. In the real store, each
-  person gets a code of their own that works once (owner, 2026-12-25).
+  for, and the app's license code activated and checked it. On Freemius
+  (2026-12-31), a 100% code that also covers renewals asked for no card and
+  gave a license with no end date. In the real store, each person gets a code
+  of their own that works once (owner, 2026-12-25), which Freemius's
+  redemption limit does.
 
 ### When a subscription ends
 
 - An ended subscription (canceled on Freemius's site, a failed payment, or a
   trial that ran out) takes the same path once the 7 days are over: the app
-  stops using the paid client for every account. (What Freemius says in each
-  case is still to be tried: see Moving to Freemius.)
+  stops using the paid client for every account. What Freemius says in each
+  case is under Moving to Freemius.
 - Mail already downloaded stays readable and searchable. Syncing and
   sending through Gmail pause; an account set to send through its own mail
   server (SMTP) still sends that way, since that doesn't use the paid
@@ -187,8 +189,26 @@ people already using the free route.
   that has opened the portal, a line under the buttons (and in Settings →
   Subscription) offers Subscribe again, which opens the checkout and the key
   field (owner's choice from a mockup, 2026-12-25).)*
+- *(Built 2026-12-31, with Freemius: Renew asks Freemius about the license
+  first. If the license has reached its end, Renew opens the checkout for that
+  license, without the trial. Once that is paid, the same key and activation
+  work again (seen in the sandbox the same day). If Freemius says the license
+  is good, nothing opens and sync goes on. In every other case it opens the
+  portal, and only then offers Subscribe again: Freemius gives the same "no"
+  for a computer that was removed in the portal, whose subscription may still
+  be running, and paying again would charge twice. The link has the license
+  key in it, since Freemius takes it that way, so the key ends up in the
+  browser's history.)*
+- *(Built 2026-12-31: the app's checkout links carry `cart=false`, which turns
+  off Freemius's emails to people who leave the checkout unfinished. The
+  dashboard has no switch for them. The website's links will need it too. Not
+  tried yet: Freemius shows no checkout, not even a test one, until it has
+  verified the account.)*
 - One free trial per customer: the real store has to refuse a second one
-  (owner, 2026-12-25; how Freemius does it is still to see). *(Tried the
+  (owner, 2026-12-25). Freemius doesn't: in its sandbox (2026-12-31), the same
+  email address got another trial, with a card and without one. Its docs and
+  dashboard show no setting for this that works for apps. We have asked
+  Freemius, and what to do if there is none is still to be decided. *(Tried the
   same day in Polar's sandbox, which has a **prevent trial abuse** setting.
   With the setting off, a new checkout with the same email address gave
   another free trial. With it on, the checkout still offered the trial until
@@ -196,6 +216,20 @@ people already using the free route.
   an address that already has a running trial or subscription.)*
   *(2026-12-26: in the sandbox, an address that differed only in the part
   after a "+" seemed to count as the same customer.)*
+
+### Support
+
+- *(Owner, 2026-12-31; built the same day.)* People with a subscription can
+  email us about anything, a request included, without a GitHub account. The
+  Mac's Help menu and ⌘K have "Email us", which starts a new message to the
+  support address with the app's version and the system filled in, for the
+  person to see and delete.
+- Everyone has "Give feedback on GitHub" there, for problems and requests.
+- "Email us" is there only while the license works, since sending is paused
+  once a subscription has ended. Settings → Subscription shows the address at
+  all times on the paid route, and on the free route while there's a license
+  on the computer.
+- The app gives no reply time.
 
 ### Privacy
 
@@ -368,24 +402,72 @@ What remains:
 - If Freemius's answer to an activation is lost, or the app stops or can't
   save it, a place is taken that the app can't find. Delete all data without
   a connection, or never opening the app again, can also leave one taken.
-  Freemius's help says that customers can remove a computer in its
-  portal. How it names each computer there is still to be seen.
+  Customers can free it in Freemius's portal (seen in the sandbox,
+  2026-12-31), but the portal shows each computer only by its kind ("Mac"), a
+  number and a date. Someone with several of a kind may not know which one to
+  remove. Deactivating the license there frees every place, and each
+  computer then has to enter the key again.
 - While Freemius can't be reached, someone new can't start on the paid route.
   They can try again later or use the free one.
 
-Still to see in the sandbox:
+Tried in the sandbox on 2026-12-31. The app reads each of these answers
+correctly:
 
-- what a key says after its subscription is canceled, refunded, or misses a
-  payment, and at the end of a trial and of a paid period
-- how someone pays once a trial has ended, and whether their key stays the
-  same (it decides whether the banner's Renew on Freemius leads anywhere)
-- whether a 100% discount code gives a key that lasts
-- whether a second trial is refused for the same customer
-- what the customer portal shows, how to cancel there, and whether someone can
-  tell their computers apart and remove one
+| What happened | What the key does |
+|---|---|
+| A trial or a paid period reached its end | Freemius still answers, with an end date in the past. A new computer is refused (`license_expired`) |
+| The subscription was canceled | The key works until the end of the period already paid for |
+| The license itself was canceled, or the computer was removed | A clear no, the same one for both (`invalid_license_key`) |
+| A payment was refunded | Nothing changes, unless the refund is made with the choice to expire or cancel the license |
+| Someone paid again through a link with their key in it (`license_key=`) | The same key and the same activation work again, after a trial and after a paid period |
+| A 100% code was used | The license has no end date (`expiration` is `null`) |
 
-Before the first paid beta: give the store a support address of its own,
-since Freemius shows it to customers.
+What the customer portal offers:
+
+- Canceling a subscription, and freeing one computer or all of them.
+- Renew, after a subscription was canceled. It opens a checkout for the same
+  license.
+- No way to pay during a trial. After a trial there is no Renew either, only
+  an "Upgrade to" menu behind an arrow on the Licenses page. This is why the
+  app's own Renew opens the checkout for the license.
+
+Still open:
+
+- **A failed renewal.** The sandbox can't force one. Freemius's docs say that
+  it tries again 1 day later, then 3 days after that, then 5 days after that.
+  If the last try fails, it cancels the subscription and the license. It
+  emails the customer after each failure, with a link to the checkout. The
+  app would then get the same no as for a removed computer, so Renew would
+  open the portal first.
+- **A second trial** for the same customer (see When a subscription ends).
+- **The checkout links with `cart=false` and `license_key=` that the app now
+  makes.** The sandbox's checkout worked for the tries above, but later the
+  same day Freemius stopped showing any checkout until it has verified the
+  account. Verification has been asked for.
+
+#### The store's dashboard
+
+Set up on 2026-12-31. Prices and plans are the owner's to change, and the
+secret key stays on its page in the dashboard: the app never needs it.
+
+- The store and the product link to the website, and the product to its
+  terms. The terms need their subscription text before anyone pays (see The
+  website and legal).
+- All of the store's emails give the support address as the sender. They
+  come from Freemius's own mail server.
+- The checkout calls each place a "Device" and shows the app's icon.
+- The emails after a trial, a subscription and a free license starts have a
+  "How to start" section: install the app, then paste the key when it asks
+  for one, or in Settings → Subscription.
+- Emails asking for a review are off. Emails about an unfinished checkout
+  can't be turned off there, so the app's checkout links have `cart=false`,
+  and the website's will need it too.
+- Not used: the affiliate program, webhooks, and sending from our own domain.
+
+Fields save when you leave them, except on the product's Information page,
+which has an Update button. Asking for verification pauses live sales until
+it's approved. Tell Freemius before anything we answered on the verification
+form changes, such as the AI providers the app offers.
 
 ### Changing the store
 
@@ -452,9 +534,8 @@ old one in one of the two.
 
 ## Open questions
 
-- Whether a fully discounted "forever" subscription keeps its license key
-  once the trial ends. Polar's sandbox issued one (2026-12-16); this hasn't
-  been tried on Freemius yet.
+- How to keep to one free trial per customer, since Freemius doesn't (see
+  When a subscription ends).
 - What's new's own open questions (its roadmap item lists them).
 
 ## Sources

@@ -2,6 +2,7 @@ import { useIsMutating } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import type { LicenseInfo, LicensePrice } from "../../../platform/tauri/bindings";
 import { STORE_NAME } from "../../../platform/tauri/bindings";
+import { SUPPORT_EMAIL } from "../../../shared/lib/brand";
 import { IS_MAC } from "../../../shared/lib/platform";
 import {
   ACTIVATE_LICENSE,
@@ -21,7 +22,7 @@ import {
   licenseStatus,
   subscriptionRoute,
 } from "../model/license";
-import { openStore, SubscribeAgain } from "./SubscribeAgain";
+import { openStore, renew, SubscribeAgain } from "./SubscribeAgain";
 import { SwitchRoute } from "./SwitchRoute";
 
 // The status dot: green while the license holds, amber while it's ending.
@@ -86,6 +87,7 @@ export function SubscriptionSection({
               <Button onClick={() => setSwitching({ to: "own" })}>Switch…</Button>
             </Row>
           </Group>
+          <ContactGroup />
         </>
       ) : (
         <>
@@ -101,6 +103,7 @@ export function SubscriptionSection({
             <>
               <LicenseGroup info={info} />
               <ComputerGroup limit={info.deviceLimit} />
+              <ContactGroup />
             </>
           )}
         </>
@@ -186,7 +189,7 @@ function LicenseGroup({
   // accepted, Cancel, or leaving Subscription, even if a check meanwhile
   // says the old license still works.
   const keyField = entering || keyWanted;
-  // "Renew" opened the store's page, and the license still needs it. With
+  // "Renew" opened the store's portal, and the license still needs it. With
   // no license here (this computer was removed meanwhile), nothing says so.
   const [renewing, setRenewing] = useState(false);
   const renewable = status.needsKey && info.state !== "none";
@@ -209,13 +212,7 @@ function LicenseGroup({
               <>
                 {/* With no license here, Plan and billing opens the store. */}
                 {info.portal && renewable && (
-                  <Button
-                    onClick={() =>
-                      void openStore("portal").then((opened) => {
-                        if (opened) setRenewing(true);
-                      })
-                    }
-                  >
+                  <Button onClick={() => renew((what) => what && setRenewing(what === "portal"))}>
                     Renew on {STORE_NAME}
                   </Button>
                 )}
@@ -323,6 +320,18 @@ function KeyRow({
         </p>
       )}
     </form>
+  );
+}
+
+/**
+ * Where to write to us, to copy: once a subscription has ended,
+ * sending is paused, so Help → Email us isn't there.
+ */
+function ContactGroup() {
+  return (
+    <Group title="Contact us">
+      <Row label="Email" description={<span className="selectable">{SUPPORT_EMAIL}</span>} />
+    </Group>
   );
 }
 

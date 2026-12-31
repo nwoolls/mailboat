@@ -13,5 +13,11 @@ export const APP_NAME: string = brand.name;
  */
 export const REPOSITORY: string = brand.repository;
 
+/** Where anyone can report a problem or ask for a change (needs a GitHub account). */
+export const ISSUES_PAGE: string = `${brand.repository}/issues/new/choose`;
+
+/** Where people with a subscription can write to us. */
+export const SUPPORT_EMAIL: string = brand.support;
+
 /** Where the newest version can be downloaded by hand. */
 export const DOWNLOAD_PAGE: string = `${brand.website}/#download`;

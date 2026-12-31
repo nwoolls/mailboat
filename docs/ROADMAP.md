@@ -4146,10 +4146,14 @@ accounts on both routes in one app), `docs/PAID.md` is newer.*
       email. Where other items in this milestone name Polar, read Freemius,
       except in notes on what was tried in Polar's sandbox. *(2026-12-30:
       built, and the license code ran against Freemius's sandbox with a
-      trial's key and a paid one. Left: what a key says after a cancellation,
-      a refund, a failed payment and a trial's end, a 100% code, a second
-      trial and the customer portal (`docs/PAID.md` → Moving to Freemius),
-      then trying the whole route in the app)*
+      trial's key and a paid one)* *(2026-12-31: cancellation, refund, the end
+      of a trial and of a paid period, paying again, a 100% code and the
+      customer portal tried in the sandbox, and the store's dashboard set up
+      (`docs/PAID.md` → Moving to Freemius). Left: trying the whole route in
+      the app)*
+- [ ] One free trial per customer: Freemius gives the same customer another
+      one. Decide what to do once it has answered whether it can refuse
+      *(found 2026-12-31; `docs/PAID.md` → When a subscription ends)*
 - [x] Keep what is specific to Polar in one module, so the store can be
       replaced if Polar can't be used *(owner, 2026-12-28)*. Nothing changes
       on screen. What a move to another store still takes is in
@@ -4272,6 +4276,15 @@ accounts on both routes in one app), `docs/PAID.md` is newer.*
       which people do on both routes. "Verified by Google" is gone from the
       picker and the sign-out tip. The setup steps keep "credentials", the
       word on Google's own pages. The README, terms and policy follow.
+- [x] Renew opens the checkout for the person's own license once it has
+      ended, not the portal, and the app's checkout links turn off Freemius's
+      emails about unfinished checkouts *(2026-12-31; details in
+      `docs/PAID.md` → When a subscription ends)*
+- [ ] Try the renewal and checkout links once Freemius has verified the
+      account, which it needs before it shows any checkout. Verification
+      has been asked for
+- [x] A subscription comes with a way to email us, in the Help menu, ⌘K and
+      Settings → Subscription *(owner, 2026-12-31; `docs/PAID.md` → Support)*
 - [ ] Website: today's message stays (free with your own Google Cloud
       project, same drawbacks); the paid option beside it, not the
       headline
@@ -7501,6 +7514,25 @@ the way, and one bug in the app caused flaky failures; all three are in
       - Fixed 2026-12-30 (#646). It pressed `u` before opening had marked
         the conversation read, as the test before it in the file did until
         2026-12-14 (above). It now waits for that first mark too.
+
+- [x] `mark-read.spec.ts`: "reopening a conversation left unread with u marks
+      it read again".
+      - 2026-12-31, CI on #656 (the paid option's Renew button, nothing about
+        marking read), part 2 of 4
+        ([run](https://github.com/nwoolls/mailboat/actions/runs/52927246512)):
+        two marks read (`threads_set_read:3:true` twice). The full check had
+        passed on the same commit locally.
+      - 2026-12-31, CI on #657 (the Help menu), part 2 of 4
+        ([run](https://github.com/nwoolls/mailboat/actions/runs/52932420212)),
+        before it had the fix below: the same error in "reopened while the
+        next conversation loads, the last one shown isn't marked read".
+      - Fixed 2026-12-31 (branch `flaky-mark-read-reopen`), in the test. The
+        two fixes above waited until the mark was sent, but `u` goes by what
+        the row shows, and the row is drawn a moment later. Every `u` in the
+        file now waits until the row no longer says unread. With the row's
+        drawing held back 1.5 s, the old test failed 5 of 5 with CI's error,
+        and the new one passed 5 of 5. The file passed 60 of 60 (10 repeats,
+        8 workers) and 6 of 6 on the slowed page.
 
 ## Bug backlog
 
@@ -14992,6 +15024,7 @@ Releasing).*
       website, the README and the trailers follow with the release docs.
 - [ ] Release docs: website, policy, `docs/FEATURES.md` and pictures for
       0.7.0, in one draft pull request merged after the release
+      - Give feedback on GitHub: a `docs/FEATURES.md` line. No picture.
       - What's new: the 0.7.0 page (`website/whats-new/0.7.0/`) isn't part
         of this pull request. Each beta's release session updates it, with
         pictures and loops taken in demo mode, and this pull request reuses
@@ -15470,6 +15503,15 @@ shouldn't wait for one, it moves out again, with a note.*
       has a count. With several accounts, the row's tooltip names the one a
       search is for, and on a search with a cloud it says why there's no
       count. A screen reader hears the same as before.
+
+- [x] A way to reach us from the app *(owner, 2026-12-31)*: "Give feedback on
+      GitHub" in the Mac's Help menu and ⌘K, for problems and requests. With a
+      subscription there's also "Email us" (`docs/PAID.md` → Support), hidden
+      until the paid option ships.
+      Permission: none. Effort: low
+      Built on 2026-12-31. The issue forms now list Linux.
+      Not in the demo by default: "Email us" needs a license there
+      (`docs/DEVELOPMENT.md` → Demo mode).
 
 ## 1.0.0
 
@@ -16152,6 +16194,11 @@ owner has published 1.0.0 (`docs/DEVELOPMENT.md` → Releasing).*
         workers, beside another session's browser tests, made no captures
         in any of its 8 browser processes, and the system's IOSurfaces
         went back down after it.
+      - One worker per performance core since 2026-12-31 (owner; branch
+        `browser-workers-cores`), which is 8 on the owner's Mac. A quarter
+        of the suite passed on 4, 6 and 8 workers, with no pile-up of
+        IOSurfaces at any of them.
+        The whole suite took 3.7 minutes on 8, and 5.9 on 4.
 - [x] `labels.spec.ts`: "opened at a right-click low in the list, the label
       picker stays inside a shorter window".
       - 2026-12-08, local: two repeated runs of the whole browser suite on

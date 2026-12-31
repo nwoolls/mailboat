@@ -39,6 +39,52 @@ How the owner and the writing agent use it:
   collide on their fixed port (this happened in the Milestone 16 reviews).
   Reviewers run no browser tests: say so in the prompt.
 
+## Running the reviewers yourself
+
+The writing agent can run the reviewers through the `codex` and `grok`
+command-line tools, so the owner doesn't have to copy prompts and reviews
+(owner, 2026-12-30). The owner approves each run first: how many reviewers,
+and which models. A retry or another round needs a new OK.
+
+Which reviewers to suggest (owner, 2026-12-31):
+
+- When the change calls for two: Grok, and Codex at medium effort.
+- A small, well-tested change: Grok alone, or Codex at medium effort.
+- Codex at high effort uses much more of the plan's allowance. Suggest it
+  only when the change needs it, such as one to sign-in, stored data, or
+  sending and deleting mail, and say why.
+
+Steps:
+
+1. Commit the branch. Make a detached worktree for each reviewer
+   (`git worktree add --detach /private/tmp/review-<topic> <branch>`) and run
+   `bun install --frozen-lockfile` in it. When Rust changed, copy the build
+   folder too (`cp -cR <branch's folder>/target <worktree>/target`), so the
+   reviewer doesn't build from nothing.
+2. Fill in the prompt below and save it outside the repository. Replace its
+   "work in your own copy" section with one that says the reviewer is already
+   in its own copy, and must not make or remove worktrees or touch any other
+   folder.
+3. Run the reviewers in the background:
+
+   ```sh
+   codex exec --ignore-user-config -m gpt-6.1-sol --effort medium \
+     -s workspace-write --web-search cached --no-subagents \
+     -C <worktree> -o <review>.md - < <prompt>.md
+
+   # from inside the worktree; the review is the JSON's "text"
+   grok --prompt-file <prompt>.md -m grok-4.5 --effort medium \
+     --sandbox read-only --always-approve --no-memory --no-subagents \
+     --disable-web-search --output-format json > <review>.json
+   ```
+
+   Keep both sandboxes on. Codex's blocks local servers, so the Rust tests
+   that use `wiremock` fail there: say so in the prompt. Grok's
+   has let the Rust and web tests run.
+4. Check every finding as above. Tell the owner each one, what was done about
+   it, and where the full review is saved.
+5. Remove the worktrees you made.
+
 ## The prompt
 
 ````text

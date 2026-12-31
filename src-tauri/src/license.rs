@@ -387,6 +387,71 @@ pub async fn license_deactivate(
     Ok(info(&state.db)?)
 }
 
+/// What pressing Renew opened (`license_renew`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum RenewOpened {
+    /// The checkout for this computer's own license.
+    Checkout,
+    /// The customer portal, where the person can see what is there to renew.
+    Portal,
+    /// Nothing: the store says the license is good again.
+    Nothing,
+}
+
+/// How long Renew waits for the store before it opens the portal instead.
+const RENEW_WAIT: Duration = Duration::from_secs(5);
+
+/// Opens where the license is renewed, asking the store first
+/// (`mail_core::license::renewal`): the checkout for this license once it has
+/// ended, otherwise the portal. The demo opens nothing and says the portal, so
+/// that Subscribe again can be seen there.
+#[tauri::command]
+#[specta::specta]
+pub async fn license_renew(app: AppHandle, state: State<'_, AppState>) -> CmdResult<RenewOpened> {
+    use license::Renewal;
+    if state.demo_license.is_some() {
+        return Ok(RenewOpened::Portal);
+    }
+    let endpoint = Endpoint::built_in().ok_or_else(unavailable)?;
+    let http = pinned::client()?;
+    let asked = license::renewal(
+        &state.db,
+        state.secrets.as_ref(),
+        &http,
+        &endpoint,
+        license::checkout_page(),
+    );
+    let to = match tokio::time::timeout(RENEW_WAIT, asked).await {
+        Ok(Ok(to)) => to,
+        // The portal needs nothing from here.
+        Ok(Err(_)) | Err(_) => Renewal::Portal,
+    };
+    publish(&app, &state.db, true);
+    match to {
+        Renewal::NotNeeded => {
+            state.sync_paid_accounts();
+            Ok(RenewOpened::Nothing)
+        }
+        Renewal::Checkout(link) => {
+            open_page(&link)?;
+            Ok(RenewOpened::Checkout)
+        }
+        Renewal::Portal => {
+            open_page(license::portal_page().ok_or_else(unavailable)?)?;
+            Ok(RenewOpened::Portal)
+        }
+    }
+}
+
+/// Opens `link` in the browser and notes when. The system's reason for a
+/// failure is dropped: it can repeat the link, which can hold the key.
+fn open_page(link: &str) -> mail_core::Result<()> {
+    open::that_detached(link).map_err(|_| CoreError::Other("could not open the browser".into()))?;
+    *STORE_OPENED.lock().unwrap() = Some(Instant::now());
+    Ok(())
+}
+
 /// Opens one of the store's pages in the browser: only the address this build
 /// was made with, never one from the window. The demo opens nothing.
 #[tauri::command]
@@ -395,15 +460,12 @@ pub fn license_open(state: State<'_, AppState>, page: StorePage) -> CmdResult<()
     if state.demo_license.is_some() {
         return Ok(());
     }
-    let url = match page {
-        StorePage::Checkout => license::checkout_page(),
-        StorePage::Portal => license::portal_page(),
+    let link = match page {
+        StorePage::Checkout => license::checkout_link(),
+        StorePage::Portal => license::portal_page().map(Into::into),
     }
     .ok_or_else(unavailable)?;
-    open::that_detached(url)
-        .map_err(|e| CoreError::Other(format!("could not open the browser: {e}")))?;
-    *STORE_OPENED.lock().unwrap() = Some(Instant::now());
-    Ok(())
+    Ok(open_page(&link)?)
 }
 
 /// Switches the app to the other route (docs/PAID.md → Switching route):

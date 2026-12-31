@@ -118,12 +118,11 @@ struct FailureCode {
 
 /// The codes that say a check's key isn't accepted on this computer. A
 /// computer removed from the license is told that its key is invalid.
-const NO: [&str; 5] = [
+const NO: [&str; 4] = [
     "invalid_license_key",
     "license_not_found",
     "install_not_found",
     "invalid_uid",
-    ENDED,
 ];
 
 /// The codes that say Freemius doesn't know the key being activated.
@@ -139,6 +138,38 @@ const ENDED: &str = "license_expired";
 
 /// The code when every computer the license allows is taken.
 const TAKEN: &str = "license_utilized";
+
+/// `page` (a checkout address) with `add` in its query, in place of what it
+/// has by those names and of what `drop` names.
+fn with_query(page: &str, drop: &[&str], add: &[(&str, &str)]) -> Option<String> {
+    let mut link = url::Url::parse(page).ok()?;
+    let kept: Vec<(String, String)> = link
+        .query_pairs()
+        .filter(|(name, _)| !drop.contains(&&**name) && add.iter().all(|(n, _)| n != name))
+        .map(|(name, value)| (name.into_owned(), value.into_owned()))
+        .collect();
+    link.query_pairs_mut()
+        .clear()
+        .extend_pairs(kept)
+        .extend_pairs(add);
+    Some(link.into())
+}
+
+/// Turns off Freemius's emails to people who leave the checkout unfinished,
+/// which only the link can do.
+const NO_REMINDERS: (&str, &str) = ("cart", "false");
+
+/// The link that opens the checkout `page`.
+pub fn checkout_link(page: &str) -> Option<String> {
+    with_query(page, &[], &[NO_REMINDERS])
+}
+
+/// The link that pays again for the license with `key`, on the checkout
+/// `page`: without the page's trial. The key is in the address, which is how
+/// Freemius takes it, so never log or show this.
+pub fn renewal_link(page: &str, key: &str) -> Option<String> {
+    with_query(page, &["trial"], &[NO_REMINDERS, ("license_key", key)])
+}
 
 fn url(endpoint: &Endpoint, path: &str) -> String {
     format!(
@@ -213,6 +244,7 @@ pub async fn validate(
     let status = response.status().as_u16();
     if status != 200 {
         return match refusal(response).await {
+            Some(code) if code == ENDED => Ok(Answer::Expired),
             Some(code) if NO.contains(&code.as_str()) => Ok(Answer::Refused),
             _ => Err(unexpected(status)),
         };
@@ -221,7 +253,8 @@ pub async fn validate(
     let license: License = response.json().await.map_err(|_| unexpected(200))?;
     Ok(match is_valid(&license, now) {
         None => return Err(unexpected(200)),
-        Some(false) => Answer::Refused,
+        Some(false) if license.is_cancelled => Answer::Refused,
+        Some(false) => Answer::Expired,
         Some(true) => Answer::Granted(Granted {
             display_key: display_key(key),
             // Not in Freemius's answer.
@@ -346,6 +379,27 @@ mod tests {
         assert!(read(r#"{"expiration": null, "is_cancelled": false}"#));
         assert!(!read(r#"{"is_cancelled": false}"#));
         assert!(!read(r#"{"expiration": null}"#));
+    }
+
+    #[test]
+    fn checkout_links_send_no_reminders_and_a_renewal_has_the_key_and_no_trial() {
+        let page = "https://checkout.example/app/1000/plan/1/?sandbox=true&trial=free";
+        assert_eq!(
+            checkout_link(page).unwrap(),
+            "https://checkout.example/app/1000/plan/1/?sandbox=true&trial=free&cart=false"
+        );
+        // A key can have any punctuation, none of which may end its part.
+        assert_eq!(
+            renewal_link(page, "sk_a&trial=free#+%?b").unwrap(),
+            "https://checkout.example/app/1000/plan/1/?sandbox=true&cart=false\
+             &license_key=sk_a%26trial%3Dfree%23%2B%25%3Fb"
+        );
+        // Never twice, whatever the page already has.
+        assert_eq!(
+            checkout_link("https://checkout.example/1/?cart=true").unwrap(),
+            "https://checkout.example/1/?cart=false"
+        );
+        assert_eq!(checkout_link("not an address"), None);
     }
 
     #[test]

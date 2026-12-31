@@ -12,7 +12,7 @@ body:
     id: os
     attributes:
       label: System
-      options: [macOS, Windows]
+      options: [macOS, Windows, Linux]
     validations: { required: true }
   - type: textarea
     id: steps

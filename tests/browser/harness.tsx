@@ -1207,6 +1207,21 @@ const answer = (cmd: string, args: unknown): unknown => {
       for (const a of shellAccounts()) movingIds.add(a.id);
       return shellAccounts();
     }
+    case "license_renew": {
+      record("license_renew");
+      if (onboardingParams.get("browser") === "0")
+        return Promise.reject({ kind: "other", message: "could not open the browser" });
+      // `&renew=checkout`: the license has ended, so its own checkout opens.
+      // `&renew=nothing`: the store says it's good again. Otherwise the portal.
+      // `&renew=held`: the portal, once the test calls `__releaseRenew()`.
+      const renew = onboardingParams.get("renew") ?? "portal";
+      if (renew === "held")
+        return new Promise((done) => {
+          (window as unknown as { __releaseRenew: () => void }).__releaseRenew = () =>
+            done("portal");
+        });
+      return renew;
+    }
     case "license_open":
       record(`license_open:${String((args as { page: string }).page)}`);
       // `&browser=0`: the browser can't be opened.
@@ -1487,6 +1502,9 @@ const answer = (cmd: string, args: unknown): unknown => {
             signature: "<p>Alex Rivera, Northwind</p>",
           },
         ];
+      // `&workAddress=1` (with `&accounts=2`): the second account's address too.
+      if (onboardingParams.has("workAddress"))
+        return [identity, { ...identity, accountId: workAccount.id, email: workAccount.email }];
       // `&ownServer`: the address sends through a mail server of its own.
       return [
         {

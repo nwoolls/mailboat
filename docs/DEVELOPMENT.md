@@ -173,7 +173,9 @@ finish. Once a key is in, Settings → Subscription shows the license, and
 `MAILBOAT_DEMO_PAID=ended bun run demo` starts with the demo's accounts on
 the paid route and the subscription ended, so their sync is paused and the
 banner above the mail shows. A key entered from the banner's Enter a key (any
-key the demo's stand-in for Freemius accepts) brings the sync back.
+key the demo's stand-in for Freemius accepts) brings the sync back, and puts
+Email us in the Help menu and ⌘K. Renew opens nothing in the demo, but shows
+the line with Subscribe again.
 
 `MAILBOAT_DEMO_PAID=update bun run demo` starts as a copy whose built-in
 secret was turned off (docs/PAID.md → Rotating the secret): the "update is
@@ -356,7 +358,8 @@ has the rest.
 
 `bun run check` (`scripts/check.sh`) runs the web checks and the Rust checks
 side by side and prints each one's output when both are done, then runs the
-browser tests on 4 workers. The browser tests never run beside a Rust build,
+browser tests, on one worker per performance core (off a Mac, half the
+processors). The browser tests never run beside a Rust build,
 since their timing tests fail more often on a busy Mac. If
 `target/debug/deps` holds more than 200,000 files, it runs `cargo clean`
 first: on macOS, Rust leaves a few thousand object files there with every
@@ -442,11 +445,11 @@ tests:
 2. Work in a separate worktree (`git worktree add`), branched from `main`
    when the test and the code it covers are on `main`.
 3. Try to make it fail: `--repeat-each=20`, then the slowed page
-   (`bun run test:browser:slow`), then `--workers=4`, then with the
+   (`bun run test:browser:slow`), then `--workers=8`, then with the
    machine busy. For the last, run `gitleaks git` on the repository in a
-   loop beside the tests, with no more than 4 workers and loops in total;
-   ask the owner before starting it. Runs with more, one per core, crashed
-   the owner's Mac (2026-12-02).
+   loop beside the tests, with no more workers and loops in total than the
+   Mac has performance cores (`sysctl -n hw.perflevel0.physicalcpu`); ask the
+   owner before starting it.
 4. If it still passes, force the timing instead of waiting for luck. A
    throwaway spec that sweeps the suspect delay (when a stall starts and
    how long it lasts, a pause before a check) and prints the result of
@@ -463,7 +466,7 @@ tests:
    it fails with its own message instead of the test's timeout.
 6. Make the test fail without the fix (a longer stall, a held answer), so
    it no longer needs a slow runner to catch the problem. Then run it with
-   the fix: repeated, slowed, on 4 workers and under load, and record the
+   the fix: repeated, slowed, on several workers and under load, and record the
    counts in the roadmap entry.
 7. Pick the changeset by what the fix changed. A fix only to tests, the
    test harness or docs takes an empty one (`bun run changeset --empty`).
@@ -945,9 +948,11 @@ activation it makes.
 
 ### Trying a trial's end in the sandbox
 
-This hasn't been tried on Freemius yet. `docs/PAID.md` → Moving to Freemius
-lists what is still to see there (a trial's end, a canceled subscription, a
-refund, a failed payment). The steps will go here once it has been tried.
+A trial lasts 14 days, but its end can be moved. In the Freemius dashboard,
+open the product's **Licenses**, find the sandbox license, choose **Extend**
+and give a date in the past. The app treats the license as ended once it has
+asked Freemius again, which it does once a day while the last answer was a yes.
+`docs/PAID.md` → Moving to Freemius lists what Freemius answers in each case.
 
 After a trial or subscription ends, the banner shows only 7 days after Freemius
 last accepted the key, or at once after **Remove this Mac**. To see it
