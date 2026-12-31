@@ -14782,7 +14782,7 @@ Releasing).*
       To do: make each frame cheaper on Linux, or stop drawing there while
       the window is fully covered.
 
-- [ ] On Linux, the window's title bar shows a generic icon instead of the
+- [x] On Linux, the window's title bar shows a generic icon instead of the
       app's *(found with 0.7.0-beta.7 in the Fedora VM, and by the owner in
       the Ubuntu VM, 2026-12-30)*: Wayland's own on KDE, a blank page on
       GNOME. The taskbar or dock and the notifications show the right one.
@@ -14790,8 +14790,13 @@ Releasing).*
       terminal or through the menu entry. Probably the menu entry's file
       name (`Mailboat.desktop`) doesn't match the name the window gives
       itself, which looks to be `mailboat`; not confirmed.
-      To do: check the window's name on both KDE and GNOME, and make the two match without
-      breaking the taskbar or dock pin or the default email app setting.
+      *(Done 2026-12-31, branch `linux-window-name`: on KDE it was the name,
+      as thought. The window called itself `mailboat`, and KDE looks for a
+      menu entry with exactly the window's name. The window now takes the
+      product's name; the menu entry keeps its file name, so pins and the
+      default email app stay. On Ubuntu it wasn't the app: VMware's tools
+      leave small icon windows in that corner, over any app, and Ubuntu's
+      title bars have no app icon.)*
 
 - [x] On Linux, Esc can do nothing after a click on a button that then goes
       away *(found by running the browser tests in WebKit on Linux,

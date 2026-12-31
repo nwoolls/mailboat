@@ -69,8 +69,9 @@ tauri-plugin-single-instance = "2"
 zbus = "5"
 # Linux: holds a theme chosen in Settings against tao changing GTK's
 # "prefer dark" under it when the desktop's changes (src/theme.rs), and
-# copies text with GTK's clipboard (src/email_menu.rs). Already in the
-# build through Tauri, at the same version.
+# copies text with GTK's clipboard (src/email_menu.rs), and names the
+# window (src/lib.rs). Already in the build through Tauri, at the same
+# version.
 gtk = "0.19"
 
 [target.'cfg(windows)'.dependencies]
