@@ -7502,6 +7502,21 @@ the way, and one bug in the app caused flaky failures; all three are in
         the conversation read, as the test before it in the file did until
         2026-12-14 (above). It now waits for that first mark too.
 
+- [x] `mark-read.spec.ts`: "reopening a conversation left unread with u marks
+      it read again".
+      - 2026-12-31, CI on #656 (the paid option's Renew button, nothing about
+        marking read), part 2 of 4
+        ([run](https://github.com/nwoolls/mailboat/actions/runs/52927246512)):
+        two marks read (`threads_set_read:3:true` twice). The full check had
+        passed on the same commit locally.
+      - Fixed 2026-12-31 (branch `flaky-mark-read-reopen`), in the test. The
+        two fixes above waited until the mark was sent, but `u` goes by what
+        the row shows, and the row is drawn a moment later. Every `u` in the
+        file now waits until the row no longer says unread. With the row's
+        drawing held back 1.5 s, the old test failed 5 of 5 with CI's error,
+        and the new one passed 5 of 5. The file passed 60 of 60 (10 repeats,
+        8 workers) and 6 of 6 on the slowed page.
+
 ## Bug backlog
 
 *Bugs found in passing (started 2026-10-19 at the owner's request).

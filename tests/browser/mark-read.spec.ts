@@ -1,4 +1,4 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import { MARK_READ_DELAY_MS } from "../../src/features/mailbox/model/viewingPrefs";
 import { advance, holdTime } from "./time";
 
@@ -30,6 +30,20 @@ async function unreadRows(page: Page) {
   return at.map((i) => rows.nth(i));
 }
 
+/**
+ * `u` once the row shows its conversation as read, and the window has taken
+ * that in (its effects run after the frame). `u` goes by what the row says,
+ * and the row is drawn a moment after the mark is sent: pressed in between,
+ * it marks the conversation read again (CI, 2026-12-14, 12-30 and 12-31).
+ */
+async function keepUnread(page: Page, row: Locator) {
+  await expect(row).not.toHaveAttribute("aria-label", /^unread/);
+  await page.evaluate(
+    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+  );
+  await page.keyboard.press("u");
+}
+
 /** Esc hides the reader; the conversation stays drawn while it slides away. */
 async function hide(page: Page) {
   await page.keyboard.press("Escape");
@@ -45,7 +59,7 @@ test("reopening a conversation left unread with u marks it read again", async ({
   await expect.poll(() => reads(page)).toEqual([`threads_set_read:${id}:true`]);
 
   // u keeps it unread; the visit doesn't mark it read again.
-  await page.keyboard.press("u");
+  await keepUnread(page, row);
   await expect
     .poll(() => reads(page))
     .toEqual([`threads_set_read:${id}:true`, `threads_set_read:${id}:false`]);
@@ -81,10 +95,8 @@ test("reopened while the next conversation loads, the last one shown isn't marke
   const a = await first!.getAttribute("data-thread-id");
   const b = await second!.getAttribute("data-thread-id");
   await first!.click();
-  // `u` reads the row: pressed before opening marked it read, it marks it
-  // read rather than unread (CI, 2026-12-14).
   await expect.poll(() => reads(page)).toEqual([`threads_set_read:${a}:true`]);
-  await page.keyboard.press("u");
+  await keepUnread(page, first!);
   await expect
     .poll(() => reads(page))
     .toEqual([`threads_set_read:${a}:true`, `threads_set_read:${a}:false`]);
@@ -178,9 +190,8 @@ test("back to a conversation left unread with u before the next one loaded marks
   const [first, second] = await unreadRows(page);
   const a = await first!.getAttribute("data-thread-id");
   await first!.click();
-  // Marked read first, as in the test above.
   await expect.poll(() => reads(page)).toEqual([`threads_set_read:${a}:true`]);
-  await page.keyboard.press("u");
+  await keepUnread(page, first!);
   await expect
     .poll(() => reads(page))
     .toEqual([`threads_set_read:${a}:true`, `threads_set_read:${a}:false`]);
@@ -249,7 +260,7 @@ test("a reaction to an email in the open conversation marks it read again, once"
   const id = await row.getAttribute("data-thread-id");
   await row.click();
   await expect.poll(() => reads(page)).toEqual([`threads_set_read:${id}:true`]);
-  await page.keyboard.press("u");
+  await keepUnread(page, row);
   await expect.poll(() => reads(page)).toHaveLength(2);
 
   // An unread reaction comes in, already known as one, so it's never listed
@@ -278,7 +289,7 @@ test("a reaction to an email in the open conversation marks it read again, once"
 
   // Kept unread again: the same reaction changing between an email and an
   // emoji (its text read later) isn't a new arrival.
-  await page.keyboard.press("u");
+  await keepUnread(page, row);
   await expect.poll(() => reads(page)).toHaveLength(4);
   await show(false);
   await expect(cards).toHaveCount(count + 1);
