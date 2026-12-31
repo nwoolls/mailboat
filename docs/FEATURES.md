@@ -679,7 +679,7 @@ By default the app checks for a new version at launch and about once a day (Sett
 
 ### Feedback
 
-Give feedback on GitHub, in ⌘K and in the Mac's Help menu, opens a page in your browser where you can report a problem or ask for a feature.
+Choose Give feedback on GitHub in ⌘K or the Mac's Help menu to report a problem or ask for a feature. It opens a page in your browser.
 
 ### Open-source licenses
 

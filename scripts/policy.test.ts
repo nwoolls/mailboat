@@ -246,6 +246,19 @@ describe("the defaults the policy states", () => {
     ).toEqual([expect.stringContaining("It is off for every account until you turn it on")]);
   });
 
+  it("fail when the app asks Todoist for more, or always invites an event's guests", () => {
+    expect(changed("crates/core/src/todoist.rs", '"task:add"', '"data:read_write"')).toEqual([
+      expect.stringContaining("The app can add tasks"),
+    ]);
+    expect(
+      changed(
+        "crates/core/src/calendar.rs",
+        'if invite { "all" } else { "none" }',
+        'if invite { "all" } else { "all" }',
+      ),
+    ).toEqual([expect.stringContaining("Google emails the guests")]);
+  });
+
   it("fail when a newly chosen cloud provider stops starting as a button", () => {
     const said = [expect.stringContaining("Choosing Claude or ChatGPT for the summary above")];
     expect(
