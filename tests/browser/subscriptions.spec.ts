@@ -72,6 +72,44 @@ test("unsubscribing asks first, then the row stays dimmed until the view is left
   await expect(view(page)).not.toContainText("Paperleaf");
 });
 
+test("a list left from its email is gone when the view opens", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto(
+    "/tests/browser/harness.html?mode=shell&rows=1&accounts=2&conversation=all&unsubscribe=oneClick&readerList=1",
+  );
+  // Seen once, so the view has an answer it could open on again.
+  await allAccountsRow(page).click();
+  await expect(rows(page).nth(0)).toContainText("Paperleaf");
+  await page.keyboard.press("Escape");
+  await expect(view(page)).toHaveCount(0);
+
+  await page.getByRole("option").first().click();
+  const email = page.locator(".reader-scroll section[data-message-id]").last();
+  await email.getByRole("button", { name: "Unsubscribe", exact: true }).click();
+  const reads = async () => (await order(page)).filter((c) => c === "subscriptions_list").length;
+  const before = await reads();
+  const dialog = page.getByRole("dialog", { name: /^Unsubscribe from .+\?$/ });
+  await dialog.getByRole("button", { name: "Unsubscribe", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  // Read again at once, with the view closed: opening it shows no old answer.
+  await expect.poll(reads).toBe(before + 1);
+
+  // Kept as it happens: the old answer could show for only a moment.
+  await page.evaluate(() => {
+    const w = window as unknown as { __sawLeft: boolean };
+    w.__sawLeft = false;
+    new MutationObserver(() => {
+      const shown = document.querySelector('section[aria-label="Subscriptions"]');
+      if (shown?.textContent?.includes("Paperleaf")) w.__sawLeft = true;
+    }).observe(document.body, { childList: true, subtree: true, characterData: true });
+  });
+  await allAccountsRow(page).click();
+  await expect(rows(page)).toHaveCount(2);
+  expect(await page.evaluate(() => (window as unknown as { __sawLeft: boolean }).__sawLeft)).toBe(
+    false,
+  );
+});
+
 test("a list left on its website keeps its row, and its button says it opens a page", async ({
   page,
 }) => {
