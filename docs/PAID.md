@@ -69,7 +69,7 @@ people already using the free route.
   in again keeps its own client. Since 2026-12-24 the top of
   each card says what the route costs. The price is set on Polar, and a
   release whose store is set up (`docs/DEVELOPMENT.md`) is built with the
-  one it finds there; it isn't written in this repository. A build without a price says "Free for 14 days, then a
+  one it finds there. A build without a price says "Free for 14 days, then a
   subscription".)*
 
 ### Switching clients
@@ -107,8 +107,8 @@ people already using the free route.
 
 - Freemius sells the subscription, monthly or yearly, with a discount for
   yearly. Freemius is the merchant of record, so it handles sales tax. The
-  owner has decided the price (2026-12-25), which is not written in this
-  repository. One plan covers everything.
+  price is $4.99 a month or $49.99 a year (owner, 2027-01-01). One plan covers
+  everything.
 - A license covers up to 3 devices. Settings shows the license, a "Remove
   this Mac" ("this computer" elsewhere) button that frees a slot, and a
   link to Freemius's customer portal, which shows the plan and manages the
@@ -236,7 +236,7 @@ people already using the free route.
 - The free route makes no network request it doesn't make today. Freemius is
   contacted only after someone chooses the paid route (to start a trial,
   check out, or check a key). A policy pin (`BEHAVIORS` in
-  `scripts/policy.ts`) is still to be added for this.
+  `scripts/policy.ts`) backs this.
 - The app has no analytics. Freemius's dashboard is the only view of trials
   and subscriptions, and that is enough.
 - For the paid route, the privacy policy and Settings → Privacy name
@@ -248,9 +248,11 @@ people already using the free route.
   computer or personal detail is sent (owner, 2026-12-16). The app keeps, on
   the computer only, the number and random ID above, and, for Settings →
   Subscription (owner, 2026-12-17), the key's last four characters and how
-  many computers it covers; the policy and Settings → Privacy say so too.
+  many computers it covers. The policy names what is sent and what Settings →
+  Subscription shows.
   *(2026-12-24: Settings → Privacy says it, only while the app is on the
-  paid route or has a license. The policy follows in 1.0.0's release docs.
+  paid route or has a license. The policy's "If you subscribe" section is in
+  the website's draft pull request since 2027-01-01.
   The content security policy doesn't name Polar: the window never contacts
   it, only the Rust side does.)*
 
@@ -348,6 +350,22 @@ people already using the free route.
 - Editing the privacy policy and terms at the same addresses needs no new
   Google verification; changing the consent screen's links, name, logo or
   home page, or adding a permission, does.
+
+#### The price on the website
+
+The pricing section (`#pricing` in `website/index.html`) has the price written
+in it: $4.99 a month or $49.99 a year (owner, 2027-01-01). The plan to pull it
+from Freemius at each publish was dropped once the price no longer had to stay
+out of the repository. Freemius still decides what people pay, and the app's
+builds still read the price from its checkout page.
+
+Before the section goes live, and whenever the price changes, compare the
+website with the checkout page. To change the price:
+
+1. Change it on Freemius.
+2. Change it in `website/index.html`. Merging that publishes the site.
+3. The app shows the new price from its next release. Don't change the price
+   while a release is building.
 
 ### Moving to Freemius
 

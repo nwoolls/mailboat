@@ -850,7 +850,8 @@ The checkout is the live link of the plan's free trial (Freemius's dashboard
 step refuses a link with anything else in it (a sandbox one, say), another
 product's, and a page whose price is another plan's.
 
-The price is set only on Freemius. With the product and the checkout set, the
+The price people pay is set on Freemius, and the website's pricing section has
+it written in (`docs/PAID.md` → The price on the website). With the product and the checkout set, the
 pick step reads the plan's monthly and yearly price from the checkout page
 and passes them to the build. It reads the page because Freemius's API gives
 prices only to a secret token. The page's format isn't documented, so

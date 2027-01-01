@@ -675,6 +675,124 @@ section {
   margin-right: 10px;
 }
 
+/* ----- Pricing: the app's two routes, side by side. Both cards share their
+   rows (subgrid), so each point stays level with the other card's. */
+
+.pricing .section-head {
+  margin-inline: auto;
+  text-align: center;
+}
+.routes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 20px;
+  max-width: 920px;
+  margin: 48px auto 0;
+}
+.route {
+  display: grid;
+  grid-row: span 9;
+  grid-template-rows: subgrid;
+  padding: 28px;
+  border-radius: 20px;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+}
+.route.lit {
+  border-color: color-mix(in srgb, var(--accent-text) 60%, transparent);
+  background: linear-gradient(
+    color-mix(in srgb, var(--accent) 11%, var(--surface)),
+    var(--surface) 70%
+  );
+  box-shadow: 0 24px 60px -24px var(--glow);
+}
+.route h3 {
+  font-size: 21px;
+  letter-spacing: -0.02em;
+}
+.route .sub {
+  margin-top: 6px;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.route .cost {
+  margin: 22px 0 4px;
+  color: var(--strong);
+  font-size: 32px;
+  font-weight: 650;
+  letter-spacing: -0.03em;
+  line-height: 1.2;
+}
+.route .cost small {
+  font-size: 15px;
+  font-weight: 400;
+  letter-spacing: 0;
+  color: var(--muted);
+}
+.route .when {
+  margin-bottom: 18px;
+  font-size: 14px;
+  color: var(--muted);
+}
+.route ul {
+  display: grid;
+  grid-row: span 5;
+  grid-template-rows: subgrid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 15px;
+  line-height: 1.45;
+}
+.route li {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 11px 0;
+  border-top: 1px solid var(--line);
+}
+.route li::before {
+  content: "";
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin-inline: 5px;
+  border-radius: 50%;
+  background: var(--faint);
+}
+.route li.win::before {
+  content: "✓";
+  width: 16px;
+  height: auto;
+  margin: 0;
+  background: none;
+  color: var(--accent-text);
+  font-weight: 600;
+}
+.route .next {
+  margin-top: 20px;
+  font-size: 14px;
+  color: var(--muted);
+  text-align: center;
+}
+.pricing .after {
+  max-width: 620px;
+  margin: 32px auto 0;
+  text-align: center;
+}
+@media (max-width: 700px) {
+  .routes {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .route + .route {
+    margin-top: 16px;
+  }
+  .route {
+    padding: 22px;
+  }
+}
+
 .closing {
   text-align: center;
   padding-bottom: 140px;
