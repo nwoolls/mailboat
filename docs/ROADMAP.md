@@ -13047,8 +13047,8 @@ within Mimestream and can't sync with Gmail.
             `nwoolls.Mailboat`
             (`winget install nwoolls.Mailboat`), stable releases only, with
             the publisher the installer writes (`nwoolls`). Version 0.5.0 is
-            microsoft/winget-pkgs#505049, and 0.6.0 was submitted on
-            2026-12-31 (microsoft/winget-pkgs#523604). Later versions are
+            microsoft/winget-pkgs#505049, and 0.6.0 is
+            microsoft/winget-pkgs#523604, merged 2027-01-01. Later versions are
             submitted by hand after each stable release
             (`docs/DEVELOPMENT.md` → Releasing → winget), since automating
             it would need a token that can also push to this repository.
@@ -13146,10 +13146,11 @@ within Mimestream and can't sync with Gmail.
         release notes, since #463, which recorded the tap, has an empty
         changeset. Nothing in the privacy policy changes: installing
         through Homebrew doesn't change what the app sends.
-      - [ ] winget: the install command (`winget install nwoolls.Mailboat`)
-        next to Homebrew's, once microsoft/winget-pkgs#505049 is merged,
-        and in the same release-notes line. The privacy policy doesn't
-        change.
+      - [x] winget: the install command (`winget install nwoolls.Mailboat`)
+        next to Homebrew's in the README and on the website *(2027-01-01,
+        once winget had 0.6.0)*. The 0.6.0 release notes went out before
+        winget had the app, so they don't mention it. The privacy policy
+        doesn't change.
       - [x] Linux: the website's download buttons for the `.deb`, `.rpm`
         and AppImage (x86-64 and Arm), its platform line and the feature
         cards; the README's "Windows? Linux?"; FEATURES.md where it names
