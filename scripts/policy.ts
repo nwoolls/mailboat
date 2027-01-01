@@ -515,6 +515,7 @@ const MODE_RS = "src-tauri/src/mode.rs";
 const COMMANDS_RS = "src-tauri/src/commands.rs";
 const QUERY_RS = "crates/core/src/db/query.rs";
 const WHATS_NEW_RS = "crates/core/src/whats_new.rs";
+const LICENSE_RS = "crates/core/src/license/mod.rs";
 const MCP_FOLDER = "crates/core/src/mcp/";
 
 /** A function the sentence rests on, and its whole text (`codeText`). */
@@ -707,6 +708,25 @@ export const BEHAVIORS: Behavior[] = [
         item: "pub async fn whats_new_at_start(",
         exact:
           "pub async fn whats_new_at_start(app:AppHandle)->CmdResult<Option<String>>{let Some(start)=app.try_state::<WhatsNewStart>()else{return Ok(None);};if whats_new_switched_off(&app,&start)?{return Ok(None);}let found=match start.ask(){Ask::Nothing=>return Ok(None),Ask::Have(url)=>return Ok(Some(url)),Ask::Look=>mail_core::whats_new::find_page(mail_core::brand::VERSION).await,};if whats_new_switched_off(&app,&start)?{return Ok(None);}Ok(match found{Ok(Some(url))=>start.found(url),_=>match start.ask(){Ask::Have(url)=>Some(url),_=>None,},})}",
+      },
+    ],
+  },
+  {
+    // Checks need a recorded license, and giving a place back needs a place,
+    // which only entering a key makes.
+    says: ["Until you enter a license key, the app sends Freemius nothing."],
+    code: [
+      {
+        file: LICENSE_RS,
+        item: "async fn check_when(",
+        exact:
+          "async fn check_when(db:&Db,secrets:&dyn SecretStore,http:&reqwest::Client,endpoint:&Endpoint,due:impl Fn(&Record)->bool,)->Result<Status>{let _one=CHANGING.lock().await;let due=record_for(&db.conn(),endpoint)?.is_some_and(|r|due(&r));if due{check_now(db,secrets,http,endpoint).await}else{current(db,Some(endpoint))}}",
+      },
+      {
+        file: LICENSE_RS,
+        item: "async fn give_back_now(",
+        exact:
+          "async fn give_back_now(db:&Db,secrets:&dyn SecretStore,http:&reqwest::Client,endpoint:&Endpoint,)->Result<bool>{let used=record(&db.conn())?.map(|r|r.activation_id);let mut unused=places::all(secrets)?;unused.retain(|p|Some(&p.activation_id)!=used.as_ref()&&p.belongs_to(endpoint));let freeing=async{let mut left=false;for place in&unused{match free(secrets,http,endpoint,place).await{Ok(())=>{}Err(CoreError::Network(_))=>return true,Err(_)=>left=true,}}left};let done=tokio::time::timeout(GIVE_BACK_WAIT,freeing).await;Ok(done.unwrap_or(true))}",
       },
     ],
   },

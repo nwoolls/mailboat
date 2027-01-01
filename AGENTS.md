@@ -62,8 +62,8 @@ What to do instead:
   Jordan Park), addresses on reserved domains (`@x.example`, `example.com`),
   invented subjects, companies and numbers (phone numbers `555-01xx`).
 - Made-up amounts in test data (a fake invoice total, a fake price in a
-  sample email) are fine; amounts for the project's own price, fees or
-  income are not written down at all.
+  sample email) are fine. The subscription's own price may be written down
+  (owner, 2027-01-01); the project's fees and income are not, at all.
 - Qualitative wording for real-world measurements ("most", "a small share",
   "thousands of"). Numbers that are design parameters or documented limits
   (quotas, batch sizes, sync scope) are fine.

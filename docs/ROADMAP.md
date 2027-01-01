@@ -4270,6 +4270,9 @@ accounts on both routes in one app), `docs/PAID.md` is newer.*
       as it is, since the window never contacts Polar. Still to do in
       1.0.0's release docs: the policy, with all of the above, and the
       `BEHAVIORS` pin for the free route)*
+      *(2027-01-01: the policy's "If you subscribe" section and the pin are in
+      the website's draft pull request. With Freemius there is no email
+      address in the answer)*
 - [x] Clearer names for the two routes *(owner, 2026-12-31)*: "Use your own
       Google Cloud project" instead of "Google credentials", which reads as
       the Gmail password, and "Subscribe" instead of "Sign in with Google",
@@ -4291,17 +4294,19 @@ accounts on both routes in one app), `docs/PAID.md` is newer.*
       *(2026-12-31: mockup of a pricing section made, with the picker's two
       cards. The site takes the same names.)*
       *(2026-12-31: the pricing section is built, in a draft pull request to
-      merge only when the paid option ships. Left: the Pricing link in the
-      menu, and the lines at the top of the page and above the last download
-      buttons)*
-- [ ] Pull the price from Freemius each time the website is published, before
-      the pricing section goes live (`docs/PAID.md` → The price on the
-      website)
+      merge only when the paid option ships)* *(2027-01-01: with the price,
+      a Pricing link in every page's menu, and the lines at the top of the
+      page and above the last download buttons. Pulling the price from
+      Freemius at each publish was planned and dropped (`docs/PAID.md` → The
+      price on the website), and with it the mockup's link to start a trial
+      from the page: the trial starts in the app. Left: compare the price
+      with Freemius's checkout page before it goes live)*
 - [ ] The website's terms get the subscription text in `docs/PAID.md` →
       The website and legal, before anyone pays *(owner, 2026-12-25: it
       replaces the refund policy and the wind-down promise planned here)*
-      *(2026-12-31: in the same draft pull request. Set the page's "Last
-      updated" date on the day it goes live)*
+      *(2026-12-31: in the same draft pull request. Set the "Last
+      updated" date of the terms and of the privacy policy on the day they go
+      live)*
 - [ ] Promotion if wanted: options and costs in `docs/RELEASE.md` →
       Promotion
 

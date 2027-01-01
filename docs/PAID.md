@@ -69,7 +69,7 @@ people already using the free route.
   in again keeps its own client. Since 2026-12-24 the top of
   each card says what the route costs. The price is set on Polar, and a
   release whose store is set up (`docs/DEVELOPMENT.md`) is built with the
-  one it finds there; it isn't written in this repository. A build without a price says "Free for 14 days, then a
+  one it finds there. A build without a price says "Free for 14 days, then a
   subscription".)*
 
 ### Switching clients
@@ -107,8 +107,8 @@ people already using the free route.
 
 - Freemius sells the subscription, monthly or yearly, with a discount for
   yearly. Freemius is the merchant of record, so it handles sales tax. The
-  owner has decided the price (2026-12-25), which is not written in this
-  repository. One plan covers everything.
+  price is $4.99 a month or $49.99 a year (owner, 2027-01-01). One plan covers
+  everything.
 - A license covers up to 3 devices. Settings shows the license, a "Remove
   this Mac" ("this computer" elsewhere) button that frees a slot, and a
   link to Freemius's customer portal, which shows the plan and manages the
@@ -236,7 +236,7 @@ people already using the free route.
 - The free route makes no network request it doesn't make today. Freemius is
   contacted only after someone chooses the paid route (to start a trial,
   check out, or check a key). A policy pin (`BEHAVIORS` in
-  `scripts/policy.ts`) is still to be added for this.
+  `scripts/policy.ts`) backs this.
 - The app has no analytics. Freemius's dashboard is the only view of trials
   and subscriptions, and that is enough.
 - For the paid route, the privacy policy and Settings → Privacy name
@@ -248,9 +248,11 @@ people already using the free route.
   computer or personal detail is sent (owner, 2026-12-16). The app keeps, on
   the computer only, the number and random ID above, and, for Settings →
   Subscription (owner, 2026-12-17), the key's last four characters and how
-  many computers it covers; the policy and Settings → Privacy say so too.
+  many computers it covers. The policy names what is sent and what Settings →
+  Subscription shows.
   *(2026-12-24: Settings → Privacy says it, only while the app is on the
-  paid route or has a license. The policy follows in 1.0.0's release docs.
+  paid route or has a license. The policy's "If you subscribe" section is in
+  the website's draft pull request since 2027-01-01.
   The content security policy doesn't name Polar: the window never contacts
   it, only the Rust side does.)*
 
@@ -351,33 +353,19 @@ people already using the free route.
 
 #### The price on the website
 
-The pricing section (`#pricing` in `website/index.html`) must show the price
-when it goes live. The page in the repository says "Free trial then a
-subscription" instead, because the price is kept only on Freemius and never
-written here. So the price is pulled from Freemius each time the site is
-published, as it is for the app's builds. This isn't built yet. Build it in
-the pricing section's own pull request, since merging that publishes the site:
+The pricing section (`#pricing` in `website/index.html`) has the price written
+in it: $4.99 a month or $49.99 a year (owner, 2027-01-01). The plan to pull it
+from Freemius at each publish was dropped once the price no longer had to stay
+out of the repository. Freemius still decides what people pay, and the app's
+builds still read the price from its checkout page.
 
-1. Give `scripts/paid-client.sh` a command that prints the two prices. Its
-   `paid_store_prices` already reads them from the checkout page, and stops if
-   it can't find exactly one monthly and one yearly price in US dollars.
-2. In `.github/workflows/website.yml`, add a step before Deploy that puts them
-   in the runner's copy of `website/index.html`: the monthly and yearly price
-   replace what's inside the Subscribe card's `<p class="cost">`. Nothing is
-   committed. If a price can't be read, or its place in the page isn't
-   found, the step fails, and the site stays as it was.
-3. In the same step, link "Start the free trial in the app" to the checkout as
-   well ("or start it here"). Add `&cart=false` to the link only:
-   `paid_store_prices` refuses a `PAID_STORE_CHECKOUT` that has it.
-4. Set `PAID_STORE_PRODUCT` and `PAID_STORE_CHECKOUT` as variables of the
-   `website` environment on GitHub, with the same values as the release's. The release's variables are in an
-   environment that this workflow can't read. Freemius has to have verified
-   the account first: until then its checkout page shows no price.
+Before the section goes live, and whenever the price changes, compare the
+website with the checkout page. To change the price:
 
-After each publish, compare the price on getmailboat.app with the checkout
-page. After a price change on Freemius, run the Website workflow by hand on
-`main`; until then the site shows the old price. The app shows a new price
-only from its next release.
+1. Change it on Freemius.
+2. Change it in `website/index.html`. Merging that publishes the site.
+3. The app shows the new price from its next release. Don't change the price
+   while a release is building.
 
 ### Moving to Freemius
 
