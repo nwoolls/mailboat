@@ -57,7 +57,15 @@ function keyed(pieces: string[], gap: number): { piece: string; key: string }[] 
   });
 }
 
-export type Source = { still: string } | { video: string; from: number; rate?: number };
+/**
+ * What a take's person did (scripts/screenshots/perform.swift): where the
+ * pointer was ([seconds, x, y], in window points) and when it clicked.
+ */
+export type Track = { path: number[][]; presses: number[] };
+/** `track` draws the pointer over a take that was recorded without one. */
+export type Source =
+  | { still: string }
+  | { video: string; from: number; rate?: number; track?: Track };
 /** What the window shows, from which frame on, in which theme. */
 export type Shot = { start: number; theme: Theme; source: Source; name: string };
 /**
@@ -76,15 +84,23 @@ export type Pose = {
   y: number;
   z: number;
 };
-/** `cut` jumps, `glide` eases in and out, `settle` springs in without passing the mark. */
+/**
+ * `cut` jumps, `glide` eases in and out, `settle` springs in without passing
+ * the mark. For a flat view (TRAILERS.md, "The look"): `travel` goes to the
+ * next spot, easing both ways, and `through` speeds up into a button until it
+ * fills the screen. Those two zoom evenly to the eye, around one point.
+ */
 export type Move = {
   at: number;
   dur?: number;
-  ease: "cut" | "glide" | "settle";
+  ease: "cut" | "glide" | "settle" | "travel" | "through";
   pose: Partial<Pose>;
 };
-/** A small label over a title; it comes in at `from` and has left by `to`. */
-export type Caption = { from: number; to: number; eyebrow: string; title: string };
+/**
+ * A small label over a title; it comes in at `from` and has left by `to`.
+ * On the left, beside a tilted window, or `low`: along the bottom, for a flat one.
+ */
+export type Caption = { from: number; to: number; eyebrow: string; title: string; low?: boolean };
 
 export type TrailerSpec = {
   grid: Grid;
@@ -170,6 +186,11 @@ export function closing(grid: Grid, endBar: number): Move {
 
 function progress(t: number, move: Move, fps: number, grid: Grid): number {
   if (move.ease === "cut") return 1;
+  if (move.ease === "travel" || move.ease === "through")
+    return interpolate(t, [0, move.dur ?? grid.beats(1)], [0, 1], {
+      ...clamp,
+      easing: move.ease === "travel" ? Easing.bezier(0.6, 0, 0.12, 1) : Easing.in(Easing.cubic),
+    });
   if (move.ease === "glide")
     return interpolate(t, [0, move.dur ?? grid.beats(1)], [0, 1], {
       ...clamp,
@@ -190,10 +211,20 @@ function poseAt(spec: TrailerSpec, frame: number, fps: number): Pose {
     if (frame < move.at) break;
     const to = { ...from, ...move.pose };
     const p = progress(frame - move.at, move, fps, spec.grid);
+    const even = move.ease === "travel" || move.ease === "through";
+    // Even to the eye: the zoom grows by the same share each frame, and the
+    // spot moves so that one point of the window holds still on screen.
+    const s = even ? from.s * (to.s / from.s) ** p : from.s + (to.s - from.s) * p;
+    const q =
+      even && Math.abs(to.s / from.s - 1) > 0.01
+        ? (1 / from.s - 1 / s) / (1 / from.s - 1 / to.s)
+        : p;
     pose = Object.fromEntries(
       Object.keys(to).map((k) => {
         const key = k as keyof Pose;
-        return [key, from[key] + (to[key] - from[key]) * p];
+        if (key === "s") return [key, s];
+        const share = key === "fx" || key === "fy" ? q : p;
+        return [key, from[key] + (to[key] - from[key]) * share];
       }),
     ) as Pose;
     from = to;
@@ -251,11 +282,63 @@ function Window({ spec, frame, pose }: { spec: TrailerSpec; frame: number; pose:
         style={{
           position: "absolute",
           inset: 0,
+          // None on a window seen head-on.
+          opacity: Math.min(1, Math.abs(pose.ry) / 4),
           background: `linear-gradient(115deg, transparent ${sheen - 22}%, rgb(255 255 255 / ${dark ? 0.07 : 0.18}) ${sheen}%, transparent ${sheen + 22}%)`,
           pointerEvents: "none",
         }}
       />
     </div>
+  );
+}
+
+/* ------------------------------------------------------------ the pointer */
+
+/**
+ * The pointer over the window, its tip on the spot. It keeps most of its size
+ * as the camera closes in, and gives a little as it presses; the app itself
+ * shows what the click did.
+ */
+function Pointer({ spec, frame, pose }: { spec: TrailerSpec; frame: number; pose: Pose }) {
+  const shot = shotAt(spec, frame);
+  if (!("track" in shot.source) || !shot.source.track) return null;
+  const { track, from, rate = 1 } = shot.source;
+  const t = from + ((frame - shot.start) / spec.grid.fps) * rate;
+  const after = track.path.findIndex((p) => p[0]! > t);
+  const next = track.path[after < 0 ? track.path.length - 1 : after]!;
+  const last = track.path[after < 0 ? track.path.length - 1 : Math.max(0, after - 1)]!;
+  const p = next[0]! > last[0]! ? interpolate(t, [last[0]!, next[0]!], [0, 1], clamp) : 0;
+  // The track counts from the window; its outline makes the cut picture one pixel wider.
+  const x = last[1]! + (next[1]! - last[1]!) * p + 1;
+  const y = last[2]! + (next[2]! - last[2]!) * p + 1;
+  const press = Math.max(
+    0,
+    ...track.presses.map((at) =>
+      interpolate(t - at, [-0.04, 0.03, 0.09, 0.22], [0, 1, 1, 0], clamp),
+    ),
+  );
+  const size = 46 * pose.s ** 0.45 * (1 - press * 0.14);
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width={size}
+      height={size}
+      style={{
+        position: "absolute",
+        left: 960 + pose.x + (x - pose.fx) * pose.s - size * (5.5 / 24),
+        top: 540 + pose.y + (y - pose.fy) * pose.s - size * (3.2 / 24),
+        overflow: "visible",
+        filter: "drop-shadow(0 3px 5px rgb(0 0 0 / 0.4))",
+      }}
+    >
+      <path
+        d="M5.5 3.2v16.1l3.9-3.7 2.5 5.7 2.7-1.2-2.5-5.6h5.4z"
+        fill="#0b0b0d"
+        stroke="#fff"
+        strokeWidth={1.3}
+        strokeLinejoin="round"
+      />
+    </svg>
   );
 }
 
@@ -375,14 +458,107 @@ function CaptionText({
   );
 }
 
+/**
+ * A flat view's caption: along the bottom, on a shade of its own, so the
+ * camera has the whole screen above it. It sharpens word by word where it
+ * stands, holds still, and blurs away.
+ */
+function LowerCaption({
+  caption,
+  theme,
+  frame,
+}: {
+  caption: Caption;
+  theme: Theme;
+  frame: number;
+}) {
+  const enter = interpolate(frame - caption.from, [0, 14], [0, 1], clamp);
+  const out = interpolate(frame, [caption.to - 12, caption.to], [0, 1], clamp);
+  const dark = theme === "dark";
+  const shade = dark ? "6 5 10" : "255 255 255";
+  return (
+    <AbsoluteFill style={{ opacity: 1 - out, fontFamily: FONT }}>
+      <div
+        style={{
+          position: "absolute",
+          inset: "auto 0 0 0",
+          height: 440,
+          opacity: enter,
+          background: `linear-gradient(0deg, rgb(${shade} / 0.96) 0%, rgb(${shade} / 0.92) 42%, rgb(${shade} / 0.55) 70%, transparent 100%)`,
+        }}
+      />
+      <div
+        style={{
+          position: "absolute",
+          inset: "auto 0 72px 0",
+          textAlign: "center",
+          filter: out > 0 ? `blur(${out * 8}px)` : undefined,
+        }}
+      >
+        <div
+          style={{
+            fontSize: 26,
+            fontWeight: 600,
+            letterSpacing: "0.14em",
+            textTransform: "uppercase",
+            color: dark ? "#6cb4ff" : "#0a6ad6",
+            opacity: enter,
+            marginBottom: 12,
+          }}
+        >
+          {caption.eyebrow}
+        </div>
+        <div
+          style={{
+            fontSize: 68,
+            fontWeight: 700,
+            lineHeight: 1.1,
+            letterSpacing: "-0.03em",
+            color: dark ? "#fff" : "#141020",
+          }}
+        >
+          {keyed(caption.title.split(" "), 1).map(({ piece: word, key }, i) => {
+            const p = interpolate(frame - caption.from - 6 - i * 4, [0, 8], [0, 1], clamp);
+            return (
+              <span
+                key={key}
+                style={{
+                  display: "inline-block",
+                  margin: "0 0.12em",
+                  opacity: p,
+                  filter: p < 1 ? `blur(${(1 - p) * 6}px)` : undefined,
+                }}
+              >
+                {word}
+              </span>
+            );
+          })}
+        </div>
+      </div>
+    </AbsoluteFill>
+  );
+}
+
 function Captions({ spec, theme, frame }: { spec: TrailerSpec; theme: Theme; frame: number }) {
   const { grid, captions, endBar } = spec;
   const caption = captions.find((c) => frame >= c.from && frame < c.to);
+  if (caption?.low) return <LowerCaption caption={caption} theme={theme} frame={frame} />;
   const first = captions[0]?.from ?? 0;
-  // A soft shade behind the words, so they read over the window.
-  const shade =
-    interpolate(frame, [first - grid.beats(1), first], [0, 1], clamp) *
-    interpolate(frame, [grid.at(endBar - 1, 4), grid.at(endBar)], [1, 0], clamp);
+  // A soft shade behind the words, so they read over the window. It stays from
+  // the first caption to the end card, except in a trailer with flat views,
+  // where each caption on the left brings its own.
+  const own = captions.some((c) => c.low);
+  const shade = own
+    ? caption
+      ? interpolate(
+          frame,
+          [caption.from, caption.from + grid.beats(0.5), caption.to - grid.beats(1), caption.to],
+          [0, 1, 1, 0],
+          clamp,
+        )
+      : 0
+    : interpolate(frame, [first - grid.beats(1), first], [0, 1], clamp) *
+      interpolate(frame, [grid.at(endBar - 1, 4), grid.at(endBar)], [1, 0], clamp);
   return (
     <>
       <AbsoluteFill
@@ -406,6 +582,7 @@ export function Keycaps({
   frame,
   grid,
   theme = "dark",
+  low = false,
 }: {
   keys: { at: number; key: string }[];
   until: number;
@@ -413,6 +590,8 @@ export function Keycaps({
   grid: Grid;
   /** Light keycaps with dark letters over a light scene. */
   theme?: Theme;
+  /** Smaller and centered above a flat view's caption. */
+  low?: boolean;
 }) {
   const light = theme === "light";
   const { fps } = useVideoConfig();
@@ -421,7 +600,14 @@ export function Keycaps({
   const newest = keys.filter((k) => k.at <= frame).length - 1;
   return (
     <div
-      style={{ position: "absolute", left: 124, top: 640, display: "flex", gap: 18, opacity: exit }}
+      style={{
+        position: "absolute",
+        display: "flex",
+        opacity: exit,
+        ...(low
+          ? { left: 0, right: 0, bottom: 270, gap: 14, justifyContent: "center" }
+          : { left: 124, top: 640, gap: 18 }),
+      }}
     >
       {keys.map((k, i) => {
         if (frame < k.at) return null;
@@ -432,11 +618,13 @@ export function Keycaps({
           <div
             key={k.at}
             style={{
-              width: 108,
-              height: 108,
-              borderRadius: 26,
+              minWidth: low ? 76 : 108,
+              height: low ? 76 : 108,
+              padding: low ? "0 16px" : undefined,
+              boxSizing: "border-box",
+              borderRadius: low ? 19 : 26,
               fontFamily: FONT,
-              fontSize: 54,
+              fontSize: low ? 38 : 54,
               fontWeight: 600,
               display: "grid",
               placeItems: "center",
@@ -472,6 +660,7 @@ function Scene({ spec, frame }: { spec: TrailerSpec; frame: number }) {
       <AbsoluteFill style={{ perspective: 2200 }}>
         <Window spec={spec} frame={frame} pose={pose} />
       </AbsoluteFill>
+      <Pointer spec={spec} frame={frame} pose={pose} />
       <Captions spec={spec} theme={theme} frame={frame} />
       {spec.extras?.(frame, theme)}
     </AbsoluteFill>
@@ -697,15 +886,25 @@ export function musicVolume(f: number, duration: number, bar: number, fps: numbe
 export function TrailerFrame({ spec, music }: { spec: TrailerSpec; music: string | null }) {
   const frame = useCurrentFrame();
   const { durationInFrames: duration, BAR, trackStart, fps, beats } = spec.grid;
+  // A trailer with flat views has frames where the camera stands still: they
+  // need no blur, and each is one picture to draw instead of twelve.
+  const flat = spec.captions.some((c) => c.low);
+  const [before, pose] = [frame - 1, frame].map((f) => poseAt(spec, f, fps)) as [Pose, Pose];
+  const moving =
+    !flat || Object.keys(pose).some((k) => pose[k as keyof Pose] !== before[k as keyof Pose]);
   const fadeIn = interpolate(frame, [0, 24], [1, 0], { extrapolateRight: "clamp" });
   const fadeOut = interpolate(frame, [duration - beats(2), duration - 1], [0, 1], {
     extrapolateLeft: "clamp",
   });
   return (
     <AbsoluteFill style={{ background: "#040306" }}>
-      <CameraMotionBlur shutterAngle={180} samples={6}>
+      {moving ? (
+        <CameraMotionBlur shutterAngle={180} samples={flat ? 12 : 6}>
+          <Movie spec={spec} />
+        </CameraMotionBlur>
+      ) : (
         <Movie spec={spec} />
-      </CameraMotionBlur>
+      )}
       <EndCard spec={spec} />
       <AbsoluteFill style={{ background: "#040306", opacity: Math.max(fadeIn, fadeOut) }} />
       {music && (

@@ -217,6 +217,13 @@ subagent, since the writer can't judge its own prose. Its rules give way to
 facts: no claim, number, link, pinned sentence (`CLAIMS`) or "never" or "must"
 may change in a declauding edit.
 
+Never write a noun with a description hung on it after a comma ("Inbox Zero,
+with toys.", "Your Gmail rules, edited in the app.", "What's sent, and
+when."), in a heading, tagline, bullet, caption or sentence (owner,
+2026-12-31). It reads as AI writing. Write a plain sentence with a verb
+("Edit your Gmail rules in the app."), or a plain name ("Rules"). A list of
+things, or a normal clause, may have commas.
+
 Spell in American English everywhere a person reads it (all of the above):
 color, behavior, organize, summarize, center, gray, license, canceled,
 toward. Write it that way from the start, and fix it in the `unslop` pass.
@@ -250,7 +257,7 @@ TypeScript:
 - Derive state during render instead of setting state in effects (the
   linter enforces this).
 
-Remotion (`video/`, the trailers): load the `remotion-best-practices` skill before working there; it routes to the others. The skills are installed per machine, not in the repository. Before rendering a new or changed trailer, show the owner a mockup of each card (a still with its caption and wording) and get each approved (`video/TRAILERS.md` → Mockups before rendering; owner, 2026-12-15).
+Remotion (`video/`, the trailers): load the `remotion-best-practices` skill before working there; it routes to the others. The skills are installed per machine, not in the repository. Before rendering a new or changed trailer, show the owner a mockup of each card (a still with its caption and wording) and get each approved (`video/TRAILERS.md` → Mockups before rendering; owner, 2026-12-15). Mix the tilted and the flat camera as that guide's "The look" says, and record anything that shows the app being used with human-like input (`scripts/screenshots/perform.swift`), never scripted jumps (owner, 2026-12-31).
 
 Brand: the app's name lives in `brand.json` (plus Tauri's config files, the docs, the website's pages and the artwork), so a rename is one file. Rust takes it from
 `mail_core::brand` (`NAME`, `SHORT_NAME`, `ID`, `ENV_PREFIX`;

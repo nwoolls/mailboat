@@ -41,8 +41,9 @@ OUT=/tmp/shots scripts/screenshots/place.sh   # puts the demo window in its spot
 OUT=/tmp/shots scripts/screenshots/gallery.sh dark     # every picture but hero and codes (below), dark
 OUT=/tmp/shots scripts/screenshots/gallery.sh light    # the same, light
 OUT=/tmp/shots scripts/screenshots/gallery.sh dark rules vacation   # just some
-OUT=/tmp/shots scripts/screenshots/gallery.sh dark loop_bubbles loop_swipe loop_koi loop_jellyfish loop_write_with_ai   # the loops
-OUT=/tmp/shots scripts/screenshots/gallery.sh dark loop_unsubscribe loop_import   # 0.7.0's: each changes the demo's mail, so start a fresh demo first
+OUT=/tmp/shots scripts/screenshots/gallery.sh dark loop_bubbles loop_swipe loop_koi loop_jellyfish loop_categories loop_email_menu loop_saved_searches loop_search_options loop_reader_keyboard loop_reply loop_templates loop_compose_image   # the loops
+OUT=/tmp/shots scripts/screenshots/gallery.sh dark loop_write_with_ai   # on a fresh demo of its own
+OUT=/tmp/shots scripts/screenshots/gallery.sh dark loop_unsubscribe loop_import   # each changes the demo's mail, so start a fresh demo first
 ```
 
 The demo offers a made-up update about 20 seconds after it opens, and the
@@ -51,14 +52,21 @@ notice would sit over every picture: start the demo with the app's
 docs/DEVELOPMENT.md → Demo mode). For a picture of the notice itself, start it
 without that (or with `=5` to have it sooner).
 
+Wait for the sign-in code (about 45 seconds after the demo opens) before a run:
+its email arrives at the top and moves every row down one, so an earlier click
+opens the wrong conversation.
+
 Take each AI picture, and the AI loop, on a fresh demo: the writing assistant
 leaves a draft reply behind, and the app's undo brings back only the latest
 archived conversation. The sign-in code pictures need the popup that arrives
 about 45 seconds after the demo opens: run them, and the main picture
 (`hero`), with `KEEP_TOAST=1` right then, since every other feature
-dismisses it. The main picture has the Labels lists closed, so run it first
-on a fresh demo with `LABELS_OPEN=1` too (the toys need them open, which
-the next run without it does):
+dismisses it.
+
+A run starts by clicking the first account's Labels list, which opens it on a
+fresh demo (the toys need it open) and would close one already open. Set
+`LABELS_OPEN=1` to skip that click: on a demo that has had a run, and for the
+main picture, which shows the list closed:
 
 ```sh
 KEEP_TOAST=1 LABELS_OPEN=1 OUT=/tmp/shots scripts/screenshots/gallery.sh dark hero codes
@@ -118,9 +126,23 @@ python3 scripts/screenshots/social.py docs/images/hero-dark.png docs/images/soci
 | `click.swift` | A real click with a click count, which WebKit needs to fire `click` (`pclick` in `gallery.sh`) |
 | `find_button.py` | Finds the writing assistant's Replace button by its color, in the right-hand strip of the window |
 | `find_dots.py` | Finds the accounts' color dots in Settings → AI, so the writing-style boxes and the AI apps rows are found wherever the page's scroll lands (it changes as rows load) |
+| `find_draft.py` | Tells whether a new message was left open or minimized, so `gallery.sh` stops before it shows in a picture |
 | `backdrop.swift`, `windows.swift`, `mouse.swift`, `scroll.swift`, `drag.swift`, `swipe.swift`, `frame.swift`, `render.mjs` | Small helpers: a picture behind the window, window positions, the pointer, scrolling, a hand-like drag, a trackpad swipe, a frame of a video wallpaper, an SVG to PNG |
+| `perform.swift` | Uses the app like a person: the pointer travels to each spot and text is typed at an uneven pace. Loops play their steps through it (`person` in `gallery.sh`), and trailer takes are recorded with it (`take`) |
+| `sky-day-to-night.patch` | For the trailer's sky take only: the Sky toy holds an afternoon for 12 seconds, runs to night in two and stays there. The app itself follows the computer's clock. Apply it, start the demo, take `take_sky`, and take it out again (below) |
 | `hover.swift` | Glides the pointer with real mouse-moved events, so the page sees a hover (`mouse` only warps it): an email's header buttons, the person card (`hover` in `gallery.sh`) |
 | `pictures/` | Made-up pictures the gallery puts into the app: `leaf-bag.svg`, pasted into a reply for `compose_image` |
+
+## The sky from day to night
+
+The Sky toy shows the time on the computer's clock, so a take that goes from
+day to night needs a changed demo:
+
+```sh
+git apply scripts/screenshots/sky-day-to-night.patch      # then start the demo, build.sh, place.sh
+OUT=/tmp/shots scripts/screenshots/gallery.sh light take_sky
+git apply -R scripts/screenshots/sky-day-to-night.patch   # never commit the change to src/
+```
 
 ## Adding a feature
 

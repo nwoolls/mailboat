@@ -15039,8 +15039,11 @@ Releasing).*
 - [x] No comma in the tagline *(owner, 2026-12-31)*: the welcome screen and
       the Linux package say "All your Gmail accounts in one calm inbox". The
       website, the README and the trailers follow with the release docs.
-- [ ] Release docs: website, policy, `docs/FEATURES.md` and pictures for
-      0.7.0, in one draft pull request merged after the release
+- [x] Release docs: website, policy, `docs/FEATURES.md` and pictures for
+      0.7.0, in one draft pull request merged after the release *(ready
+      2026-12-31; this branch also re-records the loops with human-like
+      input and makes a new main trailer and a 0.7 trailer. The paid
+      option's section comes with 1.0.0.)*
       - Give feedback on GitHub: a `docs/FEATURES.md` line. No picture.
       - What's new: the 0.7.0 page (`website/whats-new/0.7.0/`) isn't part
         of this pull request. Each beta's release session updates it, with

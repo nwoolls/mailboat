@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Mailboat: all your Gmail accounts, in one calm inbox</title>
+    <title>Mailboat: all your Gmail accounts in one calm inbox</title>
     <meta
       name="description"
       content="A fast, keyboard-first Gmail client for macOS, Windows and Linux that talks to Gmail's API directly. Free and open source."
@@ -11,7 +11,7 @@
     <meta name="color-scheme" content="light dark" />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://getmailboat.app/" />
-    <meta property="og:title" content="Mailboat: all your Gmail accounts, in one calm inbox" />
+    <meta property="og:title" content="Mailboat: all your Gmail accounts in one calm inbox" />
     <meta
       property="og:description"
       content="A fast, keyboard-first Gmail client for macOS, Windows and Linux that talks to Gmail's API directly. Free and open source."
@@ -144,7 +144,7 @@
     <main id="main">
       <div class="hero wrap">
         <p class="chip" data-reveal>v0.6 · macOS, Windows and Linux · free and open source</p>
-        <h1 data-reveal="1">All your Gmail accounts, in one calm inbox.</h1>
+        <h1 data-reveal="1">All your Gmail accounts in one calm inbox.</h1>
         <p class="lede" data-reveal="2">
           A fast, keyboard-first Gmail client that talks to Gmail's API directly. Your mail stays on
           your computer.
@@ -213,7 +213,7 @@
         <p class="trailer-row" data-reveal="4">
           <a class="trailer-button" id="trailer-open" href="video/trailer.mp4"
             ><svg class="icon" aria-hidden="true"><use href="#i-film" /></svg>Watch the trailer
-            <span class="trailer-length">0:28</span></a
+            <span class="trailer-length">1:17</span></a
           >
         </p>
         <dialog class="trailer" id="trailer" aria-label="The Mailboat trailer">
@@ -249,8 +249,8 @@
 
       <section id="features" class="wrap">
         <div class="section-head" data-reveal>
-          <p class="eyebrow">Gmail API, not IMAP</p>
-          <h2>Gmail, the way Gmail works.</h2>
+          <p class="eyebrow">Built on the Gmail API</p>
+          <h2>It works the way Gmail does.</h2>
           <p>
             Labels stay labels, your filters and signatures are Gmail's own, and search takes
             Gmail's own terms, like from: and has:attachment. No app passwords, and no server in
@@ -262,7 +262,7 @@
       <section class="wrap group">
         <div class="section-head" data-reveal>
           <p class="eyebrow">Your Gmail settings</p>
-          <h2>Rules, signatures, labels and vacation reply, in the app.</h2>
+          <h2>Edit your rules, signatures, labels and vacation reply in the app.</h2>
           <p>
             These live in your Gmail settings, so they follow you to every device, and rules and the
             vacation reply keep working when Mailboat is closed.
@@ -372,7 +372,8 @@
               <h3>Label colors</h3>
               <p>
                 Give your labels colors and choose whether each shows in the sidebar and on
-                conversations. The colors are saved in Gmail.
+                conversations. The colors are saved in Gmail. Press V to move a conversation to a
+                label.
               </p>
             </div>
           </article>
@@ -381,8 +382,8 @@
 
       <section class="wrap group">
         <div class="section-head" data-reveal>
-          <p class="eyebrow">AI, if you want it</p>
-          <h2>Summaries and drafts, from the AI you choose.</h2>
+          <p class="eyebrow">Optional AI</p>
+          <h2>Choose the AI that writes your summaries and drafts.</h2>
         </div>
         <div class="row">
           <div class="copy" data-reveal>
@@ -480,8 +481,9 @@
             <div class="feature-text">
               <h3>AI apps (MCP)</h3>
               <p>
-                Let Claude Desktop, Claude Code or another MCP app search and read your mail and
-                save drafts. It's off for every account until you turn it on, and never sends.
+                Let Claude Desktop, Claude Code or another MCP app search and read your mail, save
+                drafts, label and archive. Each is off until you turn it on, and nothing is ever
+                sent.
               </p>
             </div>
           </article>
@@ -509,8 +511,9 @@
             <div class="feature-text">
               <h3>One inbox for every account</h3>
               <p>
-                All your accounts in one list, each with its own color. Conversations never mix
-                between accounts, and every action uses the account the mail belongs to.
+                All your accounts in one list, with a color for each and your contacts' photos.
+                Conversations never mix between accounts, and every action uses the account the mail
+                belongs to.
               </p>
             </div>
           </article>
@@ -554,7 +557,7 @@
               <p>
                 Search every account at once, with Gmail's operators like from: and has:attachment,
                 or with a form like Gmail's. Matches on your computer show first, and Gmail's
-                results join them as they arrive.
+                results join them as they arrive. ⌘F finds text in the open conversation.
               </p>
             </div>
           </article>
@@ -621,6 +624,147 @@
               <p>
                 Shipping emails get a card with what they say about the package, such as its status,
                 delivery day and tracking number, without asking the carrier.
+              </p>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <section class="wrap group">
+        <div class="section-head" data-reveal>
+          <p class="eyebrow">Day to day</p>
+          <h2>Answer, organize and act on your mail.</h2>
+        </div>
+        <div class="feature-grid n3">
+          <article class="feature" data-reveal="1">
+            <picture>
+              <source
+                srcset="images/cards/to-reply-dark.webp"
+                media="(prefers-color-scheme: dark)"
+              />
+              <img
+                src="images/cards/to-reply-light.webp"
+                data-zoom="images/full/to-reply"
+                width="800"
+                height="450"
+                loading="lazy"
+                alt="An email with a question from 4 days ago, marked as needing a reply"
+              />
+            </picture>
+            <div class="feature-text">
+              <h3>To Reply and Waiting</h3>
+              <p>
+                See recent questions you haven't answered, and ones you asked that got no answer.
+                Both lists are worked out on your computer.
+              </p>
+            </div>
+          </article>
+          <article class="feature" data-reveal="2">
+            <picture>
+              <source
+                srcset="images/cards/subscriptions-dark.webp"
+                media="(prefers-color-scheme: dark)"
+              />
+              <img
+                src="images/cards/subscriptions-light.webp"
+                data-zoom="images/full/subscriptions"
+                width="800"
+                height="450"
+                loading="lazy"
+                alt="A list of mailing lists, each with an Unsubscribe button"
+              />
+            </picture>
+            <div class="feature-text">
+              <h3>Unsubscribe</h3>
+              <p>
+                Leave a mailing list right from its email. Subscriptions lists the ones that wrote
+                to you in the last 30 days, busiest first.
+              </p>
+            </div>
+          </article>
+          <article class="feature" data-reveal="3">
+            <picture>
+              <source srcset="images/cards/task-dark.webp" media="(prefers-color-scheme: dark)" />
+              <img
+                src="images/cards/task-light.webp"
+                data-zoom="images/full/task"
+                width="800"
+                height="450"
+                loading="lazy"
+                alt="The New task form over an email, filled in by Apple Intelligence"
+              />
+            </picture>
+            <div class="feature-text">
+              <h3>Tasks and events</h3>
+              <p>
+                Turn an email into a Todoist task or a Google Calendar event. The AI you choose can
+                fill in the form, and the task links back to the email in Gmail.
+              </p>
+            </div>
+          </article>
+          <article class="feature" data-reveal="1">
+            <picture>
+              <source
+                srcset="images/cards/reactions-dark.webp"
+                media="(prefers-color-scheme: dark)"
+              />
+              <img
+                src="images/cards/reactions-light.webp"
+                data-zoom="images/full/reactions"
+                width="800"
+                height="450"
+                loading="lazy"
+                alt="Two emoji reactions under an email, and a menu of emojis open on the next one"
+              />
+            </picture>
+            <div class="feature-text">
+              <h3>Emoji reactions</h3>
+              <p>
+                React to an email with an emoji, as in Gmail. Reactions show on the email they
+                answer, with who sent each.
+              </p>
+            </div>
+          </article>
+          <article class="feature" data-reveal="2">
+            <picture>
+              <source
+                srcset="images/cards/suspicious-dark.webp"
+                media="(prefers-color-scheme: dark)"
+              />
+              <img
+                src="images/cards/suspicious-light.webp"
+                data-zoom="images/full/suspicious"
+                width="800"
+                height="450"
+                loading="lazy"
+                alt="A red warning above an email whose sender's address imitates a client's"
+              />
+            </picture>
+            <div class="feature-text">
+              <h3>Suspicious mail</h3>
+              <p>
+                Mailboat can warn you when a sender's domain imitates one you know, or a link shows
+                one web address and goes to another. It's worked out on your computer.
+              </p>
+            </div>
+          </article>
+          <article class="feature" data-reveal="3">
+            <picture>
+              <source srcset="images/cards/import-dark.webp" media="(prefers-color-scheme: dark)" />
+              <img
+                src="images/cards/import-light.webp"
+                data-zoom="images/full/import"
+                width="800"
+                height="450"
+                loading="lazy"
+                alt="The import sheet, with an Apple Mail export's mailboxes and the label each gets"
+              />
+            </picture>
+            <div class="feature-text">
+              <h3>Import from Apple Mail</h3>
+              <p>
+                Bring old mail from an Apple Mail export into your Gmail account. Your folders
+                become labels, and the import runs in the background as you work.
               </p>
             </div>
           </article>
@@ -732,8 +876,8 @@
 
       <section class="wrap group">
         <div class="section-head" data-reveal>
-          <p class="eyebrow">Fast, and yours</p>
-          <h2>Shortcuts, swipes and settings.</h2>
+          <p class="eyebrow">Make it yours</p>
+          <h2>Work from the keyboard or with swipes.</h2>
         </div>
         <div class="feature-grid n3">
           <article class="feature" data-reveal="1">
@@ -886,9 +1030,8 @@
             <div class="feature-text">
               <h3>Notifications</h3>
               <p>
-                New-mail notifications show everything, only the sender, or just “New email”, for
-                when others can see your screen. With several accounts, each names the one it came
-                to. Mute a conversation, and its new replies skip the Inbox and don't notify you.
+                Choose how much new-mail notifications show, for when others can see your screen.
+                Archive, mark as read or reply right from one, or mute a conversation.
               </p>
             </div>
           </article>
@@ -898,7 +1041,7 @@
       <section class="wrap group">
         <div class="section-head" data-reveal>
           <p class="eyebrow">For fun</p>
-          <h2>Inbox Zero, with toys.</h2>
+          <h2>Play with something when you reach Inbox Zero.</h2>
         </div>
         <div class="row flip">
           <div class="copy" data-reveal>
@@ -975,12 +1118,12 @@
       <section class="wrap group">
         <div class="section-head" data-reveal>
           <p class="eyebrow">Privacy</p>
-          <h2>What leaves your computer, on one page.</h2>
+          <h2>One page lists what leaves your computer.</h2>
         </div>
         <div class="row">
           <div class="copy" data-reveal>
             <p class="eyebrow">Settings → Privacy</p>
-            <h2>What's sent, and when.</h2>
+            <h2>See what's sent and when.</h2>
             <p>
               Each thing that leaves your computer gets a line, with a button to its settings. Below
               that, what stays on your computer.
@@ -1100,6 +1243,10 @@
           <a href="https://github.com/nwoolls/mailboat">GitHub</a>
           <a href="https://github.com/nwoolls/mailboat/releases">Releases</a>
         </nav>
+        <p class="footer-note">
+          Mailboat's Todoist integration is not created by, affiliated with, or supported by
+          Todoist.
+        </p>
       </div>
     </footer>
   </body>

@@ -8,15 +8,19 @@ The bold line under each heading is the short version: a tagline here, and a
 ready-made post on its own, one feature at a time or all at once. The features
 that move also have a short loop: a small GIF for a page and an MP4 for a post.
 
-There are trailers too, about 28 seconds each with music:
-[the main one](https://getmailboat.app/video/trailer.mp4) (the inbox, summaries, the keyboard, Write
-with AI, sign-in codes, the command palette), and one each for
+There are trailers too, with music. [The main one](https://getmailboat.app/video/trailer.mp4)
+(77 seconds) goes through a morning's mail: a reply written with AI, a Todoist
+task, the keyboard, unsubscribing, a warning about a suspicious sender, search,
+and the sky toy at Inbox Zero.
+
+Three shorter ones, 28 seconds each, cover
 [Gmail features](https://getmailboat.app/video/trailer-gmail.mp4), [Inbox Zero](https://getmailboat.app/video/trailer-toybox.mp4)
 and [speed](https://getmailboat.app/video/trailer-fast.mp4).
 
-[What's new in 0.6](https://getmailboat.app/video/trailer-release.mp4)
-(44 seconds, slower than the others) shows the newest release: Linux, Mute,
-the search form, your own mail server, and a writing style for each account.
+[What's new in 0.7](https://getmailboat.app/video/trailer-release.mp4)
+(75 seconds) shows the newest release: Unsubscribe and Subscriptions, To Reply,
+emoji reactions, Todoist tasks, calendar events, Move to, Find, importing from
+Apple Mail, the warning about a suspicious sender, and contact photos.
 
 ## Gmail features that IMAP clients can't do
 
@@ -27,7 +31,7 @@ settings work from the app, and keep working when it is closed.
 
 ### Rules
 
-**Gmail rules, edited right in your mail app, and they keep working when it's closed.**
+**Edit your Gmail rules in the app. They keep working when it's closed.**
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/features/rules-dark.png">
@@ -49,7 +53,7 @@ Gmail's automatic reply while you're away: the first and last day, a subject and
 
 ### Signatures
 
-**One signature per address, stored in Gmail, not in the app.**
+**Gmail keeps a signature for each of your addresses.**
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/features/signatures-dark.png">
@@ -60,7 +64,7 @@ A signature for each address you send from, kept in Gmail so it follows you ever
 
 ### Label colors
 
-**Gmail's label colors, set from the sidebar.**
+**Set Gmail's label colors from the sidebar.**
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/features/labels-dark.png">
@@ -68,6 +72,17 @@ A signature for each address you send from, kept in Gmail so it follows you ever
 </picture>
 
 A label's menu (the ⋮ on its sidebar row, or a right-click) sets its color from Gmail's own grid, whether it shows in the sidebar always, only with unread mail, or not at all, and whether it shows on conversations. Rows show up to two labels after the subject. The changes are saved in Gmail.
+
+### Move to
+
+**File a conversation under a label in one step.**
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/features/move-to-dark.png">
+  <img src="images/features/move-to-light.png" alt="The Move to menu over a conversation: a field to type in, the labels, then Spam and Trash" width="800">
+</picture>
+
+Press `v`, or use Move to in the toolbar, and pick a label. It takes the place of the conversation's other labels and the Inbox, as in Gmail. Type to find a label or make a new one. Spam and Trash are in the same menu, and so is the Inbox for a conversation that isn't in it. One Undo puts everything back.
 
 ### Meeting invitations
 
@@ -80,13 +95,26 @@ A label's menu (the ⋮ on its sidebar row, or a right-click) sets its color fro
 
 Answer Yes, Maybe or No in the email itself. The answer goes through Google Calendar, and the summary above says what the meeting is about.
 
+### Import from Apple Mail
+
+**Bring old mail from Apple Mail into Gmail.**
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/features/import-dark.png">
+  <img src="images/features/import-light.png" alt="The import sheet: an Apple Mail export's mailboxes, how many emails each has, and the label each gets in Gmail" width="800">
+</picture>
+
+*Animated:* [GIF](images/loops/import.gif) · [MP4](images/loops/import.mp4)
+
+Import Mail… (in the File menu and ⌘K) adds the emails from an Apple Mail export to a Gmail account. You choose which mailboxes to bring, and your folders become Gmail labels, nested or flat. The import keeps going in the background while you use the app, and goes on from where it was if you quit. An email Gmail already has from an import isn't added twice. At the end, a report lists any email that wasn't imported, and why.
+
 ## AI that stays optional
 
 Apple Intelligence runs on your Mac and is the default. You can use your own ChatGPT or Claude subscription instead (no API keys). Nothing is sent without you seeing it.
 
 ### Write with AI
 
-**Reply ideas and drafts from Apple Intelligence, on your Mac.**
+**Apple Intelligence suggests replies and writes drafts on your Mac.**
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/features/write-with-ai-dark.png">
@@ -106,7 +134,7 @@ Each account can have its own writing style, in Settings → AI → Writing: a f
 
 ### Summaries
 
-**Long threads, in a few bullet points.**
+**Read a long thread in a few bullet points.**
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/features/conversation-dark.png">
@@ -117,14 +145,14 @@ A few points above a long conversation, and a one-line summary in place of each 
 
 ### AI apps (MCP)
 
-**Let Claude search and read your Gmail with one click, and save drafts that wait for you.**
+**Let Claude search, label and archive your Gmail and save drafts for you to send.**
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/features/ai-apps-dark.png">
-  <img src="images/features/ai-apps-light.png" alt="Settings, AI: the writing provider, and the AI apps section with the first account's switches for reading mail and creating drafts" width="800">
+  <img src="images/features/ai-apps-light.png" alt="Settings, AI: the writing provider, and the AI apps section with the first account's switches for reading mail, creating drafts, labeling and archiving" width="800">
 </picture>
 
-Let Claude Desktop, Claude Code or another MCP app search and read your mail through Mailboat, while Mailboat is open, and save drafts. One click adds Mailboat to Claude. It is off for every account until you turn it on, Spam and Trash are never shared, and nothing is ever sent for you. Settings, AI lists what AI apps asked for over the last 30 days, 10 requests a page.
+Let Claude Desktop, Claude Code or another MCP app search and read your mail through Mailboat, while Mailboat is open, and save drafts. They can also put your labels on a conversation, and archive it. Reading, drafts, labels and archiving each have their own switch for each account, all off until you turn them on. One click adds Mailboat to Claude. Spam and Trash are never shared, and nothing is ever sent for you. Settings, AI lists what AI apps asked for over the last 30 days, 10 requests a page.
 
 ### Providers
 
@@ -137,7 +165,7 @@ Let Claude Desktop, Claude Code or another MCP app search and read your mail thr
 
 Choose which AI does what: summaries in the list, summaries above a conversation, and writing. Apple Intelligence keeps everything on the Mac; ChatGPT and Claude use your own sign-in.
 
-## Inbox Zero, for fun
+## Fun at Inbox Zero
 
 A view with no mail is a place to play. Pick a toy, and after a minute without input a screensaver scene plays over the empty view.
 
@@ -145,7 +173,7 @@ A view with no mail is a place to play. Pick a toy, and after a minute without i
 
 ### Bubble wrap
 
-**Inbox Zero, with bubble wrap.**
+**Pop bubble wrap when your inbox is empty.**
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/features/inbox-zero-bubbles-dark.png">
@@ -169,7 +197,7 @@ It follows the time of day, with the sun or tonight's moon on its way across.
 
 ### Screensavers
 
-**Inbox Zero, then a koi pond.**
+**Watch a koi pond when your inbox is empty.**
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/features/screensaver-dark.png">
@@ -182,7 +210,7 @@ Eleven scenes (sandscape, a flock of birds, life, rain on glass, koi pond, firef
 
 ### ASCII art
 
-**Every toy and screensaver, drawn in ASCII art too.**
+**Every toy and screensaver can be drawn in ASCII art.**
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/features/screensaver-ascii-dark.png">
@@ -195,7 +223,7 @@ Settings, Toybox, Style switches every toy and every screensaver between pixel a
 
 ### Toybox settings
 
-**All the toys, in one settings page.**
+**One settings page has all the toys.**
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/features/toybox-dark.png">
@@ -206,7 +234,7 @@ The screensavers, and something to play with behind an empty view: the glow, a p
 
 ### Screensaver scenes and colors
 
-**Eleven screensaver scenes, six color schemes.**
+**Choose from eleven screensaver scenes and six color schemes.**
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/features/screensaver-settings-dark.png">
@@ -228,9 +256,73 @@ Pick one scene or a random one, and a color scheme: mono with your accent color,
 
 Every account in one list, each with its own color. Threads never merge across accounts, and every action uses the account the mail belongs to.
 
+Settings → Accounts has a switch to leave an account out of All accounts: it keeps its own folders, and search still finds its mail. Another turns an account off without removing it: it stops syncing and its mail is hidden, but stays on your computer.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/features/accounts-dark.png">
+  <img src="images/features/accounts-light.png" alt="Settings, Accounts: an account with its switches for using it, showing it in All accounts and its notifications" width="800">
+</picture>
+
+### To Reply and Waiting
+
+**See the questions you haven't answered and the ones you're waiting on.**
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/features/to-reply-dark.png">
+  <img src="images/features/to-reply-light.png" alt="An email with a question from 4 days ago, with a line above it saying it needs a reply, and a No reply needed button" width="800">
+</picture>
+
+To Reply, in the sidebar, lists recent questions from people you've written to that you haven't answered after 3 days, and the Inbox marks them "Needs reply". Waiting lists recent questions you sent that have no answer after 5 days. Dismiss any of them from the open conversation, or turn either list off in Settings → Viewing. Both are worked out on your computer.
+
+### Unsubscribe and Subscriptions
+
+**Leave a mailing list from its email or from Subscriptions.**
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/features/subscriptions-dark.png">
+  <img src="images/features/subscriptions-light.png" alt="Subscriptions: mailing lists, each with its address, how many emails it sent and an Unsubscribe button" width="800">
+</picture>
+
+*Animated:* [GIF](images/loops/unsubscribe.gif) · [MP4](images/loops/unsubscribe.mp4)
+
+An email from a mailing list that Mailboat can unsubscribe you from has an Unsubscribe button next to Details. Mailboat asks first, then uses the best way the list offers: a one-click request, an email to the list's address, or the list's own page in your browser. Subscriptions, in the sidebar, has the lists you can leave this way that sent you mail in the last 30 days, busiest first.
+
+### Tasks and events from an email
+
+**Turn an email into a Todoist task or a calendar event.**
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/features/task-dark.png">
+  <img src="images/features/task-light.png" alt="The New task form over an email, with a title, a due date and notes filled in by Apple Intelligence, and Add to Todoist" width="800">
+</picture>
+
+Connect Todoist in Settings → Integrations, then press `⇧T` on an email, or use its menu, to add a task to your Todoist inbox. The task links back to the email in Gmail. Mailboat can add tasks to Todoist, but can't read yours.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/features/event-dark.png">
+  <img src="images/features/event-light.png" alt="The New event form over an email, with the title, day and time filled in by Apple Intelligence, a guest, and Add to Calendar" width="800">
+</picture>
+
+Create an event… in an email's menu adds an event to the Google Calendar of the account the email is in. It can be over several days. The people on the email are listed as guests, and are only invited if you check Invite.
+
+Apple Intelligence, Claude or ChatGPT can fill in either form from the email, and you can archive the email in the same step.
+
+Mailboat's Todoist integration is not created by, affiliated with, or supported by Todoist.
+
+### Contact photos
+
+**See people's photos next to their mail.**
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/features/contact-photos-dark.png">
+  <img src="images/features/contact-photos-light.png" alt="A conversation in the reader, with the sender's photo and your own beside each email, and photos on the rows of the list" width="800">
+</picture>
+
+People's photos from your Google contacts show next to their mail, in the list and in the reader. Your own emails show your account's Google profile picture.
+
 ### Inbox categories
 
-**Gmail's Primary, Promotions and the rest, as tabs beside the Inbox.**
+**See Gmail's Primary, Promotions and other categories as tabs.**
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/features/categories-dark.png">
@@ -243,7 +335,7 @@ Gmail sorts mail into Primary, Promotions, Social, Updates and Forums. Turn the 
 
 ### Sign-in codes
 
-**Sign-in codes you can copy in one click.**
+**Copy a sign-in code in one click.**
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/features/codes-dark.png">
@@ -254,7 +346,7 @@ One-time codes come out of the email as a pill on its row (click it to copy the 
 
 ### Shipment cards
 
-**A package's status, tracking number and order, at the top of the email.**
+**See a package's status, tracking number and order at the top of the email.**
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/features/shipment-dark.png">
@@ -274,7 +366,18 @@ An email about a package gets a card with what the email gives of its status, ca
 
 *Animated:* [GIF](images/loops/email-menu.gif) · [MP4](images/loops/email-menu.mp4)
 
-Rest the pointer on an email's header and its date gives way to Reply, Reply all, Forward and a ⋯ menu (a right-click opens the menu too). The menu works on that email alone: print it, translate it (with Apple's translation on your Mac, or the AI you chose for writing when Apple can't do the language), show its original, mark it and the later ones unread, label it, or delete it, with Undo. A deleted email folds into a "1 deleted email · Show" line. While ↑ and ↓ outline an email, ⌘K lists the same actions under "This email".
+Rest the pointer on an email's header and its date gives way to Reply, Reply all, Forward and a ⋯ menu (a right-click opens the menu too). The menu works on that email alone: print it, translate it (with Apple's translation on your Mac, or the AI you chose for writing when Apple can't do the language), show its original, mark it and the later ones unread, label it, or delete it, with Undo. A deleted email folds into a "1 deleted email · Show" line. A translation is saved with your AI summaries, so it shows again until you close its card. An email with two or more attachments also has a Save all button. While ↑ and ↓ outline an email, ⌘K lists the same actions under "This email".
+
+### Emoji reactions
+
+**React to an email with an emoji.**
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/features/reactions-dark.png">
+  <img src="images/features/reactions-light.png" alt="Two emoji reactions under an email, and the smiley's menu of emojis open on the next one" width="800">
+</picture>
+
+Gmail's emoji reactions show on the email they answer, with who sent each, instead of as emails of their own. To send one, use the smiley beside Reply, or click someone else's reaction to add the same one. It goes to everyone on the email, and you can undo it until it's sent.
 
 ### People on an email
 
@@ -317,7 +420,7 @@ Instant local search across all accounts, with Gmail's own operators (from:, has
 
 ### Search options
 
-**Gmail's search form, for when you don't know the search words.**
+**Fill in a form when you don't know Gmail's search words.**
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/features/search-options-dark.png">
@@ -327,6 +430,17 @@ Instant local search across all accounts, with Gmail's own operators (from:, has
 *Animated:* [GIF](images/loops/search-options.gif) · [MP4](images/loops/search-options.mp4)
 
 The button at the right end of the search box, ⌘/ (Ctrl+/ on Windows and Linux) or ⌘K opens a form like Gmail's: From, To, Subject, Has the words, Doesn't have, Size, Date within, Search in and Has an attachment, with the accounts to search as chips at the top. Each field writes its part of the search into the box as you fill it in, and typing in the box fills in the fields, so you can use either. From and To suggest people from your mail. The accounts are written as `account:`, Mailboat's own search word, which a saved search keeps too, so one can cover two of your three accounts. Search, or Save search… to keep it in the sidebar.
+
+### Find in a conversation
+
+**⌘F finds text in every email of the open conversation.**
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/features/find-dark.png">
+  <img src="images/features/find-light.png" alt="The find bar over a conversation: a match is marked in the open email, and a closed email says it has 1 match" width="800">
+</picture>
+
+Press ⌘F (Ctrl+F on Windows and Linux) to find text in the open conversation, and ⌘G and ⇧⌘G for the next and previous match. It searches the closed emails too, and opens one when you get to a match there.
 
 ### Saved searches
 
@@ -339,13 +453,13 @@ The button at the right end of the search box, ⌘/ (Ctrl+/ on Windows and Linux
 
 *Animated:* [GIF](images/loops/saved-searches.gif) · [MP4](images/loops/saved-searches.mp4)
 
-Save a search such as `in:inbox label:Waiting` from its results (Save search in the list's heading), from ⌘K or from the + beside Saved searches, and it opens like a folder. Unlike a label's view, `in:inbox label:Waiting` lets a conversation go once it's archived. A search the cache can answer (`in:`, `is:`, `label:`, `from:`, `to:`, `cc:`, `bcc:` and `subject:` terms, without `OR` or brackets) opens at once from your computer, works offline and can show a count, and asks Gmail only for older matches as you scroll past the cached ones; any other search asks Gmail, and its row shows a cloud. A saved search covers every account or just one. Its menu (right-click or ⋮) edits the search in place as the results change, renames it, picks its count (unread, all or none), moves it, or deletes it, with Undo. Saved searches are kept on your computer until you delete them or delete all data; one saved for a single account goes when you remove that account.
+Save a search such as `in:inbox label:Waiting` from its results (Save search in the list's heading), from ⌘K or from the + beside Saved searches, and it opens like a folder. Unlike a label's view, `in:inbox label:Waiting` lets a conversation go once it's archived. A search the cache can answer (`in:`, `is:`, `label:`, `from:`, `to:`, `cc:`, `bcc:` and `subject:` terms, without `OR` or brackets) opens at once from your computer, works offline and can show a count, and asks Gmail only for older matches as you scroll past the cached ones; any other search asks Gmail, and its row shows a cloud where the count would be. A saved search covers every account or just one. Its menu (right-click or ⋮) edits the search in place as the results change, renames it, picks its count (unread, all or none), moves it, or deletes it, with Undo. Saved searches are kept on your computer until you delete them or delete all data; one saved for a single account goes when you remove that account.
 
 ## Writing and sending
 
 ### Templates
 
-**Emails you write often, with fields you fill in each time.**
+**Save an email you write often and fill in the parts that change.**
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/features/templates-dark.png">
@@ -377,7 +491,7 @@ A reply you're writing stays at the bottom of the conversation as it grows, unti
 
 ### Your own mail server
 
-**Send from your own domain's address, through its own mail server.**
+**Send from your own domain's address through its own mail server.**
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/features/mail-server-dark.png">
@@ -386,9 +500,25 @@ A reply you're writing stays at the bottom of the conversation as it grows, unti
 
 Gmail is ending "Send mail as" for addresses at other providers. Settings → Accounts → "Send through your own mail server" adds such an address to a Gmail account: its From name, an optional Reply-To, the server, port and encryption (TLS from the start or STARTTLS), and the user name and password, which go in your system's keychain. Test connection signs in and sends nothing. The address shows in the From list, and can be the account's default. An email sent from it goes through that server, and a copy is put in the Gmail account's Sent, in its conversation, so Gmail still keeps everything. If Gmail can't take the copy at once, Mailboat keeps it and tries again.
 
+### Send and archive
+
+**Answer an email and archive it in one step.**
+
+The arrow beside Send, or ⇧⌘↩ (Ctrl+Shift+Enter on Windows and Linux), sends a reply or a forward and archives its conversation. Undo brings back both.
+
+### A check before you send
+
+**Send asks when something looks forgotten.**
+
+A line above Send asks first when a new message has no subject, when you mention an attachment that isn't there, and when you reply to everyone on an email you were Bcc'd on. Its button fixes the problem, or you can send anyway.
+
+### Cc, Bcc and quotes from the keyboard
+
+Tab goes from To to the subject. ⇧⌘C and ⇧⌘B open Cc and Bcc, and ⇧⌘9 starts a block quote (Ctrl+Shift+C, Ctrl+Shift+B and Ctrl+Shift+9 on Windows and Linux).
+
 ### Send again
 
-**Send an email again, attachments included.**
+**Send an email again with its attachments.**
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/features/send-again-dark.png">
@@ -399,7 +529,7 @@ Send again on a conversation you wrote in opens a new message from the first ema
 
 ### Outside recipients
 
-**A warning before mail leaves your organization.**
+**See who's outside your organization before you send.**
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/features/outside-dark.png">
@@ -422,7 +552,7 @@ A × on a suggested address, or Shift+Delete, takes it out of the To, Cc and Bcc
 
 ### Privacy page
 
-**Everything that leaves your computer, on one page.**
+**One page lists everything that leaves your computer.**
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/features/privacy-dark.png">
@@ -430,6 +560,17 @@ A × on a suggested address, or Shift+Delete, takes it out of the To, Cc and Bcc
 </picture>
 
 Each thing that leaves the computer (Google, image hosts, updates, the AI you chose), and the AI apps you allow, which read through Mailboat on this computer: what is sent and when, and a button to the setting that decides it. Below that, what stays on the computer.
+
+### Suspicious mail
+
+**Get a warning when a sender or a link looks like something it isn't.**
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/features/suspicious-dark.png">
+  <img src="images/features/suspicious-light.png" alt="A red warning above an email whose sender's address imitates a client's, with Report spam and Dismiss" width="800">
+</picture>
+
+A warning can show above an email when its sender's domain imitates one you know, or when a link shows one web address and goes to another. Report the email as spam from there, or dismiss the warning. It's worked out on your computer, with no lookup service.
 
 ### Encrypted cache
 
@@ -444,7 +585,9 @@ The mail database, and the attachments and images Mailboat downloads, are encryp
   <img src="images/features/notifications-light.png" alt="Settings, Notifications: notify about the Inbox or all new mail, and show everything, the sender only, or just New email" width="800">
 </picture>
 
-New-mail notifications can show everything (the sender, the subject and a sign-in code), the sender only, or just "New email", since they stay in the system's list where anyone at the computer can read them. The last two leave out the subject and the code. With more than one account, all three name the account the mail came to. Quiet hours turn them off between the times you choose, every day.
+New-mail notifications can show everything (the sender, the subject and a sign-in code), the sender only, or just "New email", since they stay in the system's list where anyone at the computer can read them. The last two leave out the subject and the code. With more than one account, all three name the account the mail came to. Each account's notifications can be turned off in Settings → Accounts, and quiet hours turn them all off between the times you choose, every day.
+
+A notification about one conversation has buttons to archive it, mark it as read or reply, and a click on it opens the conversation.
 
 ### Links without tracking codes
 
@@ -457,7 +600,7 @@ command palette (28 seconds, with music)
 
 ### Command palette
 
-**⌘K: every action in one place.**
+**Press ⌘K to find any action.**
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/features/palette-dark.png">
@@ -468,7 +611,7 @@ command palette (28 seconds, with music)
 
 ### Swipes
 
-**Swipe a conversation away to archive it, and undo it with a key.**
+**Swipe a conversation to archive it, and press a key to undo.**
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/features/list-dark.png">
@@ -479,18 +622,18 @@ command palette (28 seconds, with music)
 
 *Up close, slowed down:* [GIF](images/loops/swipe-archive-closeup.gif) · [MP4](images/loops/swipe-archive-closeup.mp4). The button grows out of the row as one shape, parts from it like liquid glass and springs, then fills until it lights up.
 
-Two fingers to the left on a conversation archives it from the Inbox (anywhere else it moves it to Trash), and a toast offers Undo, with its key, ⌘Z (Ctrl+Z on Windows and Linux), shown in the button; z works as well. What each swipe does is yours to choose in Settings, List, where rows can also be compact, default or roomy, with no, one or two lines of preview.
+Two fingers to the left on a conversation archives it from the Inbox (anywhere else it moves it to Trash), and a toast offers Undo, with its key, ⌘Z (Ctrl+Z on Windows and Linux), shown in the button; z works as well. Several toasts can wait at once, each with its own Undo, and ⌘Z undoes the newest first. What each swipe does is yours to choose in Settings, List, where rows can also be compact, default or roomy, with no, one or two lines of preview.
 
 ### Keyboard shortcuts
 
-**Gmail's keyboard shortcuts, and a cheat sheet on ?.**
+**Gmail's keyboard shortcuts work here, and ? lists them.**
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/features/shortcuts-dark.png">
   <img src="images/features/shortcuts-light.png" alt="The keyboard shortcuts sheet open over the inbox" width="800">
 </picture>
 
-Gmail's own keys (j and k, e, #, g then i, c, r) plus the extras, in a sheet one question mark away.
+Gmail's own keys (j and k, e, #, g then i, c, r) plus the extras, in a sheet one question mark away. `v` moves a conversation, and `=` and `-` mark it important or not important.
 
 ### Read with the keyboard
 
@@ -500,7 +643,7 @@ Press → or Enter on an open conversation, then ↑ and ↓ move between its em
 
 ### Keyboard settings
 
-**Every shortcut, in one place.**
+**One page lists every shortcut.**
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/features/keyboard-dark.png">
@@ -511,7 +654,7 @@ Press → or Enter on an open conversation, then ↑ and ↓ move between its em
 
 ### Appearance
 
-**Light, dark, your accent color, and your own app icon.**
+**Choose light or dark, an accent color and an app icon.**
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/features/appearance-dark.png">
@@ -526,17 +669,21 @@ In the light theme an open email sits on white, which nearly every email is made
 
 **Close the window and new mail still arrives.**
 
-On the Mac, closing the window keeps Mailboat running in the Dock, as Apple Mail does, so it keeps syncing and notifying until you quit (⌘Q). Click the Dock icon, a notification or an email link to bring the window back. Settings → General → System has Open at login (macOS 13 and later, and Windows), which the system keeps, so you can change it there too, and the default email reader.
+On the Mac, closing the window keeps Mailboat running in the Dock, as Apple Mail does, so it keeps syncing and notifying until you quit (⌘Q). Click the Dock icon, a notification or an email link to bring the window back. On Windows it's a choice, in Settings → General → System: with it on, closing the window leaves an icon in the notification area to open or quit the app. Settings → General → System has Open at login (macOS 13 and later, and Windows), which the system keeps, so you can change it there too, and the default email reader.
 
 ### Updates
 
 **Updates that tell you what's new.**
 
-By default the app checks for a new version at launch and about once a day (Settings, General can turn that off), and it never installs one by itself. The update notice links to the version's release notes. Settings, General can switch to the Beta channel, for test versions first. The Mac app is one download for Intel and Apple silicon Macs; Intel Macs are supported until Apple stops their security updates. Linux has a `.deb`, an `.rpm` and an AppImage, each for x86-64 and Arm, and all three update themselves.
+By default the app checks for a new version at launch and about once a day (Settings, General can turn that off), and it never installs one by itself. The update notice's What's new shows the version's page in the app, with pictures. After an update the page shows once when the app starts, which you can turn off. Settings, General can switch to the Beta channel, for test versions first. The Mac app is one download for Intel and Apple silicon Macs; Intel Macs are supported until Apple stops their security updates. Linux has a `.deb`, an `.rpm` and an AppImage, each for x86-64 and Arm, and all three update themselves.
+
+### Feedback
+
+Choose Give feedback on GitHub in ⌘K or the Mac's Help menu to report a problem or ask for a feature. It opens a page in your browser.
 
 ### Open-source licenses
 
-**Every package the app is built with, and its license.**
+**See the license of every package the app is built with.**
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/features/licenses-dark.png">

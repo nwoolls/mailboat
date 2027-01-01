@@ -239,7 +239,17 @@ const TAURI_CONF = "src-tauri/tauri.conf.json";
 // TypeScript: the Settings → AI rule a policy sentence depends on.
 const PROVIDERS_TS = "src/features/ai/model/providers.ts";
 const SCOPES_RS = "crates/core/src/auth/oauth.rs";
-const DEFAULT_SOURCES = [SCOPES_RS, SETTINGS_RS, UPDATES_RS, TAURI_CONF, PROVIDERS_TS];
+const TODOIST_RS = "crates/core/src/todoist.rs";
+const CALENDAR_RS = "crates/core/src/calendar.rs";
+const DEFAULT_SOURCES = [
+  SCOPES_RS,
+  SETTINGS_RS,
+  UPDATES_RS,
+  TAURI_CONF,
+  PROVIDERS_TS,
+  TODOIST_RS,
+  CALENDAR_RS,
+];
 
 type Claim = {
   /**
@@ -270,6 +280,19 @@ const AI_DEFAULT = "impl Default for AiSettings {";
  * policy puts it, means changing both, and this table with them.
  */
 export const CLAIMS: Claim[] = [
+  {
+    // The one permission the app asks Todoist for.
+    says: ["The app can add tasks, and can't read yours."],
+    file: TODOIST_RS,
+    item: "",
+    lines: ['const SCOPE: &str = "task:add";'],
+  },
+  {
+    says: ["Google emails the guests of an event you create only if you choose to invite them."],
+    file: CALENDAR_RS,
+    item: "pub async fn calendar_insert(",
+    lines: ['let updates = [("sendUpdates", if invite { "all" } else { "none" })];'],
+  },
   {
     says: [
       "Remote images load by default, and the app downloads the images of new mail as it arrives, so the server that hosts them is contacted before you open the message.",
@@ -361,7 +384,6 @@ export const CLAIMS: Claim[] = [
   },
   {
     says: [
-      "AI apps, only if you turn them on.",
       "It is off for every account until you turn it on, it can never send, and Spam and Trash are never shared.",
     ],
     file: SETTINGS_RS,

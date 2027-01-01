@@ -1,0 +1,59 @@
+diff --git a/src/features/emptyToys/model/sky.ts b/src/features/emptyToys/model/sky.ts
+index f0d0119a..6b02c9c1 100644
+--- a/src/features/emptyToys/model/sky.ts
++++ b/src/features/emptyToys/model/sky.ts
+@@ -102,8 +102,23 @@ export function moonPhase(date: Date): number {
+ let hourOverride: number | null = null;
+ const hourListeners = new Set<() => void>();
+ 
++/** Recording only: an afternoon held, a fast forward to night, night held. Counted from the sky opening. */
++const FROM_HOUR = 15.2;
++const TO_HOUR = 22.6;
++const DAY_SECONDS = 12;
++const FORWARD_SECONDS = 2;
++let opened = 0;
++export function startSkyDay() {
++  opened = performance.now();
++}
++const forward = () =>
++  Math.min(1, Math.max(0, ((performance.now() - opened) / 1000 - DAY_SECONDS) / FORWARD_SECONDS));
++/** How much faster the clouds go now: 1, rising to its most halfway through the fast forward. */
++export const skyRush = () => 1 + 45 * Math.sin(Math.PI * forward()) ** 2;
++
+ export function skyHourOverride(): number | null {
+-  return hourOverride;
++  const t = forward();
++  return hourOverride ?? FROM_HOUR + (TO_HOUR - FROM_HOUR) * t * t * (3 - 2 * t);
+ }
+ 
+ export function setSkyHourOverride(hour: number | null) {
+diff --git a/src/features/emptyToys/ui/PixelSky.tsx b/src/features/emptyToys/ui/PixelSky.tsx
+index 3cb3422d..4c190519 100644
+--- a/src/features/emptyToys/ui/PixelSky.tsx
++++ b/src/features/emptyToys/ui/PixelSky.tsx
+@@ -13,7 +13,7 @@ import {
+   driftClouds,
+   skySceneTuning,
+ } from "../model/skyScene";
+-import { moonPhase, skyHourOverride } from "../model/sky";
++import { moonPhase, skyHourOverride, skyRush, startSkyDay } from "../model/sky";
+ import { approach } from "../../mailbox/model/glow";
+ import { readAsciiColors } from "./asciiPaint";
+ import {
+@@ -108,7 +108,7 @@ export function PixelSkyLayer({
+         image = lowCtx.createImageData(cols, rows);
+         pixels = new Uint32Array(image.data.buffer);
+       }
+-      driftClouds(scene, reduce.matches ? 0 : dt);
++      driftClouds(scene, reduce.matches ? 0 : dt * skyRush());
+       if (count++ % 30 === 0)
+         canvas.style.opacity = String(
+           readAsciiColors(0.5, 0.5).dark ? t.opacityDark : t.opacityLight,
+@@ -233,6 +233,7 @@ export function PixelSkyLayer({
+   // own before the page is painted; a sky that has taken over already keeps
+   // its look (`sceneLook.ts`).
+   useLayoutEffect(() => {
++    startSkyDay();
+     textRef.current = skyTextEls(ref.current);
+     claimLook(owner, textRef.current, skyLookNow());
+   }, [owner]);
