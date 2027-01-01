@@ -202,8 +202,9 @@ be done. Check each product's site for today's details.*
    until Apple stops their security updates), or the `x64-setup.exe` (most PCs) or
    `arm64-setup.exe` (Windows on Arm) for Windows, or for Linux a `.deb`, an
    `.rpm` or an AppImage (`amd64` or `x86_64` for most PCs, `arm64` or
-   `aarch64` for Arm). On a Mac you can also install it with Homebrew:
-   `brew install nwoolls/tap/mailboat`. macOS asks once whether you
+   `aarch64` for Arm). You can also install it with Homebrew on a Mac
+   (`brew install nwoolls/tap/mailboat`) or with winget on Windows
+   (`winget install nwoolls.Mailboat`). macOS asks once whether you
    want to open an app from the internet, as it does for any app that isn't from
    the App Store. Rather build it yourself? See
    [Build from source](#build-from-source).

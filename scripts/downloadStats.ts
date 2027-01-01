@@ -17,6 +17,9 @@
 //   downloads (a person can also pick a versioned one from the release page;
 //   it counts here).
 //
+// Not every download is a person: `withoutBots` takes out what can be told
+// apart (see there), and the report is made from what is left.
+//
 // Everything else (signatures, bills of materials, checksums, the `latest.json`
 // of a test version, which only the release workflow reads) is left out.
 //
@@ -31,8 +34,19 @@ export const BETA_CHANNEL_TAG = "updates-beta";
 
 export type Asset = { id: number; name: string; count: number; createdAt: string };
 export type Release = { tag: string; prerelease: boolean; publishedAt: string; assets: Asset[] };
-/** `latest`: the tag GitHub called latest then (older snapshots don't have it). */
-export type Snapshot = { at: string; latest?: string; releases: Release[] };
+/** The version each package manager offers, and winget's open pull request, when they could be read. */
+export type Packages = {
+  homebrew?: string;
+  winget?: string;
+  wingetPull?: { title: string; url: string };
+};
+/** `latest`: the tag GitHub called latest then. Older snapshots lack it, and `packages`. */
+export type Snapshot = {
+  at: string;
+  latest?: string;
+  packages?: Packages;
+  releases: Release[];
+};
 
 export type Kind = "install" | "update" | "check";
 export type Os = "macOS" | "Windows" | "Linux";
@@ -86,8 +100,7 @@ export function classify(
   if (!match) return null;
   // The versioned name (`App_1.2.0_x64-setup.exe`, `App-1.2.0-1.x86_64.rpm`)
   // is the one the update manifest points at.
-  const version = release.tag.replace(/^v/, "");
-  const versioned = name.includes(`_${version}_`) || name.includes(`-${version}-`);
+  const versioned = isVersioned(name, release.tag);
   return { kind: versioned ? "update" : "install", os: match[1], arch: match[2] };
 }
 
@@ -142,6 +155,94 @@ export function parseSnapshots(text: string): Snapshot[] {
     }
   }
   return out.toSorted((a, b) => a.at.localeCompare(b.at));
+}
+
+/** Whether a file's name has its release's version in it, as the updater's and winget's do. */
+const isVersioned = (name: string, tag: string) => {
+  const version = tag.replace(/^v/, "");
+  return name.includes(`_${version}_`) || name.includes(`-${version}-`);
+};
+
+const newest = (releases: Release[]) =>
+  releases.toSorted((a, b) => b.publishedAt.localeCompare(a.publishedAt))[0];
+
+/** The releases the updater could have offered at some time between two snapshots. */
+function offered(prev: Snapshot, cur: Snapshot): Set<string> {
+  const tags = new Set<string>();
+  for (const s of [prev, cur]) {
+    const all = s.releases.filter((r) => r.tag !== BETA_CHANNEL_TAG);
+    const stable = s.latest ?? newest(all.filter((r) => !r.prerelease))?.tag;
+    if (stable) tags.add(stable);
+    // The Beta channel offers the newest release of either kind.
+    const beta = newest(all)?.tag;
+    if (beta) tags.add(beta);
+  }
+  for (const r of cur.releases) if (r.publishedAt > prev.at) tags.add(r.tag);
+  return tags;
+}
+
+/** Downloads taken out of the counts: copies of whole releases, and old or winget installers. */
+export type LeftOut = { crawled: number; notUpdates: number };
+
+/**
+ * The same snapshots with the downloads that weren't a person or an update
+ * taken out of each file's count, as far as the counts can tell:
+ *
+ * - Something downloads whole releases, signatures and bills of materials
+ *   included. Nobody else wants those, so a release's typical count for them
+ *   is how often that happened, and it comes off each file it covers (the
+ *   ones with a version in their name or a signature).
+ * - The updater only offers the newest release of a channel, so a download of
+ *   an older release's update file is something else: winget, which names the
+ *   versioned Windows installers, a mirror or a scanner. While winget offers
+ *   the current version, its downloads and the updater's are the same file,
+ *   and all of them are left out.
+ *
+ * Downloads from before the first snapshot can't be dated, so only the first
+ * rule applies to them. Bots that fetch the website's installers look like
+ * people and stay in.
+ */
+export function withoutBots(snapshots: Snapshot[]): { snapshots: Snapshot[]; leftOut: LeftOut } {
+  const notUpdates = new Map<number, number>();
+  let leftOut: LeftOut = { crawled: 0, notUpdates: 0 };
+  const cleaned = snapshots.map((cur, i) => {
+    const prev = snapshots[i - 1];
+    const before = new Map(prev?.releases.flatMap((r) => r.assets.map((a) => [a.id, a.count])));
+    const current = prev ? offered(prev, cur) : new Set<string>();
+    leftOut = { crawled: 0, notUpdates: 0 };
+    const releases = cur.releases.map((release) => {
+      const names = new Set(release.assets.map((a) => a.name));
+      const side = release.assets
+        .filter((a) => a.name.endsWith(".sig") || a.name.endsWith(".cdx.json"))
+        .map((a) => a.count)
+        .toSorted((a, b) => a - b);
+      const crawls = side[Math.floor(side.length / 2)] ?? 0;
+      const version = release.tag.replace(/^v/, "");
+      const onWinget = [prev, cur].some((s) => s?.packages?.winget === version);
+      const assets = release.assets.map((asset) => {
+        const c = classify(asset.name, release);
+        if (!c || c.kind === "check") return asset;
+        if (prev && c.kind === "update") {
+          const was = before.get(asset.id);
+          const added =
+            was === undefined && asset.createdAt < prev.at
+              ? 0 // no baseline for it
+              : Math.max(0, asset.count - (was ?? 0));
+          if (!current.has(release.tag) || (onWinget && c.os === "Windows"))
+            notUpdates.set(asset.id, (notUpdates.get(asset.id) ?? 0) + added);
+        }
+        const covered = isVersioned(asset.name, release.tag) || names.has(`${asset.name}.sig`);
+        const crawled = covered ? Math.min(crawls, asset.count) : 0;
+        const other = Math.min(notUpdates.get(asset.id) ?? 0, asset.count - crawled);
+        leftOut.crawled += crawled;
+        leftOut.notUpdates += other;
+        return { ...asset, count: asset.count - crawled - other };
+      });
+      return { ...release, assets };
+    });
+    return { ...cur, releases };
+  });
+  return { snapshots: cleaned, leftOut };
 }
 
 export type Counts = Record<Kind, number>;
@@ -221,23 +322,6 @@ export function checkRates(snapshot: Snapshot): Rate[] {
   return rates;
 }
 
-/** The last snapshot of each local day, so extra manual snapshots don't skew the rates. */
-export function lastPerDay(
-  snapshots: Snapshot[],
-  dayOf: (iso: string) => string = localDay,
-): Snapshot[] {
-  const byDay = new Map<string, Snapshot>();
-  for (const s of snapshots) byDay.set(dayOf(s.at), s);
-  return [...byDay.values()].toSorted((a, b) => a.at.localeCompare(b.at));
-}
-
-const pad = (n: number) => String(n).padStart(2, "0");
-
-export function localDay(iso: string): string {
-  const d = new Date(iso);
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-}
-
 /** `groups`: the same per-day rates for each group of the split (none without one). */
 export type Point = { at: string; days: number; groups?: Record<string, Counts> } & Counts;
 
@@ -289,6 +373,43 @@ export function series(snapshots: Snapshot[], betas = true, split: Split = "none
     });
   }
   return points;
+}
+
+/**
+ * Points joined until each covers about a day, so a few busy hours between
+ * two snapshots aren't scaled up to a whole day's rate. The daily job can run
+ * a little early or late, so 20 hours is enough. A shorter stretch at the end
+ * is left out until the next snapshot completes it.
+ */
+export function wholeDays(points: Point[], minDays = 20 / 24): Point[] {
+  const out: Point[] = [];
+  let open: Point | null = null;
+  for (const p of points) {
+    open = open ? join(open, p) : p;
+    if (open.days < minDays) continue;
+    out.push(open);
+    open = null;
+  }
+  return out;
+}
+
+/** Two neighboring points as one: the average of their rates, weighted by time. */
+function join(a: Point, b: Point): Point {
+  const span = a.days + b.days;
+  const mix = (x: Counts, y: Counts): Counts => ({
+    install: (x.install * a.days + y.install * b.days) / span,
+    update: (x.update * a.days + y.update * b.days) / span,
+    check: (x.check * a.days + y.check * b.days) / span,
+  });
+  const groups =
+    a.groups && b.groups
+      ? {
+          groups: Object.fromEntries(
+            Object.entries(b.groups).map(([g, c]) => [g, mix(a.groups![g] ?? zero(), c)]),
+          ),
+        }
+      : {};
+  return { at: b.at, days: span, ...mix(a, b), ...groups };
 }
 
 /**

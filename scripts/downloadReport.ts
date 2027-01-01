@@ -11,7 +11,8 @@ import {
   type Counts,
   groupsFor,
   type Kind,
-  lastPerDay,
+  type LeftOut,
+  type Packages,
   type Point,
   recentAverage,
   series,
@@ -19,6 +20,8 @@ import {
   type Split,
   SPLITS,
   totals,
+  wholeDays,
+  withoutBots,
 } from "./downloadStats";
 
 const LABELS: Record<Kind, string> = {
@@ -275,7 +278,7 @@ function table(head: string[], rows: string[]): string {
 function body(snapshots: Snapshot[], betas: boolean, split: Split): string {
   const latest = snapshots.at(-1)!;
   const { releases, groups, all } = totals(latest, betas, split);
-  const daily = series(lastPerDay(snapshots), betas, split);
+  const daily = wholeDays(series(snapshots, betas, split));
   const rates = checkRates(latest);
   const recent = recentAverage(daily, "check");
   const sinceRelease = rates.reduce((s, r) => s + r.perDay, 0);
@@ -316,7 +319,7 @@ function body(snapshots: Snapshot[], betas: boolean, split: Split): string {
 
   let history: string;
   if (daily.length < 2) {
-    history = `<p class="empty">The charts over time need snapshots from at least three different days (${snapshots.length} snapshot${snapshots.length === 1 ? "" : "s"} so far, the first on ${date(snapshots[0]!.at)}). The daily job adds one each day.</p>`;
+    history = `<p class="empty">The charts over time need snapshots covering at least two whole days (${snapshots.length} snapshot${snapshots.length === 1 ? "" : "s"} so far, the first on ${date(snapshots[0]!.at)}). The daily job adds one each day.</p>`;
   } else {
     const checks = figure(
       "Update checks a day (about the copies in use each day)",
@@ -419,7 +422,7 @@ function body(snapshots: Snapshot[], betas: boolean, split: Split): string {
         ),
       ),
     daily.length
-      ? `<h3>By day (a day per snapshot)</h3>` +
+      ? `<h3>By day (whole days only)</h3>` +
         table(
           ["Day", "Update checks", "Installer downloads", "Update downloads"],
           daily
@@ -461,13 +464,36 @@ function switches(): string {
     .join("\n");
 }
 
+/** What the counts leave out, in a line under the title. */
+const leftOutLine = (l: LeftOut) =>
+  `Left out of the downloads, betas included: ${fmt(l.crawled)} by whatever copies every file of a release, and ${fmt(l.notUpdates)} of older versions or through winget.`;
+
+/** What each package manager offers, next to the newest stable release. */
+export function packagesLine(packages: Packages | undefined, latest: string | undefined): string {
+  if (!packages) return "";
+  const version = latest?.replace(/^v/, "");
+  const state = (offers: string | undefined) =>
+    !offers
+      ? "couldn't be read"
+      : offers === version || !version
+        ? offers
+        : `${offers}, behind ${version}`;
+  const pull = packages.wingetPull;
+  return (
+    `Homebrew: ${esc(state(packages.homebrew))} · winget: ${esc(state(packages.winget))}` +
+    (pull ? ` (<a href="${esc(pull.url)}">${esc(pull.title)}</a> is open)` : "")
+  );
+}
+
 /**
  * The whole report for these snapshots (oldest first), as one HTML page.
  * Checkboxes show test versions' downloads and split downloads by system
  * and processor (all off at first); the page holds every combination and
  * switches with CSS, so it runs no scripts.
  */
-export function renderReport(snapshots: Snapshot[], repo: string, now = new Date()): string {
+export function renderReport(raw: Snapshot[], repo: string, now = new Date()): string {
+  const { snapshots, leftOut } = withoutBots(raw);
+  const newest = raw.at(-1)!;
   const variants = [false, true].flatMap((betas) =>
     SPLITS.map((split) => body(snapshots, betas, split)),
   );
@@ -482,7 +508,7 @@ body{margin:0;background:var(--page);color:var(--text);font:14px/1.5 system-ui,-
 main{max-width:820px;margin:0 auto;padding:40px 20px 72px}
 header{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px 24px;margin-bottom:24px}
 h1{font-size:22px;letter-spacing:-.01em;margin:0}h3{font-size:13px;margin:20px 0 6px}
-.sub,.note,.empty,.legend,.fnote,footer,summary{color:var(--muted)}.sub{margin:2px 0 0;font-size:13px}
+.sub,.note,.empty,.legend,.fnote,footer,summary{color:var(--muted)}.sub{margin:2px 0 0;font-size:13px}.sub a{color:inherit}
 .controls{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.controls .lbl{font-size:12px;color:var(--muted);margin:0 2px 0 8px}
 .chip{position:relative;display:inline-flex;align-items:center;gap:7px;padding:4px 12px 4px 10px;border-radius:999px;border:1px solid var(--ring);background:var(--surface);font-size:13px;cursor:pointer;user-select:none;transition:border-color .15s}
 .chip input{position:absolute;opacity:0;pointer-events:none}.chip::before{content:"";width:12px;height:12px;border-radius:4px;border:1.5px solid var(--axis);transition:background .15s,border-color .15s}
@@ -513,15 +539,16 @@ footer{font-size:12px;margin-top:32px;border-top:1px solid var(--line);padding-t
 </style></head>
 <body><main>
 <header><div><h1>Download stats</h1>
-<p class="sub">${esc(repo)} · ${snapshots.length} snapshot${snapshots.length === 1 ? "" : "s"} since ${date(snapshots[0]!.at)} · made ${now.toLocaleString("en-US")}</p></div>
+<p class="sub">${esc(repo)} · ${snapshots.length} snapshot${snapshots.length === 1 ? "" : "s"} since ${date(snapshots[0]!.at)} · made ${now.toLocaleString("en-US")}</p>
+<p class="sub">${leftOutLine(leftOut)}</p>${packagesLine(newest.packages, newest.latest) ? `\n<p class="sub">${packagesLine(newest.packages, newest.latest)}</p>` : ""}</div>
 <div class="controls"><label class="chip"><input type="checkbox" id="betas">Betas</label><span class="lbl">Split by</span><label class="chip"><input type="checkbox" id="by-os">System</label><label class="chip"><input type="checkbox" id="by-arch">Processor</label></div></header>
 ${variants.join("\n")}
 <footer><ul>
 <li>Copies in use: each running copy checks for updates shortly after it starts and then about once a day, so a copy restarted during the day counts more than once, and a copy with automatic checks turned off doesn't count. The Beta channel's checks count whether betas are shown or not.</li>
-<li>Update downloads are the Mac app's update file and the versioned Windows installers and Linux packages; someone can also pick a versioned one from the release page, which counts there too.</li>
+<li>Update downloads are the Mac app's update file and the versioned Windows installers and Linux packages, counted only while the updater offers that version. Someone can also pick a versioned one from the release page, which counts there too. While winget offers the newest version, Windows updates to it can't be told from winget's downloads and are left out.</li>
 <li>The Mac app has been universal since 0.5.0 (before that, Apple silicon only), so its downloads don't say which kind of Mac they went to. Update checks can't be split at all: every copy reads the same <code>latest.json</code>.</li>
 <li>When a new beta goes out, the Beta channel's <code>latest.json</code> is replaced, and the checks the old one got since the last snapshot are lost, so that day reads low.</li>
-<li>Any download counts: tests by hand, bots and the release workflow itself, which is why each beta shows a few. A beta's own <code>latest.json</code> is left out, because only the workflow reads it.</li>
+<li>The rest can still include tests by hand and bots that download the website's installers, which look like people. Downloads from before the first snapshot can't be dated, so old ones may include some that weren't updates. The charts show whole days only; today's downloads are in the totals and join the charts with the next daily snapshot. A beta's own <code>latest.json</code> is left out, because only the workflow reads it.</li>
 </ul></footer>
 </main></body></html>
 `;
