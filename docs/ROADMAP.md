@@ -13052,14 +13052,15 @@ within Mimestream and can't sync with Gmail.
             tests the updated cask and commits it, so this repository holds
             no token for it. The install line goes in the 0.6.0 release
             docs.
-      - [ ] winget *(submitted 2026-12-13)*: the package `nwoolls.Mailboat`
+      - [x] winget *(submitted 2026-12-13, merged 2026-12-30)*: the package
+            `nwoolls.Mailboat`
             (`winget install nwoolls.Mailboat`), stable releases only, with
             the publisher the installer writes (`nwoolls`). Version 0.5.0 is
-            microsoft/winget-pkgs#505049, waiting on Microsoft's review;
-            tick this when it's merged. Later versions are submitted by
-            hand after each stable release (`docs/DEVELOPMENT.md` →
-            Releasing → winget), since automating it would need a token
-            that can also push to this repository.
+            microsoft/winget-pkgs#505049, and 0.6.0 is
+            microsoft/winget-pkgs#523604, merged 2027-01-01. Later versions are
+            submitted by hand after each stable release
+            (`docs/DEVELOPMENT.md` → Releasing → winget), since automating
+            it would need a token that can also push to this repository.
 
 - [x] A writing style for each account *(owner, 2026-12-11)*: a few words
       on how the AI should write drafts from that account, such as
@@ -13154,10 +13155,11 @@ within Mimestream and can't sync with Gmail.
         release notes, since #463, which recorded the tap, has an empty
         changeset. Nothing in the privacy policy changes: installing
         through Homebrew doesn't change what the app sends.
-      - [ ] winget: the install command (`winget install nwoolls.Mailboat`)
-        next to Homebrew's, once microsoft/winget-pkgs#505049 is merged,
-        and in the same release-notes line. The privacy policy doesn't
-        change.
+      - [x] winget: the install command (`winget install nwoolls.Mailboat`)
+        next to Homebrew's in the README and on the website *(2027-01-01,
+        once winget had 0.6.0)*. The 0.6.0 release notes went out before
+        winget had the app, so they don't mention it. The privacy policy
+        doesn't change.
       - [x] Linux: the website's download buttons for the `.deb`, `.rpm`
         and AppImage (x86-64 and Arm), its platform line and the feature
         cards; the README's "Windows? Linux?"; FEATURES.md where it names
@@ -14880,6 +14882,21 @@ Releasing).*
       personal account has an email in Portuguese,
       "A sua oficina de azulejos". Releases before 0.7.0 had the wording too.)*
 
+- [x] Subscriptions could still show a mailing list you had just left from
+      its email, for a moment, or longer if you had looked at the view just
+      before, with an Unsubscribe button that still worked. Leaving a list
+      in the reader didn't tell the view, so it opened on its last answer
+      *(seen 2026-12-31 in a recording
+      of the demo; in 0.7.0-beta.8, and since the view came in with beta.0)*
+      *(Done 2026-12-31, branch `subscriptions-stale`: the lists are read
+      again as soon as one is left, from the reader or the view.)*
+
+- [x] The demo's Subscriptions had one email in every list, so it couldn't
+      show that the busiest lists come first *(2026-12-31, for the 0.7.0
+      pictures and trailer)* *(Done the same day, same branch: earlier
+      issues of the demo's newsletters and two new lists, one in the work
+      account, all read and archived so the Inbox stays as it was.)*
+
 ### If there's room
 
 - [x] Contact photos next to people. The People API returns contacts'
@@ -15028,6 +15045,9 @@ Releasing).*
         offline too.
       Permission: existing (`gmail.modify`).
 
+- [x] No comma in the tagline *(owner, 2026-12-31)*: the welcome screen and
+      the Linux package say "All your Gmail accounts in one calm inbox". The
+      website, the README and the trailers follow with the release docs.
 - [ ] Release docs: website, policy, `docs/FEATURES.md` and pictures for
       0.7.0, in one draft pull request merged after the release
       - Give feedback on GitHub: a `docs/FEATURES.md` line. No picture.
@@ -15051,8 +15071,8 @@ Releasing).*
       - Subscriptions view: a feature card (or a line on the Unsubscribe
         card) and a `docs/FEATURES.md` line. Nothing new leaves the
         computer: the fill-in reads the account's own mail from Gmail, as
-        sync does. The demo has four lists with one email each, so a
-        picture showing "busiest first" needs more list mail in the demo.
+        sync does. The demo has six lists with different numbers of emails,
+        so a picture can show "busiest first".
       - Tab to the subject: a `docs/FEATURES.md` line for the Cc and Bcc
         shortcuts (⇧⌘C, ⇧⌘B) and block quote's new ⇧⌘9.
       - Saved translations: the policy's "Retention and deletion" line on
@@ -15518,6 +15538,17 @@ shouldn't wait for one, it moves out again, with a note.*
       Built on 2026-12-31. The issue forms now list Linux.
       Not in the demo by default: "Email us" needs a license there
       (`docs/DEVELOPMENT.md` → Demo mode).
+
+- [x] Download stats closer to real people, and a way to see what winget
+      offers *(owner, 2026-12-31)*. After winget published 0.5.0, automated
+      downloads of its Windows installers showed up as a jump in updates,
+      made bigger by scaling a few hours up to a day. The report now leaves
+      out copies of whole releases, update downloads of older versions and
+      winget's downloads, and charts whole days only. `bun run downloads
+      packages` and the report show which version Homebrew and winget offer,
+      and winget's open pull request.
+      Permission: none. Effort: low
+      Built on 2026-12-31. Tooling only, so there's nothing for the demo.
 
 ## 1.0.0
 

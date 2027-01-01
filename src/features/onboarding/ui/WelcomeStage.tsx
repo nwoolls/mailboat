@@ -38,7 +38,7 @@ export function WelcomeStage({ onNext }: { onNext: () => void }) {
         <div ref={wordsRef} className="onb-rise mt-6" style={{ animationDelay: "120ms" }}>
           <h1 className="text-[32px] font-semibold tracking-tight">Welcome to {APP_NAME}</h1>
           <p className="mt-2 text-[15px] text-content/65">
-            All your Gmail accounts, in one calm inbox.
+            All your Gmail accounts in one calm inbox.
           </p>
         </div>
         <div

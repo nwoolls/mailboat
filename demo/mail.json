@@ -24,6 +24,8 @@
       "name": "Tern Air",
       "email": "bookings@ternair.example"
     },
+    "arts": { "name": "Harbor Arts Center", "email": "whatson@harborarts.example" },
+    "gridmargin": { "name": "Grid & Margin", "email": "weekly@gridmargin.example" },
     "bank": {
       "name": "Harbor Bank",
       "email": "no-reply@harborbank.example"
@@ -548,6 +550,295 @@
               "html": "<p>Your card could not be verified. Confirm it within 24 hours or your booking will be canceled.</p><p><a href=\"https://casa-azul.guest-payments.example/confirm\">https://casa-azul.example/confirm</a></p>"
             }
           ]
+        },
+        {
+          "labels": ["CATEGORY_PROMOTIONS"],
+          "messages": [
+            {
+              "from": "shop",
+              "ago": "6d",
+              "subject": "Refills are back in stock",
+              "text": "The dot grid and ruled refills are back in both sizes. Orders over $30 ship free. Paperleaf Stationery",
+              "list": {
+                "id": "news.paperleaf.example",
+                "unsubscribe": [
+                  "https://paperleaf.example/unsubscribe/a7f3c2",
+                  "mailto:unsubscribe@paperleaf.example"
+                ],
+                "oneClick": true
+              }
+            }
+          ]
+        },
+        {
+          "labels": ["CATEGORY_PROMOTIONS"],
+          "messages": [
+            {
+              "from": "shop",
+              "ago": "9d",
+              "subject": "Three ways to set up a planner",
+              "text": "A weekly spread, a daily list or a bit of both: three people show us their pages. Paperleaf Stationery",
+              "list": {
+                "id": "news.paperleaf.example",
+                "unsubscribe": [
+                  "https://paperleaf.example/unsubscribe/a7f3c2",
+                  "mailto:unsubscribe@paperleaf.example"
+                ],
+                "oneClick": true
+              }
+            }
+          ]
+        },
+        {
+          "labels": ["CATEGORY_PROMOTIONS"],
+          "messages": [
+            {
+              "from": "shop",
+              "ago": "13d",
+              "subject": "New ink colors: moss, plum and slate",
+              "text": "Three new bottled inks, made in small batches. Try all three with the sample set. Paperleaf Stationery",
+              "list": {
+                "id": "news.paperleaf.example",
+                "unsubscribe": [
+                  "https://paperleaf.example/unsubscribe/a7f3c2",
+                  "mailto:unsubscribe@paperleaf.example"
+                ],
+                "oneClick": true
+              }
+            }
+          ]
+        },
+        {
+          "labels": ["CATEGORY_PROMOTIONS"],
+          "messages": [
+            {
+              "from": "shop",
+              "ago": "16d",
+              "subject": "Last days for free engraving",
+              "text": "Order a pen by Sunday and we will engrave it for free. Paperleaf Stationery",
+              "list": {
+                "id": "news.paperleaf.example",
+                "unsubscribe": [
+                  "https://paperleaf.example/unsubscribe/a7f3c2",
+                  "mailto:unsubscribe@paperleaf.example"
+                ],
+                "oneClick": true
+              }
+            }
+          ]
+        },
+        {
+          "labels": ["CATEGORY_PROMOTIONS"],
+          "messages": [
+            {
+              "from": "shop",
+              "ago": "20d",
+              "subject": "Gift sets under $40",
+              "text": "Notebook, pen and pouch, boxed and ready to give. Four sets to choose from. Paperleaf Stationery",
+              "list": {
+                "id": "news.paperleaf.example",
+                "unsubscribe": [
+                  "https://paperleaf.example/unsubscribe/a7f3c2",
+                  "mailto:unsubscribe@paperleaf.example"
+                ],
+                "oneClick": true
+              }
+            }
+          ]
+        },
+        {
+          "labels": ["CATEGORY_PROMOTIONS"],
+          "messages": [
+            {
+              "from": "shop",
+              "ago": "23d",
+              "subject": "The spring notebook covers",
+              "text": "Six new linen covers for spring, from pale green to brick. Paperleaf Stationery",
+              "list": {
+                "id": "news.paperleaf.example",
+                "unsubscribe": [
+                  "https://paperleaf.example/unsubscribe/a7f3c2",
+                  "mailto:unsubscribe@paperleaf.example"
+                ],
+                "oneClick": true
+              }
+            }
+          ]
+        },
+        {
+          "labels": ["CATEGORY_PROMOTIONS"],
+          "messages": [
+            {
+              "from": "shop",
+              "ago": "27d",
+              "subject": "A quick look at our bindery",
+              "text": "How a Paperleaf notebook is sewn, pressed and trimmed, in ten photos. Paperleaf Stationery",
+              "list": {
+                "id": "news.paperleaf.example",
+                "unsubscribe": [
+                  "https://paperleaf.example/unsubscribe/a7f3c2",
+                  "mailto:unsubscribe@paperleaf.example"
+                ],
+                "oneClick": true
+              }
+            }
+          ]
+        },
+        {
+          "labels": ["CATEGORY_UPDATES"],
+          "messages": [
+            {
+              "from": "slowweb",
+              "ago": "7d",
+              "subject": "The case for a boring calendar",
+              "text": "The Slow Web, Issue 47. Why an empty afternoon is worth protecting, a letter from a reader who quit reminders, and two small tools.",
+              "list": {
+                "id": "letters.slowweb.example",
+                "unsubscribe": [
+                  "https://slowweb.example/unsubscribe/one-click/b62e91",
+                  "mailto:leave@slowweb.example?subject=unsubscribe"
+                ],
+                "oneClick": true
+              }
+            }
+          ]
+        },
+        {
+          "labels": ["CATEGORY_UPDATES"],
+          "messages": [
+            {
+              "from": "slowweb",
+              "ago": "14d",
+              "subject": "Reading on paper again",
+              "text": "The Slow Web, Issue 46. A month of printed articles, how to choose what to print, and three small tools.",
+              "list": {
+                "id": "letters.slowweb.example",
+                "unsubscribe": [
+                  "https://slowweb.example/unsubscribe/one-click/b62e91",
+                  "mailto:leave@slowweb.example?subject=unsubscribe"
+                ],
+                "oneClick": true
+              }
+            }
+          ]
+        },
+        {
+          "labels": ["CATEGORY_UPDATES"],
+          "messages": [
+            {
+              "from": "slowweb",
+              "ago": "21d",
+              "subject": "What to do with old bookmarks",
+              "text": "The Slow Web, Issue 45. Sorting ten years of saved links, the ones worth keeping, and two small tools.",
+              "list": {
+                "id": "letters.slowweb.example",
+                "unsubscribe": [
+                  "https://slowweb.example/unsubscribe/one-click/b62e91",
+                  "mailto:leave@slowweb.example?subject=unsubscribe"
+                ],
+                "oneClick": true
+              }
+            }
+          ]
+        },
+        {
+          "labels": ["CATEGORY_UPDATES"],
+          "messages": [
+            {
+              "from": "slowweb",
+              "ago": "28d",
+              "subject": "One window at a time",
+              "text": "The Slow Web, Issue 44. Working in a single window for a week, what was missed, and three small tools.",
+              "list": {
+                "id": "letters.slowweb.example",
+                "unsubscribe": [
+                  "https://slowweb.example/unsubscribe/one-click/b62e91",
+                  "mailto:leave@slowweb.example?subject=unsubscribe"
+                ],
+                "oneClick": true
+              }
+            }
+          ]
+        },
+        {
+          "labels": ["CATEGORY_FORUMS"],
+          "messages": [
+            {
+              "from": "climbers",
+              "ago": "11d",
+              "subject": "[climbers] Rope check this weekend",
+              "text": "Bring your own rope to the front desk on Saturday and the staff will look it over for free. You're getting this because you're on the Riverside Climbers list.",
+              "list": {
+                "id": "climbers.lists.riverside.example",
+                "unsubscribe": ["mailto:climbers-leave@lists.riverside.example?subject=unsubscribe"]
+              }
+            }
+          ]
+        },
+        {
+          "labels": ["CATEGORY_FORUMS"],
+          "messages": [
+            {
+              "from": "climbers",
+              "ago": "19d",
+              "subject": "[climbers] Beginner nights in the bouldering room",
+              "text": "Tuesdays from 7 pm are for beginners this month. Shoes are free to borrow. You're getting this because you're on the Riverside Climbers list.",
+              "list": {
+                "id": "climbers.lists.riverside.example",
+                "unsubscribe": ["mailto:climbers-leave@lists.riverside.example?subject=unsubscribe"]
+              }
+            }
+          ]
+        },
+        {
+          "labels": ["CATEGORY_PROMOTIONS"],
+          "messages": [
+            {
+              "from": "ternair",
+              "ago": "18d",
+              "subject": "A second bag is free in April",
+              "text": "Flights in April include a second checked bag at no cost. Add it when you check in. Tern Air",
+              "list": {
+                "unsubscribe": [
+                  "https://ternair.example/email/stop?u=4b81d0",
+                  "mailto:leave@ternair.example?subject=unsubscribe"
+                ],
+                "oneClick": true
+              }
+            }
+          ]
+        },
+        {
+          "labels": ["CATEGORY_UPDATES"],
+          "messages": [
+            {
+              "from": "arts",
+              "ago": "8d",
+              "subject": "This month at Harbor Arts",
+              "text": "Two concerts, a print fair and a late opening on Friday. Members get in free. Harbor Arts Center",
+              "list": {
+                "id": "whatson.harborarts.example",
+                "unsubscribe": ["https://harborarts.example/lists/leave/58d0"],
+                "oneClick": true
+              }
+            }
+          ]
+        },
+        {
+          "labels": ["CATEGORY_UPDATES"],
+          "messages": [
+            {
+              "from": "arts",
+              "ago": "22d",
+              "subject": "Tickets for the print fair",
+              "text": "Forty printmakers over one weekend in the main hall. Tickets are on sale now. Harbor Arts Center",
+              "list": {
+                "id": "whatson.harborarts.example",
+                "unsubscribe": ["https://harborarts.example/lists/leave/58d0"],
+                "oneClick": true
+              }
+            }
+          ]
         }
       ]
     },
@@ -783,6 +1074,63 @@
               "ago": "5d",
               "subject": "Our bank details have changed",
               "text": "Hi Alex,\n\nWe have moved to a new bank. Please send this month's payment to the new account today, and reply to this email for the details.\n\nThank you,\nFernhill Accounts"
+            }
+          ]
+        },
+        {
+          "labels": ["CATEGORY_UPDATES"],
+          "messages": [
+            {
+              "from": "gridmargin",
+              "ago": "5d",
+              "subject": "Setting type for small screens",
+              "text": "Grid & Margin, No. 112. How much line height a phone needs, a reader's redesign of a bus timetable, and a typeface worth a look.",
+              "list": {
+                "id": "weekly.gridmargin.example",
+                "unsubscribe": [
+                  "https://gridmargin.example/unsubscribe/3e19",
+                  "mailto:leave@gridmargin.example"
+                ],
+                "oneClick": true
+              }
+            }
+          ]
+        },
+        {
+          "labels": ["CATEGORY_UPDATES"],
+          "messages": [
+            {
+              "from": "gridmargin",
+              "ago": "12d",
+              "subject": "A grid that bends",
+              "text": "Grid & Margin, No. 111. When to break your own columns, five poster examples, and a short interview with a book designer.",
+              "list": {
+                "id": "weekly.gridmargin.example",
+                "unsubscribe": [
+                  "https://gridmargin.example/unsubscribe/3e19",
+                  "mailto:leave@gridmargin.example"
+                ],
+                "oneClick": true
+              }
+            }
+          ]
+        },
+        {
+          "labels": ["CATEGORY_UPDATES"],
+          "messages": [
+            {
+              "from": "gridmargin",
+              "ago": "19d",
+              "subject": "Choosing a second typeface",
+              "text": "Grid & Margin, No. 110. Pairing by width instead of style, what to avoid, and three pairs to start from.",
+              "list": {
+                "id": "weekly.gridmargin.example",
+                "unsubscribe": [
+                  "https://gridmargin.example/unsubscribe/3e19",
+                  "mailto:leave@gridmargin.example"
+                ],
+                "oneClick": true
+              }
             }
           ]
         }

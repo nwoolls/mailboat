@@ -1634,8 +1634,8 @@ mod tests {
     fn image_addresses_the_email_carries_still_show() {
         for (html, address) in [
             (
-                r#"<table background="data:image/png;base64,AAAA"><tr><td>x</td></tr></table>"#,
-                "data:image/png;base64,AAAA",
+                r#"<table background="cid:part1@x.example"><tr><td>x</td></tr></table>"#,
+                "cid:part1@x.example",
             ),
             (
                 r#"<div style="background:url(data:image/png;base64,AAAA)">x</div>"#,
@@ -1650,6 +1650,16 @@ mod tests {
             let out = sanitize_html(html, true).document;
             assert!(out.contains(address), "{html}\n{out}");
         }
+    }
+
+    /// ammonia (since 4.2.8) checks the `background` attribute's scheme as it
+    /// does a link's, and `data:` isn't allowed in links.
+    #[test]
+    fn a_picture_written_into_a_background_attribute_is_removed() {
+        let html = r#"<table background="data:image/png;base64,AAAA"><tr><td>x</td></tr></table>"#;
+        let out = sanitize_html(html, true).document;
+        assert!(!out.contains("base64,AAAA"), "{out}");
+        assert!(out.contains("<td>x</td>"), "{out}");
     }
 
     /// Code review R4-04: addresses a browser reads as HTTPS, written so

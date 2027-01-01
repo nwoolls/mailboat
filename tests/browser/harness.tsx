@@ -531,6 +531,8 @@ const onboardingAccounts =
  * is under way in account 1, at 0 of 120 emails;
  * `window.__fillStep(done, failed)` reports progress as Rust would.
  * `&subscriptionsFill=error`: starting the fill-in fails.
+ * `&readerList=1`: any other email that is unsubscribed from is the first
+ * list's (one open in the reader, say).
  */
 const subscriptionLists = [
   {
@@ -2731,9 +2733,11 @@ const answer = (cmd: string, args: unknown): unknown => {
         throw { kind: "network", message: "the list’s server didn’t answer" };
       }
       if (unsubscribeParam === "website") return "opened";
-      const list = subscriptionLists.find((l) => l.messageId === id);
+      const list =
+        subscriptionLists.find((l) => l.messageId === id) ??
+        (subscriptionsParams.get("readerList") === "1" ? subscriptionLists[0] : undefined);
       if (list?.kind === "website") return "opened";
-      if (list) subscriptionsLeft.add(id);
+      if (list) subscriptionsLeft.add(list.messageId);
       emailChanges.set(id, {
         ...emailChanges.get(id),
         unsubscribe: { state: "done", at: Date.UTC(2026, 11, 17, 12) },

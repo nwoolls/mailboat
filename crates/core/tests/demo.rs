@@ -1039,21 +1039,29 @@ async fn the_demo_lists_offer_unsubscribe_and_leaving_works_without_sending() {
         );
     }
     assert_eq!(newest("Lunch?").unsubscribe, Unsubscribe::None);
-    // The Subscriptions view lists the same four.
-    let lists = || {
-        let mut names: Vec<String> = mail_core::subscriptions::list(
-            &db.conn(),
-            &AccountFilter::All,
-            mail_core::db::now_millis(),
-        )
-        .unwrap()
-        .into_iter()
-        .map(|s| s.name)
-        .collect();
-        names.sort();
-        names
+    // The Subscriptions view lists those four and two more, busiest first,
+    // with counts apart enough to show the order, from both accounts.
+    let lists = || -> Vec<(String, u32)> {
+        mail_core::subscriptions::list(&db.conn(), &AccountFilter::All, mail_core::db::now_millis())
+            .unwrap()
+            .into_iter()
+            .map(|s| (s.name, s.count))
+            .collect()
     };
-    assert_eq!(lists().len(), 4, "{:?}", lists());
+    let named = |rows: &[(&str, u32)]| -> Vec<(String, u32)> {
+        rows.iter().map(|(n, c)| (n.to_string(), *c)).collect()
+    };
+    assert_eq!(
+        lists(),
+        named(&[
+            ("Paperleaf Stationery", 8),
+            ("The Slow Web", 5),
+            ("Grid & Margin", 3),
+            ("Riverside Climbers", 3),
+            ("Harbor Arts Center", 2),
+            ("Tern Air", 2),
+        ])
+    );
 
     // One-click pretends in the demo; the list is remembered all the same.
     let planners = newest("Winter planners, 20% off this week");
@@ -1086,7 +1094,15 @@ async fn the_demo_lists_offer_unsubscribe_and_leaving_works_without_sending() {
     .unwrap();
     assert_eq!(outcome, Outcome::Unsubscribed);
     // Both lists left drop out of the view.
-    assert_eq!(lists().len(), 2, "{:?}", lists());
+    assert_eq!(
+        lists(),
+        named(&[
+            ("The Slow Web", 5),
+            ("Grid & Margin", 3),
+            ("Harbor Arts Center", 2),
+            ("Tern Air", 2),
+        ])
+    );
     sync(&db, &gmail, climbers.account_id).await;
     let sent = view(
         &db,
