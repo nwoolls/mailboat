@@ -4280,6 +4280,10 @@ accounts on both routes in one app), `docs/PAID.md` is newer.*
       ended, not the portal, and the app's checkout links turn off Freemius's
       emails about unfinished checkouts *(2026-12-31; details in
       `docs/PAID.md` → When a subscription ends)*
+- [x] A license key with something extra pasted into it says that the key
+      wasn't recognized, instead of "Freemius didn't answer as expected"
+      *(found 2027-01-01 trying the paid route in a local build; no release
+      has shown the paid option)*
 - [ ] Try the renewal and checkout links once Freemius has verified the
       account, which it needs before it shows any checkout. Verification
       has been asked for
