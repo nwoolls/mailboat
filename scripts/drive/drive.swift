@@ -3,7 +3,7 @@
 //
 //   scripts/drive/drive.sh <pid> <command>...
 //
-//   click:x,y  rclick:x,y  hover:x,y   in screen points
+//   click:x,y  dblclick:x,y  rclick:x,y  hover:x,y   in screen points
 //   scroll:x,y,lines                   down is negative
 //   type:text                          key by key, US layout, so a VM gets it
 //   key:enter  key:cmd+k               cmd is the Windows key in a VM
@@ -70,8 +70,10 @@ func press(_ code: Int, _ mods: [String]) {
   for m in mods.reversed() { flags.remove(modifiers[m]!.flag); key(modifiers[m]!.code, false) }
   if !still { fail("the app is no longer in front") }
 }
-func mouse(_ type: CGEventType, _ p: CGPoint, _ button: CGMouseButton = .left) {
-  post(CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: p, mouseButton: button), ms: 90)
+func mouse(_ type: CGEventType, _ p: CGPoint, _ button: CGMouseButton = .left, clicks: Int = 1) {
+  let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: p, mouseButton: button)
+  event?.setIntegerValueField(.mouseEventClickState, value: Int64(clicks))
+  post(event, ms: 90)
 }
 func capture(_ file: String, _ area: [Double]?) {
   let p = Process()
@@ -124,6 +126,9 @@ func point(_ name: String, _ at: [Double], _ command: String) {
   // Again, since moving the pointer takes a moment.
   check()
   if name == "click" { mouse(.leftMouseDown, p); mouse(.leftMouseUp, p) }
+  if name == "dblclick" {
+    for clicks in 1...2 { mouse(.leftMouseDown, p, clicks: clicks); mouse(.leftMouseUp, p, clicks: clicks) }
+  }
   if name == "rclick" { mouse(.rightMouseDown, p, .right); mouse(.rightMouseUp, p, .right) }
   if name == "scroll" {
     post(CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: Int32(at[2]), wheel2: 0, wheel3: 0), ms: 90)
@@ -154,7 +159,7 @@ func parse(_ command: String) -> () -> Void {
   case "change":
     let part = area(Array(parts.prefix(4)), command), seconds = numbers(Array(parts.dropFirst(4)), 1, command)[0]
     return { waitForChange(part, seconds) }
-  case "click", "rclick", "hover", "scroll":
+  case "click", "dblclick", "rclick", "hover", "scroll":
     let at = numbers(parts, name == "scroll" ? 3 : 2, command)
     return { toFront(command); point(name, at, command); usleep(200_000) }
   case "type":
