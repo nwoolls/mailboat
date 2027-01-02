@@ -1,9 +1,10 @@
 # Design prompt
 
 Some decisions are worth a second opinion before the code is written, or
-before it is patched again. The agent doing the work gives the owner this
-prompt, filled in for the decision, and waits for the answers. See "Design
-input" in `AGENTS.md`, which says when to ask.
+before it is patched again. The agent doing the work fills in this prompt for
+the decision and puts it to one or two independent agents. It runs them itself
+when it can (below), and otherwise gives the owner the prompt and waits for
+the answers. See "Design input" in `AGENTS.md`, which says when to ask.
 
 A review (`docs/REVIEW-PROMPT.md`) checks code that exists. This asks which
 design to build.
@@ -11,13 +12,13 @@ design to build.
 How the owner and the working agent use it:
 
 - The working agent commits the work the prompt describes, fills in every
-  `<…>`, removes the `[fill in]` marks, and hands the prompt over as one code
-  block. The block is fenced with four backticks, so a snippet inside can't
-  end it early. Everything else stays as it is.
+  `<…>` and removes the `[fill in]` marks. Everything else stays as it is. A
+  prompt handed to the owner is one code block, fenced with four backticks so
+  a snippet inside can't end it early.
 - The filled-in prompt follows the privacy rules in `AGENTS.md`: no real mail,
   no numbers measured on a real mailbox, no keys and no personal details.
   Describe what was observed in general terms.
-- Before handing it over, the working agent settles what it can by itself: it
+- Before asking, the working agent settles what it can by itself: it
   confirms the problems in the code, and tries out how an outside service
   behaves where it is allowed to. The prompt separates what was observed,
   what is documented and what isn't known.
@@ -25,10 +26,10 @@ How the owner and the working agent use it:
   the owner is leaning toward. The options are in no particular order, each
   described fairly, and the prompt asks for better ones. The working agent
   tells the owner its own preference outside the prompt, if it has one.
-- The working agent recommends a number of agents with a one-line reason: two
+- The working agent says how many agents to ask, with a one-line reason: two
   by default, since the second may see a gap the first missed, and one when
-  the question is narrow. The owner decides. Each agent gets the same block and
-  doesn't see the other's answer.
+  the question is narrow. When the prompt is handed over, the owner decides.
+  Each agent gets the same prompt and doesn't see the other's answer.
 - When the answers are back, the working agent checks what they claim against
   the code, and runs the tests they depend on where it can. An answer isn't
   right because both agents gave it. It then brings the owner one
@@ -38,9 +39,47 @@ How the owner and the working agent use it:
   `docs/ARCHITECTURE.md` with the options turned down, and in the next review
   prompt under "Decisions already made".
 - One round is usually enough. Ask again only when a new fact rules out the
-  design that was picked.
+  design that was picked, and with the owner's OK.
 - Nobody builds the part in question while the answers are out. Other work can
   go on.
+
+## Running the agents yourself
+
+The working agent runs them through the `codex` and `grok` command-line tools
+when they are installed, the same way it runs reviewers (owner, 2027-01-02). The first
+round on a question needs no OK: the working agent tells the owner what it is
+asking, how many agents it is running, which models and why. A retry or
+another round needs an OK.
+
+Choose the models as `docs/REVIEW-PROMPT.md` → Running the reviewers yourself
+says. Two agents are Grok, and Codex at medium effort. One is either of them.
+Use Codex at high effort only when the decision needs it.
+
+1. Make one detached copy of the code at the commit the prompt names
+   (`git worktree add --detach /private/tmp/design-<topic> <commit>`). Both
+   agents can share it, since they only read.
+2. Save the filled-in prompt outside the repository, with that copy as its
+   `<path>`. Add to its rules that the agent must not make or remove worktrees
+   or start other agents. Grok can't search the web with the command below, so
+   also ask for every fact about an outside service that the agent couldn't
+   check.
+3. Start each agent as a background job of its own, from inside the copy:
+
+   ```sh
+   codex exec --ignore-user-config -m gpt-6.1-sol --effort medium \
+     -s read-only --web-search cached --no-subagents \
+     -C <copy> -o <answer>.md - < <prompt>.md
+
+   # the answer is the JSON's "text"
+   grok --prompt-file <prompt>.md -m grok-4.5 --effort medium \
+     --sandbox read-only --always-approve --no-memory --no-subagents \
+     --disable-web-search --output-format json > <answer>.json
+   ```
+
+   Keep both sandboxes on.
+4. When every agent has finished, check the answers and bring the owner one
+   recommendation, as above. Say where the full answers are saved.
+5. Remove the copy you made.
 
 ## The prompt
 
