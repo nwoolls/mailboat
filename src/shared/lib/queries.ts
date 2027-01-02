@@ -1760,6 +1760,9 @@ export function useMailEvents() {
         void qc.invalidateQueries({ queryKey: keys.appSettings });
         void qc.invalidateQueries({ queryKey: keys.notifyPeople });
         void refreshImageRules(qc);
+        // Nudges and categories are worked out in Rust from the settings.
+        void qc.invalidateQueries({ queryKey: keys.nudgeCounts });
+        readAgainWhenIdle(qc);
       }),
       events.identitiesChangedEvent.listen(() => {
         void qc.invalidateQueries({ queryKey: keys.identities });

@@ -54,6 +54,8 @@ describe("useMailEvents", () => {
     const qc = new QueryClient();
     qc.setQueryData(["appSettings"], {});
     qc.setQueryData(keys.notifyPeople, {});
+    qc.setQueryData(keys.thread(7), {});
+    qc.setQueryData(keys.nudgeCounts, {});
     render(
       <QueryClientProvider client={qc}>
         <Listen />
@@ -66,6 +68,9 @@ describe("useMailEvents", () => {
     send({ payload: { window: "conversation-4" } });
     expect(qc.getQueryState(["appSettings"])?.isInvalidated).toBe(true);
     expect(qc.getQueryState(keys.notifyPeople)?.isInvalidated).toBe(true);
+    // Its nudge is worked out from the settings.
+    expect(qc.getQueryState(keys.thread(7))?.isInvalidated).toBe(true);
+    expect(qc.getQueryState(keys.nudgeCounts)?.isInvalidated).toBe(true);
   });
 
   // Code review R9-02: when mail changed, the screen kept its own copy of a
