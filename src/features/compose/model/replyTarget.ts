@@ -55,3 +55,8 @@ export function newestToAnswer<M extends Answerable>(
     emails.findLast((m) => !m.draft)
   );
 }
+
+/** Whether an email went to someone besides one person, so Reply all adds them. */
+export function hasSeveral(m: Pick<MessageMeta, "to" | "cc"> | undefined): boolean {
+  return m !== undefined && m.to.length + m.cc.length > 1;
+}

@@ -9,7 +9,7 @@ function good(): Map<string, string> {
     [
       "src-tauri/capabilities/default.json",
       JSON.stringify({
-        windows: ["main"],
+        windows: ["main", "conversation-*"],
         permissions: ["core:event:default", "core:window:allow-start-dragging"],
       }),
     ],

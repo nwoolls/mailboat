@@ -132,6 +132,23 @@ export const commands = {
 	 *  print layout when printed (`@media print`), so that is what prints.
 	 */
 	windowPrint: () => typedError<null, AppError>(__TAURI_INVOKE("window_print")),
+	/**  Opens a conversation in its own window, or brings that window forward. */
+	conversationWindowOpen: (threadId: ThreadId) => typedError<null, AppError>(__TAURI_INVOKE("conversation_window_open", { threadId })),
+	/**
+	 *  Closes the conversation window that asks (its Close window button, and
+	 *  Ctrl+W where there's no menu bar). Never the main window, which has its
+	 *  own rules (`keep_running`).
+	 */
+	conversationWindowClose: () => typedError<null, AppError>(__TAURI_INVOKE("conversation_window_close")),
+	/**
+	 *  Brings the main window forward to run a command a conversation window
+	 *  doesn't run itself. `about_conversation`: on that window's conversation.
+	 */
+	mainWindowCommand: (command: string, aboutConversation: boolean) => typedError<null, AppError>(__TAURI_INVOKE("main_window_command", { command, aboutConversation })),
+	/**  A page's own setting changed: the other windows take it on. */
+	pageSettingShare: (key: string, value: string) => typedError<null, AppError>(__TAURI_INVOKE("page_setting_share", { key, value })),
+	/**  The page settings changed since the app started, by key. */
+	pageSettingsShared: () => __TAURI_INVOKE<{ [key in string]: string }>("page_settings_shared"),
 	/**
 	 *  Marks threads read or unread. Threads may span accounts; each is sent to
 	 *  its own account. The local cache changes immediately; anything Gmail
@@ -796,9 +813,12 @@ export const commands = {
 	 *  allows the app to open at login.
 	 */
 	openAtLoginSettings: () => __TAURI_INVOKE<void>("open_at_login_settings"),
-	/**  Puts the window's commands in the menu bar (see `menu.rs`). */
+	/**  Puts the main window's commands in the menu bar (see `menu.rs`). */
 	menuBarSet: (menus: MenuSpec[]) => typedError<null, AppError>(__TAURI_INVOKE("menu_bar_set", { menus })),
-	/**  New names and on/off states for the menu bar's commands. */
+	/**
+	 *  New names and on/off states for the menu bar's commands, while the
+	 *  window that says them is in front.
+	 */
 	menuBarUpdate: (items: MenuItemState[]) => typedError<null, AppError>(__TAURI_INVOKE("menu_bar_update", { items })),
 	licenseStatus: () => typedError<LicenseInfo, AppError>(__TAURI_INVOKE("license_status")),
 	/**
@@ -1068,9 +1088,12 @@ export const events = {
 	licenseChangedEvent: makeEvent<LicenseChangedEvent>("license-changed-event"),
 	mailChangedEvent: makeEvent<MailChangedEvent>("mail-changed-event"),
 	mailtoEvent: makeEvent<MailtoEvent>("mailto-event"),
+	mainWindowCommandEvent: makeEvent<MainWindowCommandEvent>("main-window-command-event"),
 	menuCommandEvent: makeEvent<MenuCommandEvent>("menu-command-event"),
 	notificationOpenedEvent: makeEvent<NotificationOpenedEvent>("notification-opened-event"),
 	openSettingsEvent: makeEvent<OpenSettingsEvent>("open-settings-event"),
+	pageSettingEvent: makeEvent<PageSettingEvent>("page-setting-event"),
+	settingsChangedEvent: makeEvent<SettingsChangedEvent>("settings-changed-event"),
 	signInCodeEvent: makeEvent<SignInCodeEvent>("sign-in-code-event"),
 	subscriptionsFillEvent: makeEvent<SubscriptionsFillEvent>("subscriptions-fill-event"),
 	syncProgressEvent: makeEvent<SyncProgressEvent>("sync-progress-event"),
@@ -2312,6 +2335,17 @@ export type Mailto = {
 /**  A `mailto:` link arrived; take it with `mailto_take`. */
 export type MailtoEvent = null;
 
+/**
+ *  A command a conversation window handed to the main one, which has just
+ *  been brought forward: about the window's conversation, or none (New
+ *  message, Search…).
+ */
+export type MainWindowCommandEvent = {
+	/**  Its ID in `features/commands`, or `settings`. */
+	command: string,
+	threadId: ThreadId | null,
+};
+
 /**  How many conversations a rule's criteria match now. */
 export type MatchCount = {
 	conversations: number,
@@ -2803,6 +2837,17 @@ export type OutsideRule = {
  */
 export type PackageKind = "rust" | "javascript" | "library";
 
+/**
+ *  A setting a page keeps in its own storage changed in one window; the
+ *  others take it on.
+ */
+export type PageSettingEvent = {
+	/**  The window it changed in, which has it already. */
+	window: string,
+	key: string,
+	value: string,
+};
+
 /**  Why an import paused. */
 export type PauseReason = 
 /**  The person paused it. */
@@ -3218,6 +3263,14 @@ export type SendAgainSource = {
 	 *  and remote ones the image setting blocks for this email.
 	 */
 	imagesLeftOut: number,
+};
+
+/**
+ *  A setting or a sender's choice kept in Rust changed in one window, so
+ *  the others read theirs again.
+ */
+export type SettingsChangedEvent = {
+	window: string,
 };
 
 export type Shipment = {

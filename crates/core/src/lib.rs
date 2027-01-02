@@ -11,6 +11,7 @@ pub mod brand;
 pub mod calendar;
 pub mod compose;
 pub mod contact_photos;
+pub mod conversation_window;
 pub mod dates;
 pub mod db;
 pub mod demo;

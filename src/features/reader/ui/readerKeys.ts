@@ -124,3 +124,21 @@ export function stepEmail(dir: "next" | "prev"): boolean {
   requestAnimationFrame(step);
   return true;
 }
+
+/**
+ * The reading keys, where a conversation shows: Space / ⇧Space for a
+ * screenful (not on a focused button, which Space presses), and n / p for
+ * the next or previous email. Whether the key was one of them.
+ */
+export function readingKey(e: KeyboardEvent): boolean {
+  if (isEditable(e.target) || e.metaKey || e.ctrlKey || e.altKey) return false;
+  if (e.key === " " && !(e.target instanceof Element && e.target.closest("button, a"))) {
+    if (pageReader(e.shiftKey ? -1 : 1)) e.preventDefault();
+    return true;
+  }
+  if (!e.shiftKey && (e.key === "n" || e.key === "p")) {
+    if (stepEmail(e.key === "n" ? "next" : "prev")) e.preventDefault();
+    return true;
+  }
+  return false;
+}

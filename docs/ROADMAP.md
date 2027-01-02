@@ -15057,6 +15057,11 @@ Releasing).*
         them for the cards, `docs/FEATURES.md` and the README
         (`docs/DEVELOPMENT.md` → Releasing → What's new pages). It also
         adds a feature card for What's new itself once the app shows it.
+      - A conversation in its own window: a feature card and a
+        `docs/FEATURES.md` line, and `⌘O` and the double-click in the
+        README's shortcuts. What it can do depends on the steps shipped by
+        then. Nothing new leaves the computer. Demo mode can show two
+        windows side by side for a picture.
       - Saved searches: retake the pictures and loops that show a ring on a
         saved search's row, or a cloud beside it.
       - Move to: a `docs/FEATURES.md` line, `v` in the README's shortcuts, and
@@ -15576,6 +15581,33 @@ shouldn't wait for one, it moves out again, with a note.*
       and winget's open pull request.
       Permission: none. Effort: low
       Built on 2026-12-31. Tooling only, so there's nothing for the demo.
+
+- [ ] Open a conversation in a window of its own *(owner, 2026-12-03; moved
+      from "Later / unscheduled", 2027-01-01)*. First planned for reading
+      only. On 2027-01-02 the owner asked for everything the main window can
+      do with a conversation, in separate pull requests, all in 0.7.0 if
+      possible. Several can be open at once, and opening one again brings it
+      forward. They aren't reopened after a restart. Design: `docs/ARCHITECTURE.md`
+      → Decisions, 2027-01-02. Each step can ship without the next, with the
+      missing controls left out:
+      - [x] The window, for reading. Reply opens the main window. Open in new
+            window is in the right-click menu, the More menu, ⌘K and the File
+            menu (⌘O), and a double-click on a conversation in the list does
+            the same. The window stays open when its conversation is moved,
+            and says so when it's gone. It doesn't mark mail read: that comes
+            with the actions. A reply started in the main window shows as a
+            line with Show it. The AI summary isn't shown yet, since each
+            window would ask for its own. Demo mode has it. Built on
+            2027-01-02
+      - [ ] Archive, labels, star and the other actions, with Undo. The order
+            of changes and whether an Undo is still safe move to Rust
+      - [ ] Reactions. Their wait for Undo moves to Rust
+      - [ ] Sending moves to Rust, in the main window only. This also fixes a
+            problem found in the code on 2027-01-02: Send drops the save that
+            was about to run, so quitting during "Sending…" can lose the last
+            words typed, or all of a short message
+      - [ ] Replying and forwarding in the window
+      Permission: none. Effort: high
 
 ## 1.0.0
 
@@ -16357,46 +16389,20 @@ owner has published 1.0.0 (`docs/DEVELOPMENT.md` → Releasing).*
 niche or extra", so Windows and the Release Spike come first)
 
 - Images inline in the email being written: *moved to 0.5.0 (owner, 2026-11-30)*
-- [ ] Open a message being written, or a conversation, in a window of its
-      own *(owner, 2026-12-03)*. The app's layout stays as it is; a new
-      button moves the composer or the conversation into a separate
-      window, and several of each can be open at once. Estimated at a few
-      days plus a round of polish. Notes from a first look at the code:
-      - Already in place: Rust can build more windows (`open_window` in
-        `src-tauri/src/lib.rs`), and every window gets the mail events
-        (`MailChangedEvent` and the rest) that refresh its queries
-        (`queries.ts`), so a conversation window stays current with no new
-        sync code. Drafts already save to Gmail's Drafts, so a popped-out
-        message can be handed to its window by its draft ID.
-      - The messages being written live in one window's memory
-        (`useCompose.ts`). Popping one out hands it over: save it, open the
-        window with its ID, take it off the main window's cards, and never
-        let two windows edit the same draft.
-      - The web side needs a second, smaller entry point, because
-        `main.tsx` always renders the whole app. A pop-out needs the query
-        client, the event listeners, the theme and keyboard shortcuts, then
-        only `ComposeForm` or `ThreadReader`. Those may depend on
-        `Shell.tsx` for landing on an email, the card's position and
-        animation, and focus.
-      - Rust assumes one window named `main`: menu bar commands
-        (`MenuCommandEvent`) go to every window, so ⌘N would act in all of
-        them; they should go only to the focused one. The image and link
-        menu (`email_menu.rs`) is attached to the main window only, and the
-        capability file (`capabilities/default.json`) lists only `main`.
-        Notifications, `mailto:`, the Dock badge and the jump list can keep
-        using the main window.
-      - The app asks before closing a window that holds a message being
-        written. Pop-outs aren't reopened after a restart (at first). Each
-        system needs a window frame chosen for pop-outs; the main window
-        uses an overlay title bar and transparency.
-      - Order: the conversation window first (read-only, no handoff), then
-        the message window with menu commands sent to the focused window.
-        The message window's handoff and closing rules start with a design
-        talk and mockups, led by the owner.
-      - The work adds no plugin or Google permission and doesn't change
-        what leaves the computer, so the policy stays as it is. The
-        capability file gains the new window labels, with the reason in the
-        commit.
+- Open a conversation in a window of its own: *moved to 0.7.0 (owner, 2027-01-01)*
+- [ ] Open a message being written in a window of its own *(owner,
+      2026-12-03; split from the conversation window on 2027-01-02)*. The
+      2026-10-16 decision (no pop-out window for a message being written)
+      stands until the owner reopens it, and the work starts with a design
+      talk and mockups, led by the owner. Notes:
+      - Drafts already save to Gmail's Drafts, so a popped-out message can be
+        handed to its window by its draft ID: save it, open the window, take
+        it off the main window's cards, and never let two windows edit the
+        same draft. The conversation window (0.7.0) has Rust keep track of
+        which window is writing which draft, and this can use that.
+      - The app has no question before a window with a message being written
+        closes. The reply in a conversation window is saved first.
+      - Popped-out messages aren't reopened after a restart (at first).
 - [x] A new reply that needs no follow (first proposed as one that opens
       at its final size) *(moved from Open bugs, owner, 2026-11-22)*: until
       2026-11-23 the reader scrolled to a new reply and followed it for up to 10 s while it grew (the signature, the

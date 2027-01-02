@@ -42,6 +42,10 @@ export const REVIEWED_CAPABILITY_KEYS = [
   "permissions",
 ];
 
+// The main window and a conversation's own, which shows the same page under
+// the same rules (`src-tauri/src/app_window.rs`).
+const REVIEWED_WINDOWS = ["main", "conversation-*"];
+
 export const REVIEWED_PERMISSIONS = ["core:event:default", "core:window:allow-start-dragging"];
 
 /**
@@ -63,7 +67,7 @@ export const REVIEWED_UNSAFE: Record<string, number> = {
   "crates/core/src/owner_only.rs": 8,
   "crates/core/src/relaunch.rs": 3,
   "src-tauri/src/dock.rs": 3,
-  "src-tauri/src/email_menu.rs": 16,
+  "src-tauri/src/email_menu.rs": 17,
   "src-tauri/src/jump_list.rs": 5,
   "src-tauri/src/keep_running.rs": 2,
   "src-tauri/src/login_item.rs": 4,
@@ -491,11 +495,11 @@ export function checkSecurity(files: Files): Finding[] {
         `permissions are ${got}, reviewed: ${JSON.stringify(REVIEWED_PERMISSIONS)}`,
       );
     }
-    if (JSON.stringify(capability.windows) !== '["main"]') {
+    if (JSON.stringify(capability.windows) !== JSON.stringify(REVIEWED_WINDOWS)) {
       push(
         "DASA 1.4.1",
         "src-tauri/capabilities/default.json",
-        "applies to windows other than main",
+        `applies to windows ${JSON.stringify(capability.windows)}, reviewed: ${JSON.stringify(REVIEWED_WINDOWS)}`,
       );
     }
     // Review: only the reviewed keys; `remote` would let websites call it.

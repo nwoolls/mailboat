@@ -19,6 +19,7 @@ mod calendar;
 mod charsets;
 mod compose;
 mod contact_photos;
+mod conversation_window;
 mod demo;
 mod email_events;
 mod email_tasks;

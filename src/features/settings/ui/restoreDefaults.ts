@@ -4,9 +4,9 @@ import { emptyToy, lastToy, toyboxStyle } from "../../emptyToys/ui/prefs";
 import { listPrefs } from "../../mailbox/ui/listPrefs";
 import { viewingPrefs } from "../../mailbox/ui/viewingPrefs";
 import { screensaverPrefs } from "../../screensaver/ui/prefs";
-import { APPEARANCE_STORAGE_KEY, DEFAULT_APPEARANCE } from "../model/appearance";
+import { DEFAULT_APPEARANCE } from "../model/appearance";
 import { textSize } from "./textSize";
-import { applyAppearance } from "./useAppearance";
+import { saveAppearance } from "./useAppearance";
 
 /**
  * Puts every setting kept in this window back to its default (Settings →
@@ -25,6 +25,5 @@ export function restoreWindowDefaults() {
   lastToy.reset();
   toyboxStyle.reset();
   resetFeatureFlags();
-  localStorage.setItem(APPEARANCE_STORAGE_KEY, JSON.stringify(DEFAULT_APPEARANCE));
-  applyAppearance(DEFAULT_APPEARANCE);
+  saveAppearance(DEFAULT_APPEARANCE);
 }

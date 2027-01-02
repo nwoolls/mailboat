@@ -24,21 +24,37 @@
 //!
 //! Also the clipboard, for the menu's Copy Image and Copy Link.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::collections::BTreeSet;
+use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::AppHandle;
 
-/// Whether the app's own page (not an email) has text selected, as the
+/// The windows whose own page (not an email) has text selected, as each
 /// page last said.
-static PAGE_SELECTION: AtomicBool = AtomicBool::new(false);
+static PAGE_SELECTION: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
 
-/// The page says whether it has text selected. A right-click on an unselected
-/// word selects it while the menu is built, before the page can say so, so
-/// that one menu goes by the selection before it.
-pub fn set_page_selection(selected: bool) {
-    PAGE_SELECTION.store(selected, Ordering::Relaxed);
+/// A window's page says whether it has text selected. A right-click on an
+/// unselected word selects it while the menu is built, before the page can
+/// say so, so that one menu goes by the selection before it.
+pub fn set_page_selection(window: &str, selected: bool) {
+    let mut windows = PAGE_SELECTION.lock().unwrap();
+    if selected {
+        windows.insert(window.into());
+    } else {
+        windows.remove(window);
+    }
+}
+
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn page_selected(window: &str) -> bool {
+    PAGE_SELECTION.lock().unwrap().contains(window)
+}
+
+/// A window is gone, and its selection with it.
+pub fn closed(window: &str) {
+    set_page_selection(window, false);
 }
 
 /// Whether the text menu offers "Translate selection": WebKit's Copy is
@@ -68,11 +84,10 @@ mod mac {
     use objc2::runtime::{AnyClass, AnyObject, Imp, Sel};
     use objc2::sel;
     use objc2_app_kit::{NSEvent, NSMenu, NSUserInterfaceItemIdentification, NSView};
-    use std::sync::atomic::Ordering;
     use tauri::{AppHandle, Manager};
     use tauri_specta::Event;
 
-    use super::{offers_translate, EmailMenuEvent, PAGE_SELECTION};
+    use super::{offers_translate, page_selected, EmailMenuEvent};
 
     /// WebKit's names for its image and link menu items.
     const IMAGE_ITEMS: [&str; 3] = [
@@ -135,7 +150,8 @@ mod mac {
         let link = ids.iter().any(|id| LINK_ITEMS.contains(&id.as_str()));
         if !image && !link {
             let has_copy = ids.iter().any(|id| id == COPY_ITEM);
-            if offers_translate(has_copy, PAGE_SELECTION.load(Ordering::Relaxed)) {
+            let selected = window_of(this).is_some_and(|w| page_selected(&w));
+            if offers_translate(has_copy, selected) {
                 add_translate(this, menu);
             }
             return;
@@ -153,15 +169,30 @@ mod mac {
         } else {
             view.bounds().size.height - point.y
         };
-        if let Some(app) = APP.get() {
+        if let (Some(app), Some(window)) = (APP.get(), window_of(this)) {
             let _ = EmailMenuEvent {
                 x: point.x,
                 y,
                 image,
                 link,
             }
-            .emit(app);
+            .emit_to(app, window);
         }
+    }
+
+    /// The name of the app's window a web view is in, which is the one to
+    /// tell: every window has the same page and the same menu.
+    fn window_of(view: &AnyObject) -> Option<String> {
+        // SAFETY: only called with the web view the runtime called our
+        // methods on, an NSView subclass, on the main thread.
+        let view: &NSView = unsafe { &*(view as *const AnyObject).cast::<NSView>() };
+        let window = view.window()?;
+        let ours = objc2::rc::Retained::as_ptr(&window).cast();
+        APP.get()?
+            .webview_windows()
+            .into_iter()
+            .find(|(_, w)| w.ns_window().is_ok_and(|ns| std::ptr::eq(ns, ours)))
+            .map(|(label, _)| label)
     }
 
     /// Takes out `REMOVED_ITEMS`, then any line left at either end or next
@@ -222,15 +253,15 @@ mod mac {
     ///
     /// # Safety
     ///
-    /// Called only by the Objective-C runtime, as that action (`v@:@`). It
-    /// reads none of its arguments.
+    /// Called only by the Objective-C runtime, as that action (`v@:@`):
+    /// `this` is the web view, on the main thread.
     unsafe extern "C-unwind" fn translate_action(
-        _this: &AnyObject,
+        this: &AnyObject,
         _cmd: Sel,
         _sender: *const AnyObject,
     ) {
-        if let Some(app) = APP.get() {
-            let _ = crate::events::MenuCommandEvent("translate".into()).emit(app);
+        if let (Some(app), Some(window)) = (APP.get(), window_of(this)) {
+            let _ = crate::events::MenuCommandEvent("translate".into()).emit_to(app, window);
         }
     }
 
@@ -488,7 +519,16 @@ pub fn copy_text(text: &str, keep_out_of_history: bool) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::offers_translate;
+    use super::{closed, offers_translate, page_selected, set_page_selection};
+
+    #[test]
+    fn each_window_has_a_selection_of_its_own() {
+        set_page_selection("conversation-1", true);
+        assert!(page_selected("conversation-1"));
+        assert!(!page_selected("conversation-2"));
+        closed("conversation-1");
+        assert!(!page_selected("conversation-1"));
+    }
 
     #[test]
     fn translate_is_offered_only_for_text_selected_in_an_email() {

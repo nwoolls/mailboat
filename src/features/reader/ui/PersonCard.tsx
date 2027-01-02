@@ -391,6 +391,8 @@ export function PersonCard({
             </button>
           </div>
         </div>
+        {/* A conversation's own window: no row of buttons below to be in. */}
+        {!actions && <NotifyBell accountId={accountId} person={person} />}
       </div>
       {actions && (
         <div className="flex items-center gap-2 px-2 pb-2">

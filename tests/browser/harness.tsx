@@ -153,6 +153,12 @@
  *   &find=1                       (shell, with `&conversation=all`) short
  *                                 emails to find text in, as Rust gives
  *                                 them (`findable` below)
+ *   ?mode=window                  a conversation in a window of its own: the
+ *                                 five emails of `?mode=unread`. The test
+ *                                 sends it events (`window.__emit(name,
+ *                                 payload)`), as it can the shell with
+ *                                 `&windowEvents`. What either asks of the
+ *                                 windows is in `window.__windowCommands`
  *   ?mode=search                  the title bar's search, with three recent
  *                                 searches saved
  *   ?mode=sizes                   the reader with an email of images sized by
@@ -163,7 +169,7 @@
  */
 import "./slowMachine";
 import { emit } from "@tauri-apps/api/event";
-import { mockIPC } from "@tauri-apps/api/mocks";
+import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import settingsDefaults from "./settingsDefaults.json";
 import type {
   EmailTask,
@@ -471,6 +477,7 @@ function withUnsubscribe<T extends { id: number }>(messages: T[]): T[] {
 // `&conversation=all` (with `?mode=shell`): the conversation has all five emails.
 const unreadMode =
   harnessMode === "unread" ||
+  harnessMode === "window" ||
   harnessMode === "original" ||
   new URLSearchParams(location.search).get("conversation") === "all";
 const colorsMode = new URLSearchParams(location.search).get("colors");
@@ -1742,7 +1749,7 @@ const answer = (cmd: string, args: unknown): unknown => {
       };
     }
     case "accounts_list":
-      if (harnessMode === "shell") return shellAccounts();
+      if (harnessMode === "shell" || harnessMode === "window") return shellAccounts();
       return onboardingAccounts || onboardingParams.get("settings") === "accounts" ? [account] : [];
     case "account_set_notifications": {
       const { accountId, on } = args as { accountId: number; on: boolean };
@@ -3241,8 +3248,21 @@ function smtpSaved(): { id: number; isDefault: boolean }[] {
   return (w.__smtp ??= []);
 }
 
+// The window's name, as the app's pages read it.
+mockWindows(harnessMode === "window" ? `conversation-${detail.thread.id}` : "main");
+const windowEvents =
+  harnessMode === "window" || new URLSearchParams(location.search).has("windowEvents");
+(window as unknown as { __emit: typeof emit }).__emit = emit;
+
 mockIPC(
   (cmd, args) => {
+    // `window.__windowCommands`: what was asked of the windows, in order.
+    if (/^(conversation_window_|main_window_command|page_setting_share|menu_bar_update)/.test(cmd))
+      ((window as unknown as { __windowCommands?: unknown[] }).__windowCommands ??= []).push([
+        cmd,
+        args,
+      ]);
+    if (cmd === "page_settings_shared") return {};
     // `window.__asked`: every command asked for, in order, so a test can
     // wait until one has been asked for rather than for a set time.
     ((window as unknown as { __asked?: string[] }).__asked ??= []).push(cmd);
@@ -3356,6 +3376,7 @@ mockIPC(
       syncEvents ||
       subscriptionsFillEvents ||
       offerEvents ||
+      windowEvents ||
       importEvents,
   },
 );
@@ -3587,6 +3608,11 @@ const client = new QueryClient({
   client.invalidateQueries();
 // How many queries are asking the fake Rust side right now.
 (window as unknown as { __fetching: () => number }).__fetching = () => client.isFetching();
+// As the app does before its first paint (src/main.tsx).
+if (windowEvents) {
+  const { followPageSettings } = await import("../../src/shared/lib/pageSettings");
+  await followPageSettings(harnessMode === "window");
+}
 const app = (
   <QueryClientProvider client={client}>
     <Harness account={account as never} identity={identity as never} detail={detail as never} />

@@ -4,6 +4,13 @@
 //! the menu bar, the right-click menu and ⌘K) and sends them here with
 //! `menu_bar_set`; their names and whether they're on follow with
 //! `menu_bar_update`. Choosing one sends `MenuCommandEvent` back.
+//!
+//! The Mac has one menu bar for every window, so it's about the one in
+//! front: each window says its own commands' names and on/off states, the
+//! menu bar shows those of the window in front, and a command chosen goes
+//! to that window only. One that a conversation's own window doesn't run
+//! itself (New message) it hands to the main window
+//! (`conversation_windows::main_window_command`).
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -12,6 +19,9 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::menu::MenuItem;
 use tauri::AppHandle;
+
+#[cfg(target_os = "macos")]
+use crate::app_window::MAIN;
 
 #[cfg(target_os = "macos")]
 const OPEN_SETTINGS: &str = "open_settings";
@@ -67,6 +77,11 @@ struct Bar {
     added: Vec<Added>,
     /// The window's menu items, by command ID, for updates.
     items: HashMap<String, MenuItem<tauri::Wry>>,
+    /// Each window's own names and states for them, by its name.
+    states: HashMap<String, Vec<MenuItemState>>,
+    /// The conversation window in front, or None for the main one (also
+    /// when it's hidden and no other window is open).
+    front: Option<String>,
 }
 
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
@@ -102,15 +117,25 @@ pub fn install(app: &AppHandle) -> tauri::Result<()> {
     app.state::<MenuBar>().0.lock().unwrap().menu = Some(menu);
     app.on_menu_event(|app, event| {
         let id = event.id().as_ref();
-        // With the window closed (keep_running.rs), a command from the menu
-        // bar would act out of sight: bring the window back first.
-        if id == OPEN_SETTINGS || id.starts_with(COMMAND_PREFIX) {
-            crate::keep_running::show_window(app);
-        }
         if id == OPEN_SETTINGS {
+            crate::keep_running::show_window(app);
             let _ = crate::events::OpenSettingsEvent.emit(app);
         } else if let Some(command) = id.strip_prefix(COMMAND_PREFIX) {
-            let _ = crate::events::MenuCommandEvent(command.to_string()).emit(app);
+            let front = app.state::<MenuBar>().0.lock().unwrap().front.clone();
+            // With its window closed (keep_running.rs) or minimized, a
+            // command from the menu bar would act out of sight: bring the
+            // window back first.
+            let window = match front.filter(|label| app.get_webview_window(label).is_some()) {
+                Some(label) => {
+                    crate::conversation_windows::bring_forward(app, &label);
+                    label
+                }
+                None => {
+                    crate::keep_running::show_window(app);
+                    MAIN.to_string()
+                }
+            };
+            let _ = crate::events::MenuCommandEvent(command.to_string()).emit_to(app, window);
         }
     });
     Ok(())
@@ -134,8 +159,15 @@ fn add_settings(app: &AppHandle, menu: &tauri::menu::Menu<tauri::Wry>) -> tauri:
 /// Adds the window's menus to the bar `install` set (safe to call again:
 /// what an earlier call added is taken out first).
 #[cfg(target_os = "macos")]
-pub fn set(app: &AppHandle, specs: &[MenuSpec]) -> tauri::Result<()> {
+pub fn set(window: &tauri::WebviewWindow, specs: &[MenuSpec]) -> tauri::Result<()> {
     use tauri::Manager;
+
+    // Its menus are the menu bar's; a conversation's window only says which
+    // of them it can do.
+    if window.label() != MAIN {
+        return Ok(());
+    }
+    let app = window.app_handle();
 
     // The lock isn't held while the menus change: take what's needed, put
     // the result back at the end.
@@ -172,7 +204,32 @@ pub fn set(app: &AppHandle, specs: &[MenuSpec]) -> tauri::Result<()> {
     let mut bar = state.0.lock().unwrap();
     bar.added = added;
     bar.items = made;
+    bar.states.insert(MAIN.into(), states_in(specs));
+    let front = bar.front.clone();
+    drop(bar);
+    if let Some(front) = front {
+        show_states(app, &front)?;
+    }
     result
+}
+
+/// The names and states the menus were built with.
+#[cfg(target_os = "macos")]
+fn states_in(specs: &[MenuSpec]) -> Vec<MenuItemState> {
+    specs
+        .iter()
+        .flat_map(|spec| &spec.items)
+        .filter_map(|entry| match entry {
+            MenuEntry::Item {
+                id, title, enabled, ..
+            } => Some(MenuItemState {
+                id: id.clone(),
+                title: title.clone(),
+                enabled: *enabled,
+            }),
+            MenuEntry::Separator => None,
+        })
+        .collect()
 }
 
 /// Adds the window's menus to `menu`, noting each in `added` as it goes.
@@ -255,12 +312,38 @@ fn add(
     Ok(())
 }
 
-/// New names and on/off states for the window's commands.
+/// New names and on/off states for a window's commands, shown while it's
+/// the one in front.
 #[cfg(target_os = "macos")]
-pub fn update(app: &AppHandle, states: &[MenuItemState]) -> tauri::Result<()> {
+pub fn update(window: &tauri::WebviewWindow, states: Vec<MenuItemState>) -> tauri::Result<()> {
     use tauri::Manager;
 
-    let items = app.state::<MenuBar>().0.lock().unwrap().items.clone();
+    let app = window.app_handle();
+    let label = window.label();
+    let in_front = {
+        let state = app.state::<MenuBar>();
+        let mut bar = state.0.lock().unwrap();
+        bar.states.insert(label.into(), states);
+        bar.front.as_deref().unwrap_or(MAIN) == label
+    };
+    if in_front {
+        show_states(app, label)?;
+    }
+    Ok(())
+}
+
+/// Gives the menu bar a window's names and states.
+#[cfg(target_os = "macos")]
+fn show_states(app: &AppHandle, window: &str) -> tauri::Result<()> {
+    use tauri::Manager;
+
+    // The lock isn't held while the items change.
+    let (items, states) = {
+        let state = app.state::<MenuBar>();
+        let bar = state.0.lock().unwrap();
+        let states = bar.states.get(window).cloned().unwrap_or_default();
+        (bar.items.clone(), states)
+    };
     for state in states {
         if let Some(item) = items.get(&state.id) {
             item.set_text(&state.title)?;
@@ -270,17 +353,53 @@ pub fn update(app: &AppHandle, states: &[MenuItemState]) -> tauri::Result<()> {
     Ok(())
 }
 
+/// A window came to the front: the menu bar is about it now.
+#[cfg(target_os = "macos")]
+pub fn focused(app: &AppHandle, window: &str) {
+    use tauri::Manager;
+
+    app.state::<MenuBar>().0.lock().unwrap().front = (window != MAIN).then(|| window.into());
+    let _ = show_states(app, window);
+}
+
+/// A conversation's window is gone: the menu bar is about the main one until
+/// another comes to the front.
+#[cfg(target_os = "macos")]
+pub fn closed(app: &AppHandle, window: &str) {
+    use tauri::Manager;
+
+    let was_front = {
+        let state = app.state::<MenuBar>();
+        let mut bar = state.0.lock().unwrap();
+        bar.states.remove(window);
+        let was_front = bar.front.as_deref() == Some(window);
+        if was_front {
+            bar.front = None;
+        }
+        was_front
+    };
+    if was_front {
+        let _ = show_states(app, MAIN);
+    }
+}
+
 #[cfg(not(target_os = "macos"))]
 pub fn install(_app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
 #[cfg(not(target_os = "macos"))]
-pub fn set(_app: &AppHandle, _specs: &[MenuSpec]) -> tauri::Result<()> {
+pub fn set(_window: &tauri::WebviewWindow, _specs: &[MenuSpec]) -> tauri::Result<()> {
     Ok(())
 }
 
 #[cfg(not(target_os = "macos"))]
-pub fn update(_app: &AppHandle, _states: &[MenuItemState]) -> tauri::Result<()> {
+pub fn update(_window: &tauri::WebviewWindow, _states: Vec<MenuItemState>) -> tauri::Result<()> {
     Ok(())
 }
+
+#[cfg(not(target_os = "macos"))]
+pub fn focused(_app: &AppHandle, _window: &str) {}
+
+#[cfg(not(target_os = "macos"))]
+pub fn closed(_app: &AppHandle, _window: &str) {}

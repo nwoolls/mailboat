@@ -1,23 +1,16 @@
 import type { Account, Identity, ThreadDetail } from "../../../platform/tauri/bindings";
-import {
-  AiIcon,
-  ForwardIcon,
-  type IconProps,
-  PopOutIcon,
-  ReplyAllIcon,
-  ReplyIcon,
-} from "../../../shared/ui/icons";
+import { PopOutIcon } from "../../../shared/ui/icons";
 import { type ComposeEntry, poppedReplyIn, replyIn, waitingDrafts } from "../model/composeState";
 import { canSwitchKind, editorKey } from "../model/draft";
 import { ComposeForm, KIND_LABELS, type ReplyKind } from "./ComposeForm";
-import { newestToAnswer } from "../model/replyTarget";
+import { hasSeveral, newestToAnswer } from "../model/replyTarget";
 import { usePresence } from "../../../shared/ui/usePresence";
 import { REVEAL_PRESENT_MS } from "../../ai/ui/InlineReveal";
 import { openAssistantForNextReply, useAssistantOpen } from "../../ai/ui/assistantOpen";
 import { aiChoices, canWrite } from "../../ai/model/providers";
 import { useAiStatus, useAppSettings, usePrefetchAiReplyIdeas } from "../../../shared/lib/queries";
 import { useEffect, useRef, useState } from "react";
-import { useStuck } from "../../../shared/ui/useStuck";
+import { PinnedFoot, ReplyButtons } from "./ReplyButtons";
 import type { MessageId } from "../../../platform/tauri/bindings";
 import {
   closeDraft,
@@ -162,9 +155,7 @@ export function ReplyArea({
   if (resumeId !== null && failed !== resumeId)
     return <div className="px-4 pt-3 pb-4 text-xs text-content/45">Opening your draft…</div>;
   const writing = aiChoices(settings).writingProvider;
-  // Reply all only when there's someone else to include.
-  const last = newestToAnswer(detail.messages, inTrashView);
-  const several = last ? last.to.length + last.cc.length > 1 : false;
+  const several = hasSeveral(newestToAnswer(detail.messages, inTrashView));
   // Drafts that didn't open by themselves: a second one saved while
   // another was open (an AI app can save several), or one left after a
   // reply closed on this visit. Offered here rather than lost until the
@@ -190,79 +181,18 @@ export function ReplyArea({
           </button>
         </div>
       )}
-      <PinnedFoot className="flex gap-2 px-1 py-2.5">
-        <ReplyButton icon={ReplyIcon} label="Reply" shortcut="r" onClick={() => onStart("reply")} />
-        {several && (
-          <ReplyButton
-            icon={ReplyAllIcon}
-            label="Reply all"
-            shortcut="a"
-            onClick={() => onStart("replyAll")}
-          />
-        )}
-        <ReplyButton
-          icon={ForwardIcon}
-          label="Forward"
-          shortcut="f"
-          onClick={() => onStart("forward")}
-        />
-        {aiReady && (
-          // A plain Reply with the writing assistant open (its kind menu
-          // turns it into Reply all), so nobody extra is emailed by default.
-          <ReplyButton
-            icon={AiIcon}
-            label="Reply with AI"
-            onClick={() => {
-              openAssistantForNextReply(detail.thread.id);
-              // The chips start being written now, while the reply loads.
-              prefetchIdeas(detail.thread.id, writing, { inTrashView });
-              onStart("reply");
-            }}
-          />
-        )}
-      </PinnedFoot>
+      <ReplyButtons
+        several={several}
+        ai={aiReady}
+        onStart={(id) => {
+          if (id === "replyAi") {
+            openAssistantForNextReply(detail.thread.id);
+            // The chips start being written now, while the reply loads.
+            prefetchIdeas(detail.thread.id, writing, { inTrashView });
+          }
+          onStart(id === "replyAi" ? "reply" : id);
+        }}
+      />
     </>
-  );
-}
-
-/**
- * Stays at the bottom of the reader while the email scrolls under it, so
- * Reply and Forward are always at hand (see `.reader-foot`). Its padding
- * is the same above and below, so the buttons sit in the middle of the
- * bar when it's pinned (owner report: 16px below, 12px above looked off).
- */
-function PinnedFoot({ className, children }: { className: string; children: React.ReactNode }) {
-  const [marker, stuck] = useStuck();
-  return (
-    <>
-      <div className={`reader-foot ${className}`} data-stuck={stuck || undefined}>
-        {children}
-      </div>
-      <div ref={marker} aria-hidden className="h-px" />
-    </>
-  );
-}
-
-function ReplyButton({
-  icon: Icon,
-  label,
-  shortcut,
-  onClick,
-}: {
-  icon: (props: IconProps) => React.ReactNode;
-  label: string;
-  shortcut?: string;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      title={shortcut ? `${label} (${shortcut})` : label}
-      onClick={onClick}
-      className="flex h-8 items-center gap-1.5 rounded-lg px-3 text-[13px] text-content/75 ring-1 ring-stroke ring-inset hover:bg-selection hover:text-content"
-    >
-      <Icon size={15} />
-      {label}
-    </button>
   );
 }

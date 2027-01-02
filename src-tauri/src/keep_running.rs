@@ -124,11 +124,25 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
     let _ = (window, event);
 }
 
-/// The Dock icon clicked while the window is still on screen, such as
-/// during the exit from full screen after a close: the person wants it
-/// back, so it won't hide when the exit ends.
+/// The Dock icon clicked. The main window still on screen, such as during
+/// the exit from full screen after a close: the person wants it back, so it
+/// won't hide when the exit ends. Otherwise it's brought back, also when a
+/// conversation's own window is on screen, which is all macOS's own "has
+/// visible windows" says.
 #[cfg(target_os = "macos")]
-pub fn keep_shown() {
+pub fn dock_clicked(app: &AppHandle) {
+    let shown = app
+        .get_webview_window("main")
+        .is_some_and(|w| w.is_visible().unwrap_or(false));
+    if shown {
+        keep_shown();
+    } else {
+        show_window(app);
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn keep_shown() {
     on_brought_back(&mut EXIT.lock().unwrap());
 }
 
