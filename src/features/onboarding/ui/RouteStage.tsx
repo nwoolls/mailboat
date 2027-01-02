@@ -159,14 +159,16 @@ export function RouteStage({
  * when they don't (the container's width decides, not the window's); the
  * cards share their rows (subgrid), so each point stays level with the
  * other card's even when a line wraps. With `inUse`, the own route's card
- * says it's the one in use (Settings → Subscription on that route). With
- * `price`, the top of each card says what it costs.
+ * says it's the one in use (Settings → Subscription on that route), or, with
+ * `unfinished`, that the accounts are still switching to it. With `price`,
+ * the top of each card says what it costs.
  */
 export function RouteCards({
   price,
   paid,
   own,
   inUse = false,
+  unfinished = false,
   licensed = false,
   className = "",
   style,
@@ -175,6 +177,7 @@ export function RouteCards({
   paid: React.ReactNode;
   own: React.ReactNode;
   inUse?: boolean;
+  unfinished?: boolean;
   /** A license is here already, so there's nothing left to subscribe to. */
   licensed?: boolean;
   className?: string;
@@ -207,9 +210,9 @@ export function RouteCards({
           icon={<AdvancedIcon size={18} />}
           title={inUse ? "Your own Google Cloud project" : "Use your own Google Cloud project"}
           subtitle="Google Cloud is Google’s service for developers."
-          time={inUse ? "In use" : "About 10 minutes to set up"}
+          time={!inUse ? "About 10 minutes to set up" : unfinished ? "Switching" : "In use"}
           cost={price && <span className="text-[15px] font-semibold">Free</span>}
-          current={inUse}
+          current={inUse && !unfinished}
           points={rows.map((p) => ({ text: p.own, wins: p.wins === "own" }))}
         >
           {own}

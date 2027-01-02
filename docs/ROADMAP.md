@@ -4284,6 +4284,11 @@ accounts on both routes in one app), `docs/PAID.md` is newer.*
       wasn't recognized, instead of "Freemius didn't answer as expected"
       *(found 2027-01-01 trying the paid route in a local build; no release
       has shown the paid option)*
+- [x] While a switch to the user's own Google Cloud project is unfinished,
+      that card in Settings → Subscription says "Switching" and how to
+      finish, not "In use". The line under "Finish switching" has room above
+      it, and once the project is set up the button says "Sign in to your
+      Gmail accounts" *(found 2027-01-01 in the same try)*
 - [ ] Try the renewal and checkout links once Freemius has verified the
       account, which it needs before it shows any checkout. Verification
       has been asked for

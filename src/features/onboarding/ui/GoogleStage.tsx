@@ -106,12 +106,15 @@ export function GoogleStage({
   progress,
   configured,
   projectId,
+  switching = false,
   onNext,
 }: {
   progress: Progress;
   configured: boolean;
   /** The project of the client already in use, when its file says. */
   projectId: string | null;
+  /** Part of switching route: the accounts are here already. */
+  switching?: boolean;
   onNext: () => void;
 }) {
   const qc = useQueryClient();
@@ -135,6 +138,7 @@ export function GoogleStage({
     return (
       <Connected
         project={client?.projectId ?? projectId}
+        switching={switching}
         onNext={onNext}
         onReplace={() => {
           setClient(null);
@@ -458,10 +462,12 @@ function copy(value: string) {
 
 function Connected({
   project,
+  switching,
   onNext,
   onReplace,
 }: {
   project: string | null;
+  switching: boolean;
   onNext: () => void;
   onReplace: () => void;
 }) {
@@ -483,7 +489,7 @@ function Connected({
           onClick={onNext}
           className="rounded-md bg-accent px-4 py-2 font-medium text-white"
         >
-          Add your Gmail accounts
+          {switching ? "Sign in to your Gmail accounts" : "Add your Gmail accounts"}
         </button>
         <button
           type="button"

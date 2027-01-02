@@ -197,6 +197,7 @@ export function SwitchRoute({
           progress={progress}
           configured={configured}
           projectId={setup?.projectId ?? null}
+          switching
           onNext={start}
         />
       )}

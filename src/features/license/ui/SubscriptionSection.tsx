@@ -95,6 +95,7 @@ export function SubscriptionSection({
             checkout={info.checkout}
             price={info.price}
             licensed={isLicensed(info)}
+            unfinished={moving > 0}
             onSwitch={(trial) => setSwitching({ to: "paid", trial })}
           />
           {/* A license here before the switch (a key entered, then the
@@ -122,21 +123,26 @@ function Pitch({
   checkout,
   price,
   licensed,
+  unfinished,
   onSwitch,
 }: {
   checkout: boolean;
   price: LicensePrice | null;
   /** A license here already: the switch uses it. */
   licensed: boolean;
+  /** Accounts still have to sign in on this route. */
+  unfinished: boolean;
   onSwitch: (trial: boolean) => void;
 }) {
   return (
     <>
-      <p className="mb-5 text-[13px] leading-relaxed text-content/70">
+      {/* Under "Finish switching": the gap sections have between them. */}
+      <p className={`mb-5 text-[13px] leading-relaxed text-content/70 ${unfinished ? "pt-8" : ""}`}>
         Either way, your mail goes straight from Google to this computer.
       </p>
       <RouteCards
         inUse
+        unfinished={unfinished}
         licensed={licensed}
         price={price}
         paid={
@@ -159,7 +165,13 @@ function Pitch({
             </button>
           )
         }
-        own={<p className="text-[13px] text-content/60">You’re signed in this way now.</p>}
+        own={
+          <p className="text-[13px] text-content/60">
+            {unfinished
+              ? "Finish switching to sign in this way."
+              : "You’re signed in this way now."}
+          </p>
+        }
       />
       <p className="mt-5 text-[12px] leading-relaxed text-content/55">
         {checkout && !price && "The trial needs no card. "}

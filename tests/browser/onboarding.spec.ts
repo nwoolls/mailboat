@@ -45,6 +45,7 @@ test("a dropped Web client is explained, a Desktop one connects", async ({ page 
   await expect(page.getByRole("alert")).toHaveText('This is a "Web application" client.');
   await dropFile(page, "client_secret_1.json", '{"installed":{}}');
   await expect(page.getByRole("heading", { name: "Google Cloud is set up" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Add your Gmail accounts" })).toBeVisible();
   await expect(page.getByText("your project “mail-k3x9qa”")).toBeVisible();
 });
 
