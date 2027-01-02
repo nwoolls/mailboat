@@ -125,8 +125,13 @@ const NO: [&str; 4] = [
     "invalid_uid",
 ];
 
-/// The codes that say Freemius doesn't know the key being activated.
-const UNKNOWN: [&str; 2] = ["invalid_license_key", "license_not_found"];
+/// The codes that say Freemius doesn't know the key being activated. One
+/// longer than its keys (something extra was pasted) has a code of its own.
+const UNKNOWN: [&str; 3] = [
+    "invalid_license_key",
+    "license_not_found",
+    "license_key_too_long",
+];
 
 /// The codes that say there's no place left to give back: this install is
 /// gone, or the whole license is. A wrong random ID gets another one

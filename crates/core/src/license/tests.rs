@@ -285,6 +285,7 @@ async fn a_refused_activation_saves_nothing_and_never_shows_the_key() {
         ("license_utilized", "as many computers"),
         ("license_expired", "no longer be active"),
         ("invalid_license_key", "recognized"),
+        ("license_key_too_long", "recognized"),
     ] {
         let server = MockServer::start().await;
         Mock::given(method("POST"))
