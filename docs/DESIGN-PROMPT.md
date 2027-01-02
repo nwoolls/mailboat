@@ -63,7 +63,7 @@ Use Codex at high effort only when the decision needs it.
    or start other agents. Grok can't search the web with the command below, so
    also ask for every fact about an outside service that the agent couldn't
    check.
-3. Run the agents in the background, from inside the copy:
+3. Start each agent as a background job of its own, from inside the copy:
 
    ```sh
    codex exec --ignore-user-config -m gpt-6.1-sol --effort medium \
@@ -77,8 +77,8 @@ Use Codex at high effort only when the decision needs it.
    ```
 
    Keep both sandboxes on.
-4. Check the answers and bring the owner one recommendation, as above. Say
-   where the full answers are saved.
+4. When every agent has finished, check the answers and bring the owner one
+   recommendation, as above. Say where the full answers are saved.
 5. Remove the copy you made.
 
 ## The prompt
