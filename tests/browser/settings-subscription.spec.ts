@@ -203,6 +203,48 @@ test("without a project set up, switching to your own credentials sets one up fi
   expect(await switchCalls(page)).toEqual([]);
 });
 
+test("with a project just set up in a switch, the button signs in, not adds", async ({ page }) => {
+  await openSubscription(page, "&license=active");
+  await page.getByRole("button", { name: "Switch…" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Set up my own project" }).click();
+  await dialog.getByRole("button", { name: /^I already have my OAuth credentials/ }).click();
+  await dialog.getByRole("button", { name: "Paste ID and secret" }).click();
+  await dialog.getByPlaceholder(/^Client ID/).fill("123-made-up.apps.googleusercontent.com");
+  await dialog.getByPlaceholder("Client secret").fill("made-up-secret");
+  await dialog.getByRole("button", { name: "Use these" }).click();
+  await expect(dialog.getByRole("heading", { name: "Google Cloud is set up" })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Add your Gmail accounts" })).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Sign in to your Gmail accounts" }).click();
+  await expect(dialog.getByRole("heading", { name: "All set" })).toBeVisible();
+});
+
+test("until a switch to your own project is finished, its card says so", async ({ page }) => {
+  await openSubscription(page, "&license=active&configured&signIn=held");
+  await page.getByRole("button", { name: "Switch…" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Continue" }).click();
+  await dialog.getByRole("button", { name: "Finish later" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByText("Finish switching to sign in this way.")).toBeVisible();
+  // Its badge, and the title of the section above.
+  await expect(page.getByText("Switching", { exact: true })).toHaveCount(2);
+  await expect(page.getByText("In use")).toHaveCount(0);
+  await expect(page.getByText("You’re signed in this way now.")).toHaveCount(0);
+  // The line under that section keeps the gap sections have between them.
+  const box = await page
+    .locator("section", { hasText: "1 account still needs" })
+    .last()
+    .boundingBox();
+  const line = page.getByText("Either way, your mail goes straight from Google");
+  const text = await line.evaluate((el) => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    return range.getBoundingClientRect().top;
+  });
+  expect(text - (box!.y + box!.height)).toBeGreaterThanOrEqual(30);
+});
+
 test("a switch to your own credentials that fails says so and stays put", async ({ page }) => {
   await openSubscription(page, "&license=active&configured&switch=fails");
   await page.getByRole("button", { name: "Switch…" }).click();
