@@ -155,12 +155,13 @@ impl SyncEvents for TauriSyncEvents {
         };
         let notify::Plan { now, mut later } = plan;
         let (app, db, waiting_label) = (self.app.clone(), self.db.clone(), label.clone());
-        crate::codes::arrived(&self.app, &self.db, found, needs_body, move || {
+        crate::codes::arrived(&self.app, &self.db, found, needs_body, move |time_up| {
             if later.is_empty() {
                 return;
             }
             // The settings may have changed during the wait.
-            let ready = notify::settle(&db.conn(), account, &mut later).unwrap_or_default();
+            let ready =
+                notify::settle(&db.conn(), account, &mut later, time_up).unwrap_or_default();
             show_notices(&app, &db, account, &ready, waiting_label.as_deref());
         });
         show_notices(&self.app, &self.db, account, &now, label.as_deref());

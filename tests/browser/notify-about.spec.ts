@@ -171,9 +171,26 @@ test("the bell of someone you've written to is on, and says why", async ({ page 
   await expect(written).toBeChecked();
   await page.getByRole("button", { name: "Back" }).click();
   await openDetails(page);
+  // Every state the bell is in, from its first frame.
+  await page.evaluate(() => {
+    const seen = ((window as unknown as { __bells: (string | null)[] }).__bells = []) as (
+      | string
+      | null
+    )[];
+    new MutationObserver(() => {
+      const bell = document.querySelector('[role="menuitemcheckbox"]');
+      if (bell) seen.push(bell.getAttribute("aria-label"));
+    }).observe(document.body, { childList: true, subtree: true, attributes: true });
+  });
   const maya = await openCard(page, "Maya Chen");
   const bell = maya.getByRole("menuitemcheckbox");
   await expect(bell).toHaveAccessibleName("Notifies you: you’ve written to them");
+  const seen = await page.evaluate(
+    () => (window as unknown as { __bells: (string | null)[] }).__bells,
+  );
+  expect([...new Set(seen)], "never off while it loads").toEqual([
+    "Notifies you: you’ve written to them",
+  ]);
   await expect(bell).toBeChecked();
   await expect(bell).toHaveAttribute("aria-disabled", "true");
   await page.keyboard.press("Escape");

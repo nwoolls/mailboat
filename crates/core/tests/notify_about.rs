@@ -300,7 +300,7 @@ fn a_code_only_in_the_body_notifies_once_it_is_read() {
         let Plan { now, mut later } = plan(&db, a, &[code, none]);
         assert!(now.is_empty(), "{content:?}");
         // The wait ran out before either was read: both go on waiting.
-        let settle = |later: &mut _| notify::settle(&db.conn(), a, later).unwrap();
+        let settle = |later: &mut _| notify::settle(&db.conn(), a, later, true).unwrap();
         assert!(settle(&mut later).is_empty());
         assert!(!later.is_empty());
         body_read(&db, code, CODE);
@@ -324,7 +324,10 @@ fn someone_who_notifies_waits_only_for_a_banner_that_shows_codes() {
         if content == NotificationContent::Everything {
             assert!(now.is_empty());
             // Never read in time: the banner goes without the code, once.
-            assert_eq!(notify::settle(&db.conn(), a, &mut later).unwrap(), [m]);
+            assert_eq!(
+                notify::settle(&db.conn(), a, &mut later, true).unwrap(),
+                [m]
+            );
         } else {
             assert_eq!(now, [m]);
         }
@@ -343,7 +346,7 @@ fn the_settings_are_read_again_after_the_wait() {
     let settled = |change: &dyn Fn()| {
         let mut later = plan(&db, a, &[maya, code]).later;
         change();
-        notify::settle(&db.conn(), a, &mut later).unwrap()
+        notify::settle(&db.conn(), a, &mut later, true).unwrap()
     };
     assert_eq!(settled(&|| ()), [maya]);
     let silence = || {
@@ -356,14 +359,54 @@ fn the_settings_are_read_again_after_the_wait() {
     };
     assert!(settled(&off_the_list).is_empty());
     // Inbox by the time the wait runs out: an email that waited for a code
-    // still needs one, then and once it's read.
+    // doesn't need one any more, and notifies once.
     let mut later = plan(&db, a, &[code]).later;
     choose(&db, a, NotifyAbout::Inbox);
-    for _ in 0..2 {
-        assert!(notify::settle(&db.conn(), a, &mut later)
-            .unwrap()
-            .is_empty());
-    }
+    let settle = |later: &mut _| notify::settle(&db.conn(), a, later, true).unwrap();
+    assert_eq!(settle(&mut later), [code]);
+    assert!(settle(&mut later).is_empty());
+    // And so does someone put on the list meanwhile.
+    choose(&db, a, NotifyAbout::People);
+    let mut later = plan(&db, a, &[code]).later;
+    list(&db, STRANGER);
+    assert_eq!(settle(&mut later), [code]);
+}
+
+#[test]
+fn someone_taken_off_the_list_during_the_wait_still_notifies_for_a_code() {
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "a");
+    choose(&db, a, NotifyAbout::People);
+    list(&db, MAYA);
+    let m = code_arrives(&db, a, "m1", MAYA, NO_CODE_YET);
+    let mut later = plan(&db, a, &[m]).later;
+    notify_people::remove(&db.conn(), MAYA).unwrap();
+    let settle = |later: &mut _| notify::settle(&db.conn(), a, later, true).unwrap();
+    assert!(settle(&mut later).is_empty());
+    body_read(&db, m, CODE);
+    assert_eq!(settle(&mut later), [m]);
+    assert!(settle(&mut later).is_empty(), "told once");
+}
+
+/// One code isn't kept waiting by another email's slow download, and the
+/// banners that go either way still wait to go together.
+#[test]
+fn a_code_shows_as_soon_as_its_own_body_is_read() {
+    let db = Db::open_in_memory().unwrap();
+    let a = add_account(&db, "a");
+    choose(&db, a, NotifyAbout::People);
+    list(&db, MAYA);
+    let code = code_arrives(&db, a, "m1", STRANGER, NO_CODE_YET);
+    let slow = code_arrives(&db, a, "m2", STRANGER, NO_CODE_YET);
+    let maya = code_arrives(&db, a, "m3", MAYA, NO_CODE_YET);
+    let mut later = plan(&db, a, &[code, slow, maya]).later;
+    let settle = |later: &mut _, time_up| notify::settle(&db.conn(), a, later, time_up).unwrap();
+    body_read(&db, code, CODE);
+    assert_eq!(settle(&mut later, false), [code]);
+    assert_eq!(settle(&mut later, true), [maya]);
+    body_read(&db, slow, CODE);
+    assert_eq!(settle(&mut later, false), [slow]);
+    assert!(later.is_empty());
 }
 
 #[test]

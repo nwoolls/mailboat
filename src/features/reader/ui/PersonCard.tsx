@@ -288,10 +288,11 @@ function NotifyBell({ accountId, person }: { accountId: AccountId; person: Addre
   const wrote = useWroteTo(person.email, shown && people?.writtenTo === true).data;
   const save = useChangeNotifyPeople();
   if (!shown) return null;
-  const listed = people?.people.some((p) => sameEmail(p.email, person.email)) ?? false;
-  const known = people !== undefined && (!people.writtenTo || wrote !== undefined);
-  const bell = notifyBell(listed, people?.writtenTo === true && wrote === true);
-  const fixed = !known || bell.fixed;
+  // Its place only until it's known, or it would show as off for a moment.
+  if (!people || (people.writtenTo && wrote === undefined))
+    return <span className="h-8 w-8 shrink-0" />;
+  const listed = people.people.some((p) => sameEmail(p.email, person.email));
+  const { fixed, ...bell } = notifyBell(listed, people.writtenTo && wrote === true);
   return (
     <button
       type="button"

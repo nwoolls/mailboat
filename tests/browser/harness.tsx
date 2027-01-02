@@ -198,6 +198,7 @@ import {
 } from "./demoMail";
 import trackers from "./fixtures/trackers.json";
 import imageSizes from "./fixtures/image-sizes.json";
+import { sameEmail } from "../../src/features/compose/model/addresses";
 import { NOTICES } from "./notices";
 
 // Demo mode's made-up mail (`demo/mail.json`): Maya's "Lisbon in May?",
@@ -1770,12 +1771,12 @@ const answer = (cmd: string, args: unknown): unknown => {
       return notifyPeople;
     case "notify_people_add": {
       const { person } = args as { person: { name: string | null; email: string } };
-      const others = notifyPeople.people.filter((p) => p.email !== person.email);
+      const others = notifyPeople.people.filter((p) => !sameEmail(p.email, person.email));
       return (notifyPeople = { ...notifyPeople, people: [...others, person] });
     }
     case "notify_people_remove": {
       const { email } = args as { email: string };
-      const people = notifyPeople.people.filter((p) => p.email !== email);
+      const people = notifyPeople.people.filter((p) => !sameEmail(p.email, email));
       return (notifyPeople = { ...notifyPeople, people });
     }
     case "notify_people_set_written_to":

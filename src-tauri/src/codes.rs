@@ -1,7 +1,7 @@
 //! Sign-in codes in new mail, for the window's top-right notice
 //! (`mail_core::mail::codes` finds them).
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use mail_core::db::Db;
@@ -27,15 +27,15 @@ const BODY_WAIT: Duration = Duration::from_secs(10);
 /// once those `found`, and after downloading the body those in `needs_body`,
 /// whose subject says there's a code but whose snippet doesn't show it.
 ///
-/// Calls `when_read` once the bodies are read, so a banner can show the code
-/// rather than the snippet's start. When that takes longer than `BODY_WAIT`,
-/// it's called then too, for the banners that don't need the code.
+/// Calls `when_read` so banners can show the code rather than the snippet's
+/// start: with false after each body, for a banner that only waited for that
+/// one, and with true once all are read and when `BODY_WAIT` runs out.
 pub fn arrived(
     app: &AppHandle,
     db: &Arc<Db>,
     found: Vec<ArrivedCode>,
     needs_body: Vec<MessageId>,
-    mut when_read: impl FnMut() + Send + 'static,
+    when_read: impl FnMut(bool) + Send + 'static,
 ) {
     for code in found {
         let _ = SignInCodeEvent(code).emit(app);
@@ -45,18 +45,26 @@ pub fn arrived(
     }
     let (app, db) = (app.clone(), db.clone());
     tauri::async_runtime::spawn(async move {
-        let mut reading = std::pin::pin!(read_bodies(&app, &db, needs_body));
+        // Never called by two at once: both are in this one task.
+        let when_read = Mutex::new(when_read);
+        let call = |time_up| (when_read.lock().unwrap())(time_up);
+        let mut reading = std::pin::pin!(read_bodies(&app, &db, needs_body, || call(false)));
         // The download carries on past `BODY_WAIT`: the window's notice still
         // gets the code, and so does a banner only a code is shown for.
         if tokio::time::timeout(BODY_WAIT, &mut reading).await.is_err() {
-            when_read();
+            call(true);
             reading.await;
         }
-        when_read();
+        call(true);
     });
 }
 
-async fn read_bodies(app: &AppHandle, db: &Arc<Db>, needs_body: Vec<MessageId>) {
+async fn read_bodies(
+    app: &AppHandle,
+    db: &Arc<Db>,
+    needs_body: Vec<MessageId>,
+    after_each: impl Fn(),
+) {
     let Some(state) = app.try_state::<AppState>() else {
         return;
     };
@@ -83,5 +91,6 @@ async fn read_bodies(app: &AppHandle, db: &Arc<Db>, needs_body: Vec<MessageId>) 
                 let _ = SignInCodeEvent(code).emit(app);
             }
         }
+        after_each();
     }
 }

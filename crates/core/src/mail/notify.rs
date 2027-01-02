@@ -132,25 +132,34 @@ pub fn plan(
     })
 }
 
-/// Which of what was waiting shows now, by the settings as they are now. The
-/// first time it's every email that notifies either way, body or not; an
-/// email that needs a code and whose body isn't here yet stays in `later`,
-/// for when it is.
-pub fn settle(conn: &Connection, account: AccountId, later: &mut Later) -> Result<Vec<MessageId>> {
-    let Later { held, if_code } = std::mem::take(later);
-    let ids: Vec<MessageId> = held.iter().chain(&if_code).copied().collect();
+/// Which of what was waiting shows now, by the settings as they are now:
+/// each email that needed a code and turned out to hold one and, once
+/// `time_up` (the wait is over, or every body is read), all that notify
+/// without one. So adding or removing its sender during the wait counts. What
+/// doesn't notify and isn't read yet stays in `later`, as its body may still
+/// hold a code.
+pub fn settle(
+    conn: &Connection,
+    account: AccountId,
+    later: &mut Later,
+    time_up: bool,
+) -> Result<Vec<MessageId>> {
+    let held: &[MessageId] = if time_up { &later.held } else { &[] };
+    let ids: Vec<MessageId> = held.iter().chain(&later.if_code).copied().collect();
     let (found, needs_body) = super::codes::in_messages(conn, &ids)?;
     let with_code: Vec<MessageId> = found.iter().map(|c| c.message_id).collect();
-    let wanted = wanted(conn, account, &ids, &ids, &with_code)?;
-    later.if_code = if_code
-        .iter()
-        .copied()
-        .filter(|m| needs_body.contains(m))
-        .collect();
-    Ok(wanted
+    let ready: Vec<MessageId> = wanted(conn, account, &ids, &ids, &with_code)?
         .into_iter()
-        .filter(|m| held.contains(m) || with_code.contains(m))
-        .collect())
+        .filter(|m| time_up || with_code.contains(m))
+        .collect();
+    later.if_code = ids
+        .into_iter()
+        .filter(|m| needs_body.contains(m) && !ready.contains(m))
+        .collect();
+    if time_up {
+        later.held.clear();
+    }
+    Ok(ready)
 }
 
 /// Which of the account's new mail notifies, by the switches (`allowed`) and
