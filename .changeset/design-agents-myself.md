@@ -1,4 +1,4 @@
 ---
 ---
 
-Instructions for agents: ask independent agents for design input without handing the prompt over.
+Instructions for agents: run the agents that give design input through the command-line tools when they are installed.

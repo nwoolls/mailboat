@@ -46,21 +46,23 @@ How the owner and the working agent use it:
 ## Running the agents yourself
 
 The working agent runs them through the `codex` and `grok` command-line tools
-when they are installed, as it does reviewers (owner, 2027-01-02). The first
+when they are installed, the same way it runs reviewers (owner, 2027-01-02). The first
 round on a question needs no OK: the working agent tells the owner what it is
 asking, how many agents it is running, which models and why. A retry or
 another round needs an OK.
 
 Choose the models as `docs/REVIEW-PROMPT.md` → Running the reviewers yourself
-says: Grok and Codex at medium effort for two, and Codex at high effort only
-when the decision needs it.
+says. Two agents are Grok, and Codex at medium effort. One is either of them.
+Use Codex at high effort only when the decision needs it.
 
 1. Make one detached copy of the code at the commit the prompt names
    (`git worktree add --detach /private/tmp/design-<topic> <commit>`). Both
    agents can share it, since they only read.
 2. Save the filled-in prompt outside the repository, with that copy as its
    `<path>`. Add to its rules that the agent must not make or remove worktrees
-   or start other agents.
+   or start other agents. Grok can't search the web with the command below, so
+   also ask for every fact about an outside service that the agent couldn't
+   check.
 3. Run the agents in the background, from inside the copy:
 
    ```sh
@@ -74,8 +76,7 @@ when the decision needs it.
      --disable-web-search --output-format json > <answer>.json
    ```
 
-   Keep both sandboxes on. Grok has no web access this way, so the prompt has
-   it name any fact it couldn't check.
+   Keep both sandboxes on.
 4. Check the answers and bring the owner one recommendation, as above. Say
    where the full answers are saved.
 5. Remove the copy you made.

@@ -419,7 +419,8 @@ yourself (owner, 2027-01-02), following `docs/DESIGN-PROMPT.md` → Running the
 agents yourself. The first round on a question needs no OK: tell the owner
 what you're asking, how many agents you're running, which models and why. Ask
 before a retry or another round. Without the tools, hand the prompt over as
-one code block the owner can copy as it is, and wait for the answers.
+one code block the owner can copy as it is, recommend a number of agents (the
+owner decides), and wait for the answers.
 
 Ask when one of these holds:
 
