@@ -1,14 +1,12 @@
 import { useEffect } from "react";
 import { commands } from "../platform/tauri/bindings";
 import { IS_TAURI } from "../platform/tauri/ipc";
-import { followPageSettings } from "../shared/lib/pageSettings";
 import { watchPageSelection } from "../shared/lib/pageSelection";
 import { IS_MAC } from "../shared/lib/platform";
 
 /** What every window of the app does, the main one and a conversation's own. */
 export function usePageBasics() {
   useIgnoreStrayDrops();
-  useEffect(followPageSettings, []);
   // The right-click menu's "Translate selection" (macOS) is offered only
   // over text selected in an email: Rust can't tell which frame WebKit's
   // selection is in, so the page says whether it has one of its own.

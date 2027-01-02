@@ -23,7 +23,7 @@ vi.mock("../../platform/tauri/bindings", () => ({
 }));
 vi.mock("../../platform/tauri/thisWindow", () => ({ windowLabel: () => "main" }));
 
-const { useMailEvents } = await import("./queries");
+const { keys, useMailEvents } = await import("./queries");
 
 afterEach(cleanup);
 
@@ -53,6 +53,7 @@ describe("useMailEvents", () => {
   it("reads the settings again when another window changed them", () => {
     const qc = new QueryClient();
     qc.setQueryData(["appSettings"], {});
+    qc.setQueryData(keys.notifyPeople, {});
     render(
       <QueryClientProvider client={qc}>
         <Listen />
@@ -64,6 +65,7 @@ describe("useMailEvents", () => {
     expect(qc.getQueryState(["appSettings"])?.isInvalidated).toBe(false);
     send({ payload: { window: "conversation-4" } });
     expect(qc.getQueryState(["appSettings"])?.isInvalidated).toBe(true);
+    expect(qc.getQueryState(keys.notifyPeople)?.isInvalidated).toBe(true);
   });
 
   // Code review R9-02: when mail changed, the screen kept its own copy of a

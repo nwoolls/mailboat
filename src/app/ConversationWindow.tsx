@@ -26,7 +26,7 @@ import { toThisWindow } from "../platform/tauri/thisWindow";
 import { isEditable } from "../shared/lib/editable";
 import { accelMatches, imeKey, IS_MAC } from "../shared/lib/platform";
 import {
-  keys,
+  readAgainWhenIdle,
   useAccounts,
   useAiStatus,
   useAppSettings,
@@ -65,11 +65,11 @@ export function ConversationWindow({ threadId }: { threadId: ThreadId }) {
   // An account removed or turned off takes its conversations with it.
   useEffect(() => {
     if (!IS_TAURI) return;
-    const unlisten = events.accountsChangedEvent.listen(
-      () => void qc.invalidateQueries({ queryKey: keys.thread(threadId) }),
-    );
+    const unlisten = events.accountsChangedEvent.listen(() => readAgainWhenIdle(qc));
+    // One removed just before this listened would be missed.
+    void unlisten.then(() => readAgainWhenIdle(qc));
     return () => void unlisten.then((fn) => fn());
-  }, [qc, threadId]);
+  }, [qc]);
 
   // Counts the ⌘F presses while Find is open (`FindBar`); 0 while closed.
   const [finding, setFinding] = useState(0);
@@ -215,8 +215,9 @@ export function ConversationWindow({ threadId }: { threadId: ThreadId }) {
               onFindClose={() => setFinding(0)}
               renderFooter={(d) => {
                 const last = newestToAnswer(d.messages);
-                // Saved as it's typed, so it shows here soon after it's
-                // started there, and Reply goes on with it.
+                // A reply being written there is saved as it's typed, so it
+                // shows here soon after; Reply goes on with it, or with one
+                // left unfinished.
                 if (last && d.messages.some((m) => m.draft))
                   return <ReplyElsewhere onShow={() => runId("reply")} />;
                 return last ? (
@@ -275,7 +276,7 @@ function toMainWindow(command: string, aboutConversation: boolean) {
 function ReplyElsewhere({ onShow }: { onShow: () => void }) {
   return (
     <PinnedFoot className="flex items-center gap-2 px-1 py-2.5 text-xs text-content/50">
-      Your reply is in the main window.
+      A draft is saved in this conversation.
       <button
         type="button"
         onClick={onShow}

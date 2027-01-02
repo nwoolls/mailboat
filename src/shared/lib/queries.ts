@@ -1758,6 +1758,7 @@ export function useMailEvents() {
       events.settingsChangedEvent.listen(({ payload }) => {
         if (payload.window === windowLabel()) return;
         void qc.invalidateQueries({ queryKey: keys.appSettings });
+        void qc.invalidateQueries({ queryKey: keys.notifyPeople });
         void refreshImageRules(qc);
       }),
       events.identitiesChangedEvent.listen(() => {

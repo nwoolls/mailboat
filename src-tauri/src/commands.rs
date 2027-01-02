@@ -2677,25 +2677,40 @@ pub fn notify_people_get(state: State<'_, AppState>) -> CmdResult<NotifyPeople> 
 /// Adds someone to them.
 #[tauri::command]
 #[specta::specta]
-pub fn notify_people_add(state: State<'_, AppState>, person: Address) -> CmdResult<NotifyPeople> {
-    Ok(notify_people::add(&state.db.conn(), &person)?)
+pub fn notify_people_add(
+    window: tauri::WebviewWindow,
+    state: State<'_, AppState>,
+    person: Address,
+) -> CmdResult<NotifyPeople> {
+    let people = notify_people::add(&state.db.conn(), &person)?;
+    settings_changed(&window);
+    Ok(people)
 }
 
 /// Takes someone off.
 #[tauri::command]
 #[specta::specta]
-pub fn notify_people_remove(state: State<'_, AppState>, email: String) -> CmdResult<NotifyPeople> {
-    Ok(notify_people::remove(&state.db.conn(), &email)?)
+pub fn notify_people_remove(
+    window: tauri::WebviewWindow,
+    state: State<'_, AppState>,
+    email: String,
+) -> CmdResult<NotifyPeople> {
+    let people = notify_people::remove(&state.db.conn(), &email)?;
+    settings_changed(&window);
+    Ok(people)
 }
 
 /// Whether everyone you've written to notifies too.
 #[tauri::command]
 #[specta::specta]
 pub fn notify_people_set_written_to(
+    window: tauri::WebviewWindow,
     state: State<'_, AppState>,
     on: bool,
 ) -> CmdResult<NotifyPeople> {
-    Ok(notify_people::set_written_to(&state.db.conn(), on)?)
+    let people = notify_people::set_written_to(&state.db.conn(), on)?;
+    settings_changed(&window);
+    Ok(people)
 }
 
 /// Whether you've written to this address, from any account.

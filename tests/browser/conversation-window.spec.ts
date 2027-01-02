@@ -10,6 +10,8 @@ type Harness = {
   __windowCommands?: [string, Record<string, unknown>][];
   __emit: (event: string, payload: unknown) => Promise<void>;
   __goneThreads?: number[];
+  __holdThreads?: boolean;
+  __releaseThreads?: () => void;
   __newReply?: boolean;
   __savedReply?: boolean;
 };
@@ -96,6 +98,20 @@ test("says so when the conversation is gone, and can be closed", async ({ page }
   await expect.poll(() => asked(page, "conversation_window_close")).toHaveLength(1);
 });
 
+// The answer on its way was read before the account went.
+test("an account removed while the conversation is loading is noticed", async ({ page }) => {
+  await page.addInitScript(() => void ((window as unknown as Harness).__holdThreads = true));
+  await page.goto("/tests/browser/harness.html?mode=window");
+  await page.waitForFunction(() => !!(window as unknown as Harness).__releaseThreads);
+  await emit(page, "accounts-changed-event", null);
+  await page.evaluate(() => {
+    const w = window as unknown as Harness;
+    w.__releaseThreads!();
+    w.__goneThreads = Array.from({ length: 100 }, (_, i) => i);
+  });
+  await expect(page.getByText("This conversation is no longer here.")).toBeVisible();
+});
+
 test("replies and the rest go to the main window", async ({ page }) => {
   await openWindow(page);
   await page.getByRole("button", { name: "Reply", exact: true }).click();
@@ -124,7 +140,7 @@ test("a reply started in the main window shows, until it's gone", async ({ page 
     page.evaluate((v) => void ((window as unknown as Harness).__savedReply = v), on);
   await savedReply(true);
   await emit(page, "mail-changed-event", { accountId: 1, draftsOnly: true });
-  await expect(page.getByText("Your reply is in the main window.")).toBeVisible();
+  await expect(page.getByText("A draft is saved in this conversation.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Reply", exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "Show it" }).click();
   await expect
@@ -201,6 +217,21 @@ test.describe("from the main window", () => {
     await page.getByRole("option").first().click();
     await emit(page, "menu-command-event", "openWindow");
     await expect.poll(() => opened(page)).toHaveLength(2);
+  });
+
+  test("Search from its window leaves Settings", async ({ page }) => {
+    await shell(page);
+    const hand = (command: string) =>
+      emit(page, "main-window-command-event", { command, threadId: null });
+    const box = page.locator("#title-search");
+    await hand("settings");
+    await expect(box).toHaveCount(0);
+    await hand("search");
+    await expect(box).toBeFocused();
+    await hand("settings");
+    await expect(box).toHaveCount(0);
+    await hand("searchOptions");
+    await expect(page.getByRole("dialog", { name: "Search options" })).toBeVisible();
   });
 
   test("a reply asked for in its window is written here", async ({ page }) => {

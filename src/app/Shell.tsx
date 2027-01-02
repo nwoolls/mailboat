@@ -2197,9 +2197,12 @@ export function Shell() {
         startNew();
         return;
       case "search":
+        // Settings has the search box's place.
+        setSettings(null);
         focusSearch();
         return;
       case "searchOptions":
+        setSettings(null);
         setSearchOptionsOpen(true);
         return;
       case "sync":

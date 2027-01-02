@@ -3262,6 +3262,7 @@ mockIPC(
         cmd,
         args,
       ]);
+    if (cmd === "page_settings_shared") return {};
     // `window.__asked`: every command asked for, in order, so a test can
     // wait until one has been asked for rather than for a set time.
     ((window as unknown as { __asked?: string[] }).__asked ??= []).push(cmd);
@@ -3607,6 +3608,11 @@ const client = new QueryClient({
   client.invalidateQueries();
 // How many queries are asking the fake Rust side right now.
 (window as unknown as { __fetching: () => number }).__fetching = () => client.isFetching();
+// As the app does before its first paint (src/main.tsx).
+if (windowEvents) {
+  const { followPageSettings } = await import("../../src/shared/lib/pageSettings");
+  await followPageSettings(harnessMode === "window");
+}
 const app = (
   <QueryClientProvider client={client}>
     <Harness account={account as never} identity={identity as never} detail={detail as never} />

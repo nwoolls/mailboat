@@ -105,6 +105,9 @@ pub async fn conversation_window_open(
         }
         Err(e) => return Err(CoreError::Other(format!("open the window: {e}")).into()),
     };
+    // The conversation can have gone, or been given another subject, while
+    // the window was being built.
+    retitle_soon(&app);
     if let Some(beside) = beside {
         let _ = place_after(&window, &beside);
     }
@@ -227,7 +230,8 @@ fn open_now(app: &AppHandle) -> Vec<(ThreadId, WebviewWindow)> {
 }
 
 /// On a thread of its own: a listener runs where its event was sent from,
-/// which may hold the database.
+/// which may hold the database. One at a time, so a subject read earlier
+/// can't replace one read later.
 fn retitle_soon(app: &AppHandle) {
     let open = open_now(app);
     if open.is_empty() {
@@ -238,6 +242,8 @@ fn retitle_soon(app: &AppHandle) {
         let Some(state) = app.try_state::<AppState>() else {
             return;
         };
+        static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+        let _turn = ONE_AT_A_TIME.lock().unwrap();
         for (id, window) in open {
             let title = conversation_window::title(&state.db.conn(), id);
             let title = match title {

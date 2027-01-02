@@ -21,17 +21,21 @@ export function sharePageSetting(key: string, raw: string) {
   if (IS_TAURI) void commands.pageSettingShare(key, raw);
 }
 
-/** Takes on the other windows' changes from now on; returns a function that stops. */
-export function followPageSettings(): () => void {
-  if (!IS_TAURI) return () => {};
-  const unlisten = events.pageSettingEvent.listen(({ payload }) => {
-    if (payload.window !== windowLabel()) takers.get(payload.key)?.(payload.value);
+/**
+ * Takes on the other windows' changes for as long as the page lives.
+ * `catchUp`: also what changed before this window opened. It listens before
+ * it asks, so a change made meanwhile isn't missed, and what it heard is
+ * newer than the answer.
+ */
+export async function followPageSettings(catchUp: boolean): Promise<void> {
+  const heard = new Set<string>();
+  await events.pageSettingEvent.listen(({ payload }) => {
+    if (payload.window === windowLabel()) return;
+    heard.add(payload.key);
+    takers.get(payload.key)?.(payload.value);
   });
-  return () => void unlisten.then((fn) => fn());
-}
-
-/** Takes on what changed before this window opened. Call it before the first paint. */
-export async function catchUpPageSettings(): Promise<void> {
+  if (!catchUp) return;
   const shared = await commands.pageSettingsShared();
-  for (const [key, raw] of Object.entries(shared)) if (raw !== undefined) takers.get(key)?.(raw);
+  for (const [key, raw] of Object.entries(shared))
+    if (raw !== undefined && !heard.has(key)) takers.get(key)?.(raw);
 }

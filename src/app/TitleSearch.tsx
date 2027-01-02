@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { SearchPlacement } from "../features/layout/model/titleSearch";
 import { forget, suggestions } from "../features/search/model/history";
 import { rememberSearch, searchHistory } from "../features/search/ui/history";
@@ -26,10 +26,18 @@ export const SEARCH_INPUT_ID = "title-search";
  */
 export function focusSearch() {
   const box = document.getElementById(SEARCH_INPUT_ID);
-  if (!(box instanceof HTMLInputElement)) return;
+  const placed = box instanceof HTMLInputElement && getComputedStyle(box).visibility !== "hidden";
+  focusOncePlaced = !placed;
+  if (!placed) return;
   box.focus();
   box.select();
 }
+
+/**
+ * Search was asked for while its box couldn't take the focus: it was away
+ * (Settings has its place), or back but not placed yet.
+ */
+let focusOncePlaced = false;
 
 /**
  * Search, centered in the title bar as in VS Code. It searches the view
@@ -75,6 +83,10 @@ export function TitleSearch({
   // Put away by Esc or a pick, until the text changes or focus returns.
   const [dismissed, setDismissed] = useState(false);
   const [active, setActive] = useState(-1);
+  const placed = placement !== null;
+  useEffect(() => {
+    if (placed && focusOncePlaced) focusSearch();
+  }, [placed]);
   const optionsOpen = options?.open ?? false;
   const offered = focused && !dismissed && !optionsOpen ? suggestions(history, value) : [];
   const change = (text: string) => {
