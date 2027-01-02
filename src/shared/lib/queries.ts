@@ -13,6 +13,8 @@ import { useEffect, useState } from "react";
 import { refreshOpenedMessages } from "./refreshMessages";
 import { commands, events } from "../../platform/tauri/bindings";
 import type {
+  Address,
+  NotifyAbout,
   Account,
   AiProvider,
   AccountFilter,
@@ -118,6 +120,8 @@ export const keys = {
   contactPhotos: ["contacts", "photos"] as const,
   contactPhoto: (id: ContactPhotoId) => ["contactPhoto", id] as const,
   templates: ["templates"] as const,
+  notifyPeople: ["notifyPeople"] as const,
+  wroteTo: (email: string) => ["wroteTo", email.toLowerCase()] as const,
   savedSearches: ["savedSearches"] as const,
   // Under the unread counts' key, so whatever refreshes those (new mail,
   // an action) refreshes these too.
@@ -1291,6 +1295,70 @@ export function useSetAccountNotifications() {
     mutationFn: ({ account, on }: { account: AccountId; on: boolean }) =>
       unwrap(commands.accountSetNotifications(account, on)),
     onSuccess: () => void qc.invalidateQueries({ queryKey: keys.accounts }),
+  });
+}
+
+/**
+ * Chooses which of an account's new mail notifies (Settings →
+ * Notifications), or with no account, of every account's.
+ */
+export function useSetNotifyAbout() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ account, about }: { account?: AccountId; about: NotifyAbout }) =>
+      account === undefined
+        ? unwrap(commands.accountsSetNotifyAbout(about))
+        : unwrap(commands.accountSetNotifyAbout(account, about)),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: keys.accounts }),
+  });
+}
+
+/** Back to what notifies by default; the list of people stays. */
+export function useRestoreNotifyAbout() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => unwrap(commands.notifyAboutDefaults()),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: keys.accounts });
+      void qc.invalidateQueries({ queryKey: keys.notifyPeople });
+    },
+  });
+}
+
+/** The people whose mail notifies, for accounts set to People. */
+export function useNotifyPeople(enabled = true) {
+  return useQuery({
+    queryKey: keys.notifyPeople,
+    queryFn: () => unwrap(commands.notifyPeopleGet()),
+    enabled: IS_TAURI && enabled,
+  });
+}
+
+/** Adds or removes someone, or turns "People you've written to" on or off. */
+export type NotifyPeopleChange = { add: Address } | { remove: string } | { writtenTo: boolean };
+
+export function useChangeNotifyPeople() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (change: NotifyPeopleChange) => {
+      if ("add" in change) return unwrap(commands.notifyPeopleAdd(change.add));
+      if ("remove" in change) return unwrap(commands.notifyPeopleRemove(change.remove));
+      return unwrap(commands.notifyPeopleSetWrittenTo(change.writtenTo));
+    },
+    // In order, so the last answer is the last change's.
+    scope: { id: "notifyPeople" },
+    onSuccess: (people) => qc.setQueryData(keys.notifyPeople, people),
+  });
+}
+
+/** Whether you've written to this address, from any account. */
+export function useWroteTo(email: string, enabled: boolean) {
+  return useQuery({
+    queryKey: keys.wroteTo(email),
+    queryFn: () => unwrap(commands.wroteTo(email)),
+    enabled: IS_TAURI && enabled,
+    // Asked each time a card opens: you may have written since.
+    staleTime: 0,
   });
 }
 

@@ -193,10 +193,12 @@ import {
   threadOf,
   inbox,
   inboxByCategory,
+  notifyPeople as demoNotifyPeople,
   templates as demoTemplates,
 } from "./demoMail";
 import trackers from "./fixtures/trackers.json";
 import imageSizes from "./fixtures/image-sizes.json";
+import { sameEmail } from "../../src/features/compose/model/addresses";
 import { NOTICES } from "./notices";
 
 // Demo mode's made-up mail (`demo/mail.json`): Maya's "Lisbon in May?",
@@ -1060,6 +1062,19 @@ const OWN_PICTURE = squarePicture("#e76f51");
 
 /** Accounts whose notifications are off (`account_set_notifications`). */
 const silencedIds = new Set<number>();
+/**
+ * What each account notifies about (`account_set_notify_about`), and the
+ * people who notify. `&notify=people`: the second account is on People, as
+ * in demo mode, with the demo's people listed. (`&notify=1`: every account on
+ * the Inbox, and no one listed.) With `&wrote=maya`, you've written to Maya.
+ */
+const notifyAbout = new Map<number, string>(
+  onboardingParams.get("notify") === "people" ? [[workAccount.id, "people"]] : [],
+);
+let notifyPeople = {
+  writtenTo: true,
+  people: onboardingParams.get("notify") === "people" ? demoNotifyPeople : [],
+};
 /** Accounts left out of All accounts (`account_set_in_all`). */
 const leftOutIds = new Set<number>();
 /** Accounts turned off (`account_set_active`). */
@@ -1080,6 +1095,7 @@ const shellAccounts = () => {
   ).map((a) => ({
     ...a,
     notifications: !silencedIds.has(a.id),
+    notifyAbout: notifyAbout.get(a.id) ?? "inbox",
     inAll: !leftOutIds.has(a.id),
     active: !offIds.has(a.id),
   }));
@@ -1735,6 +1751,41 @@ const answer = (cmd: string, args: unknown): unknown => {
       else silencedIds.add(accountId);
       return shellAccounts().find((a) => a.id === accountId);
     }
+    case "account_set_notify_about": {
+      const { accountId, about } = args as { accountId: number; about: string };
+      record(`account_set_notify_about:${accountId}:${about}`);
+      notifyAbout.set(accountId, about);
+      return shellAccounts().find((a) => a.id === accountId);
+    }
+    case "accounts_set_notify_about":
+      record(`accounts_set_notify_about:${(args as { about: string }).about}`);
+      for (const a of [account, workAccount])
+        notifyAbout.set(a.id, (args as { about: string }).about);
+      return null;
+    case "notify_about_defaults":
+      record("notify_about_defaults");
+      notifyAbout.clear();
+      notifyPeople = { ...notifyPeople, writtenTo: true };
+      return null;
+    case "notify_people_get":
+      return notifyPeople;
+    case "notify_people_add": {
+      const { person } = args as { person: { name: string | null; email: string } };
+      const others = notifyPeople.people.filter((p) => !sameEmail(p.email, person.email));
+      return (notifyPeople = { ...notifyPeople, people: [...others, person] });
+    }
+    case "notify_people_remove": {
+      const { email } = args as { email: string };
+      const people = notifyPeople.people.filter((p) => !sameEmail(p.email, email));
+      return (notifyPeople = { ...notifyPeople, people });
+    }
+    case "notify_people_set_written_to":
+      return (notifyPeople = { ...notifyPeople, writtenTo: (args as { on: boolean }).on });
+    case "wrote_to":
+      return (
+        onboardingParams.get("wrote") === "maya" &&
+        (args as { email: string }).email === "maya@chen.example"
+      );
     case "account_set_in_all": {
       const { accountId, on } = args as { accountId: number; on: boolean };
       record(`account_set_in_all:${accountId}:${on}`);
@@ -2319,11 +2370,13 @@ const answer = (cmd: string, args: unknown): unknown => {
       ).settings;
       nudgesOn = (args as { settings: { nudges?: typeof nudgesOn } }).settings.nudges ?? nudgesOn;
       return null;
+    case "settings_defaults":
+      return settingsDefaults;
     case "settings_get":
       // The Settings pages need every setting: Rust's defaults, kept
       // current by a core test. Elsewhere only what the modes rely on.
       // `&keepRunning`: Windows' "Keep running when the window closes" on.
-      if (settingsMode() || onboardingParams.has("nudges"))
+      if (settingsMode() || onboardingParams.has("nudges") || onboardingParams.has("notify"))
         return {
           ...settingsDefaults,
           taskApp,

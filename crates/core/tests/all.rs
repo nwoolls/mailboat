@@ -30,6 +30,7 @@ mod import;
 mod labels;
 mod mcp;
 mod mute;
+mod notify_about;
 mod nudges;
 mod older;
 mod reactions;

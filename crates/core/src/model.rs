@@ -66,6 +66,8 @@ pub struct Account {
     /// Whether it shows notifications (Settings → Accounts), while they're
     /// on for new mail at all.
     pub notifications: bool,
+    /// Which of its new mail notifies (Settings → Notifications).
+    pub notify_about: NotifyAbout,
     /// Whether its mail is in the folders of All accounts (Settings →
     /// Accounts). Search finds it either way.
     pub in_all: bool,
@@ -73,6 +75,37 @@ pub struct Account {
     /// sign-in and its mail on this computer, but doesn't sync, and shows
     /// nowhere but there.
     pub active: bool,
+}
+
+/// Which of an account's new mail notifies.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum NotifyAbout {
+    /// What arrives in the Inbox (only Primary, with Inbox categories on).
+    #[default]
+    Inbox,
+    /// Anything new except Spam and Trash (mail a rule skipped the Inbox for).
+    AllNew,
+    /// What arrives in the Inbox, in any category, from the people chosen
+    /// (`mail::notify_people`), and sign-in codes from anyone.
+    People,
+}
+
+impl NotifyAbout {
+    /// As saved on the account's row.
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            NotifyAbout::Inbox => "inbox",
+            NotifyAbout::AllNew => "allNew",
+            NotifyAbout::People => "people",
+        }
+    }
+
+    pub(crate) fn parse(saved: &str) -> Option<Self> {
+        [Self::Inbox, Self::AllNew, Self::People]
+            .into_iter()
+            .find(|c| c.as_str() == saved)
+    }
 }
 
 /// Optional Google permissions, by the feature that needs them.

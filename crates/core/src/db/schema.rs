@@ -1027,3 +1027,25 @@ ALTER TABLE email_events ADD COLUMN last_date TEXT NOT NULL DEFAULT '';
 UPDATE email_events SET last_date =
   CASE WHEN ends < starts THEN COALESCE(date(date, '+1 day'), date) ELSE date END;
 "#;
+
+/// Which of an account's new mail notifies (Settings → Notifications →
+/// Notify about), on the account's row, starting as the one choice for all
+/// accounts that the settings held before (`AppSettings::notify_for`). And
+/// the people it can be about, shared by every account: the person's own
+/// list, not Gmail's, so it has no `account_id`. Both are outside the
+/// settings' JSON, which a version that doesn't know them would drop them
+/// from at its next save.
+pub const MIGRATION_V55: &str = r#"
+ALTER TABLE accounts ADD COLUMN notify_about TEXT NOT NULL DEFAULT 'inbox';
+UPDATE accounts SET notify_about = 'allNew'
+WHERE EXISTS (
+  SELECT 1 FROM app_settings
+  WHERE key = 'app'
+    AND CASE WHEN json_valid(value) THEN json_extract(value, '$.notifyFor') END = 'allNew'
+);
+CREATE TABLE IF NOT EXISTS notify_people (
+  email TEXT PRIMARY KEY COLLATE NOCASE,
+  name TEXT,
+  added_at INTEGER NOT NULL
+);
+"#;

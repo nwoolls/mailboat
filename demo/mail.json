@@ -1148,6 +1148,10 @@
       "username": "hello@alexrivera.example"
     }
   ],
+  "notifyPeople": {
+    "accounts": ["alex@northwind.example"],
+    "people": ["priya", "lena"]
+  },
   "savedSearches": [
     { "name": "Travel in Inbox", "query": "in:inbox label:Travel" },
     { "name": "From Maya", "query": "from:maya" },

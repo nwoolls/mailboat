@@ -1,5 +1,6 @@
 //! Events pushed from Rust to the window. Types are exported to TS.
 
+use mail_core::mail::notify;
 use mail_core::model::{AccountId, AccountSyncState};
 use mail_core::sync::{SyncEvents, SyncProgress};
 use serde::{Deserialize, Serialize};
@@ -132,72 +133,37 @@ impl SyncEvents for TauriSyncEvents {
         inbox: &[mail_core::model::MessageId],
         all: &[mail_core::model::MessageId],
     ) {
-        use mail_core::settings::NotifyFor;
-        // Settings → Notifications: on or off, which mail, quiet hours; and
-        // Settings → Accounts: on or off for this account.
-        let settings = {
+        // Which to notify about, by Settings → Notifications and Accounts
+        // (none when that can't be read, or a silenced account could show
+        // one), and the sign-in codes, which go to the window whether or not
+        // notifications are on. One read of the cache for both, so an email
+        // can't be waited for by one and not the other.
+        let (found, needs_body, plan, label) = {
             let conn = self.db.conn();
-            mail_core::settings::load(&conn).unwrap_or_default()
-        };
-        let wanted: Vec<mail_core::model::MessageId> = if notifications_wanted(&self.db, account) {
-            match settings.notify_for {
-                // With Inbox categories on, only Primary, as Gmail's
-                // phone app does (Settings → Viewing).
-                NotifyFor::Inbox => {
-                    let conn = self.db.conn();
-                    mail_core::db::store::in_primary(&conn, inbox, &settings.category_split())
-                        .unwrap_or_else(|_| inbox.to_vec())
-                }
-                NotifyFor::AllNew => all.to_vec(),
-            }
-        } else {
-            Vec::new()
-        };
-        // The account's address, when there's more than one to tell apart.
-        let label = if wanted.is_empty() {
-            None
-        } else {
-            let conn = self.db.conn();
-            let all = mail_core::db::accounts::active(&conn).unwrap_or_default();
-            (all.len() > 1)
-                .then(|| all.into_iter().find(|a| a.id == account).map(|a| a.email))
+            let (found, needs_body) =
+                mail_core::mail::codes::in_messages(&conn, inbox).unwrap_or_default();
+            let with_code: Vec<_> = found.iter().map(|c| c.message_id).collect();
+            let plan = notify::plan(&conn, account, inbox, all, &with_code, &needs_body)
+                .unwrap_or_default();
+            // The account's address, when there's more than one to tell apart.
+            let active = mail_core::db::accounts::active(&conn).unwrap_or_default();
+            let label = (active.len() > 1)
+                .then(|| active.into_iter().find(|a| a.id == account))
                 .flatten()
+                .map(|a| a.email);
+            (found, needs_body, plan, label)
         };
-        // Sign-in codes go to the window whether or not notifications are on.
-        // A message that may hold one in its body is waited for (a few
-        // seconds at most), so its banner can lead with the code: only when
-        // banners show codes (Settings → Notifications → Everything), else
-        // the banner shows at once (review).
-        let leads_with_codes = {
-            let conn = self.db.conn();
-            mail_core::settings::load(&conn)
-                .unwrap_or_default()
-                .notification_content
-                == mail_core::settings::NotificationContent::Everything
-        };
-        let waiting = if inbox.is_empty() {
-            Vec::new()
-        } else {
-            let (app, db, label, wanted) = (
-                self.app.clone(),
-                self.db.clone(),
-                label.clone(),
-                wanted.clone(),
-            );
-            crate::codes::arrived(&self.app, &self.db, inbox, move |read| {
-                // Banners that don't show codes were all shown at once.
-                if !leads_with_codes {
-                    return;
-                }
-                let (_, later) = mail_core::mail::notify::split_for_body(&wanted, read);
-                // The settings may have changed during the wait.
-                if notifications_wanted(&db, account) {
-                    show_notices(&app, &db, account, &later, label.as_deref());
-                }
-            })
-        };
-        let held: &[mail_core::model::MessageId] = if leads_with_codes { &waiting } else { &[] };
-        let (now, _) = mail_core::mail::notify::split_for_body(&wanted, held);
+        let notify::Plan { now, mut later } = plan;
+        let (app, db, waiting_label) = (self.app.clone(), self.db.clone(), label.clone());
+        crate::codes::arrived(&self.app, &self.db, found, needs_body, move |time_up| {
+            if later.is_empty() {
+                return;
+            }
+            // The settings may have changed during the wait.
+            let ready =
+                notify::settle(&db.conn(), account, &mut later, time_up).unwrap_or_default();
+            show_notices(&app, &db, account, &ready, waiting_label.as_deref());
+        });
         show_notices(&self.app, &self.db, account, &now, label.as_deref());
     }
     fn identities_changed(&self, account_id: AccountId) {
@@ -241,13 +207,4 @@ fn show_notices(
             .unwrap_or_default()
     };
     crate::notifications::show(app, notices);
-}
-
-/// Whether the account's new-mail banners are on right now. Not when that
-/// can't be read, or a silenced account could show one.
-fn notifications_wanted(
-    db: &std::sync::Arc<mail_core::db::Db>,
-    account: mail_core::model::AccountId,
-) -> bool {
-    mail_core::mail::notify::allowed(&db.conn(), account).unwrap_or(false)
 }

@@ -10,6 +10,7 @@ pub mod local_hosts;
 pub mod mailto;
 pub mod notify;
 pub mod notify_actions;
+pub mod notify_people;
 pub mod original;
 pub mod prefetch;
 pub mod reaction;

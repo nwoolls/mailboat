@@ -10,6 +10,7 @@ import { unwrap } from "../../../platform/tauri/ipc";
 import { showToast } from "../../../shared/lib/toast";
 import { ConfirmDialog } from "../../../shared/ui/ConfirmDialog";
 import { formatSize } from "../../reader/model/attachments";
+import { NotifyAboutGroup, NotifyAboutRow, NotifyPeopleGroup } from "./NotifyAbout";
 import { restoreWindowDefaults } from "./restoreDefaults";
 import {
   useAppInfo,
@@ -27,6 +28,7 @@ import {
   useMakeDefaultMailApp,
   useOpenAtLogin,
   useSetOpenAtLogin,
+  useRestoreNotifyAbout,
   useSaveAppSettings,
   useAllAccounts,
   useSetAccountColor,
@@ -49,7 +51,6 @@ import type {
   DockBadge,
   EmailColors,
   NotificationContent,
-  NotifyFor,
   RemoteImages,
   Theme,
 } from "../../../platform/tauri/bindings";
@@ -694,6 +695,8 @@ export function NotificationsSection() {
   const save = useSaveAppSettings();
   // As Rust fills in any part not saved yet.
   const quiet = { on: false, start: 22 * 60, end: 7 * 60, ...settings?.quietHours };
+  const accounts = useAccounts().data ?? [];
+  const notifies = settings?.newMailNotifications ?? false;
   const update = (change: Partial<AppSettings>) =>
     settings &&
     save.mutate(
@@ -722,18 +725,7 @@ export function NotificationsSection() {
             }
           />
         </Row>
-        <Row
-          label="Notify about"
-          description="All new mail includes mail that skips the Inbox, but not Spam or Trash."
-        >
-          <Segmented
-            label="Notify about"
-            value={settings?.notifyFor ?? "inbox"}
-            options={NOTIFY_FOR}
-            disabled={!settings || !settings.newMailNotifications}
-            onChange={(notifyFor) => update({ notifyFor })}
-          />
-        </Row>
+        {accounts.length < 2 && <NotifyAboutRow account={accounts[0]} on={notifies} />}
         <Row
           label="Show"
           description="Everything means the sender, the subject and any sign-in code."
@@ -801,6 +793,8 @@ export function NotificationsSection() {
           </Row>
         )}
       </Group>
+      {accounts.length > 1 && <NotifyAboutGroup accounts={accounts} on={notifies} />}
+      {accounts.some((a) => a.notifyAbout === "people") && <NotifyPeopleGroup />}
       {/* On Windows it's the dot on the notification-area icon, which is only
           there while the app keeps running. */}
       {(PLATFORM !== "windows" || settings?.keepRunning) && (
@@ -855,11 +849,6 @@ const NOTIFICATION_CONTENT: { value: NotificationContent; label: string }[] = [
   { value: "everything", label: "Everything" },
   { value: "sender", label: "Sender only" },
   { value: "nothing", label: "Just “New email”" },
-];
-
-const NOTIFY_FOR: { value: NotifyFor; label: string }[] = [
-  { value: "inbox", label: "Inbox" },
-  { value: "allNew", label: "All new mail" },
 ];
 
 const TIME_CLASS =
@@ -1439,10 +1428,12 @@ export function AdvancedSection() {
   const clear = useClearCache();
   const [confirming, setConfirming] = useState(false);
   const save = useSaveAppSettings();
+  const restoreNotifyAbout = useRestoreNotifyAbout();
   const [restoring, setRestoring] = useState(false);
   const restore = () =>
     unwrap(commands.settingsDefaults())
       .then((defaults) => save.mutateAsync(defaults))
+      .then(() => restoreNotifyAbout.mutateAsync())
       .then(() => {
         restoreWindowDefaults();
         setRestoring(false);

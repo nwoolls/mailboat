@@ -5,7 +5,7 @@ use crate::auth::oauth::{
     CALENDAR_SCOPE, CONTACTS_SCOPE, GMAIL_SETTINGS_SCOPE, LEGACY_CALENDAR_SCOPE,
 };
 use crate::error::{CoreError, Result};
-use crate::model::{Account, AccountId, Permission};
+use crate::model::{Account, AccountId, NotifyAbout, Permission};
 
 /// Calm, distinguishable account colors, assigned in order.
 pub const ACCOUNT_COLORS: [&str; 8] = [
@@ -21,7 +21,7 @@ pub struct NewAccount<'a> {
 }
 
 const COLUMNS: &str =
-    "id, email, display_name, avatar_url, color, oauth_client, granted_scopes, writing_style, moving_from IS NOT NULL, notifications, in_all, active";
+    "id, email, display_name, avatar_url, color, oauth_client, granted_scopes, writing_style, moving_from IS NOT NULL, notifications, in_all, active, notify_about";
 
 fn from_row(row: &Row<'_>) -> rusqlite::Result<Account> {
     Ok(Account {
@@ -37,6 +37,9 @@ fn from_row(row: &Row<'_>) -> rusqlite::Result<Account> {
         notifications: row.get(9)?,
         in_all: row.get(10)?,
         active: row.get(11)?,
+        // One this version doesn't know (from a later one) shows as Inbox;
+        // `notify_about` refuses it, so nothing notifies.
+        notify_about: NotifyAbout::parse(&row.get::<_, String>(12)?).unwrap_or_default(),
     })
 }
 
@@ -135,8 +138,8 @@ pub fn upsert(conn: &Connection, new: &NewAccount<'_>) -> Result<Account> {
                 |r| r.get(0),
             )?;
             conn.execute(
-                "INSERT INTO accounts (id, google_sub, email, display_name, avatar_url, color, oauth_client, sort_order, created_at)
-                 VALUES (?9, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                "INSERT INTO accounts (id, google_sub, email, display_name, avatar_url, color, oauth_client, sort_order, created_at, notify_about)
+                 VALUES (?9, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?10)",
                 params![
                     new.google_sub,
                     new.email,
@@ -146,7 +149,8 @@ pub fn upsert(conn: &Connection, new: &NewAccount<'_>) -> Result<Account> {
                     new.oauth_client,
                     sort_order,
                     now_millis(),
-                    id
+                    id,
+                    first_notify_about(conn)?.as_str()
                 ],
             )?;
             conn.execute("INSERT INTO sync_state (account_id) VALUES (?1)", [id])?;
@@ -154,6 +158,22 @@ pub fn upsert(conn: &Connection, new: &NewAccount<'_>) -> Result<Account> {
         }
     };
     get(conn, id)
+}
+
+/// What a new account notifies about: All new mail when every other account
+/// does, else the Inbox. Never People, or it could go quiet unnoticed.
+fn first_notify_about(conn: &Connection) -> Result<NotifyAbout> {
+    let all_new: bool = conn.query_row(
+        "SELECT COUNT(*) > 0 AND COUNT(*) = COUNT(CASE WHEN notify_about = ?1 THEN 1 END)
+         FROM accounts",
+        [NotifyAbout::AllNew.as_str()],
+        |r| r.get(0),
+    )?;
+    Ok(if all_new {
+        NotifyAbout::AllNew
+    } else {
+        NotifyAbout::Inbox
+    })
 }
 
 fn next_color(conn: &Connection) -> Result<String> {
@@ -299,6 +319,40 @@ pub fn set_notifications(conn: &Connection, id: AccountId, on: bool) -> Result<A
         return Err(CoreError::NotFound(format!("account {}", id.0)));
     }
     get(conn, id)
+}
+
+/// Which of an account's new mail notifies. An error for a choice this
+/// version doesn't know, as for one that can't be read.
+pub fn notify_about(conn: &Connection, id: AccountId) -> Result<NotifyAbout> {
+    let saved: Option<String> = conn
+        .query_row(
+            "SELECT notify_about FROM accounts WHERE id = ?1",
+            [id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let saved = saved.ok_or_else(|| CoreError::NotFound(format!("account {}", id.0)))?;
+    NotifyAbout::parse(&saved)
+        .ok_or_else(|| CoreError::Invalid(format!("not a notification choice: {saved}")))
+}
+
+/// Chooses which of an account's new mail notifies.
+pub fn set_notify_about(conn: &Connection, id: AccountId, about: NotifyAbout) -> Result<Account> {
+    let changed = conn.execute(
+        "UPDATE accounts SET notify_about = ?2 WHERE id = ?1",
+        params![id, about.as_str()],
+    )?;
+    if changed == 0 {
+        return Err(CoreError::NotFound(format!("account {}", id.0)));
+    }
+    get(conn, id)
+}
+
+/// The same choice for every account (first-time setup, and Restore default
+/// settings).
+pub fn set_notify_about_all(conn: &Connection, about: NotifyAbout) -> Result<()> {
+    conn.execute("UPDATE accounts SET notify_about = ?1", [about.as_str()])?;
+    Ok(())
 }
 
 /// Shows an account's mail in the folders of All accounts, or leaves it

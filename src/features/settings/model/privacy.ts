@@ -312,7 +312,8 @@ export function staysOnThisComputer(
       title: "Saved summaries and translations",
       text: keep ? "Kept with your mail." : "Kept only until you quit.",
     },
-    // Templates, per-sender image and color choices and removed suggestions
+    // Templates, per-sender image and color choices, removed suggestions and
+    // the people whose mail notifies (`notify_people`)
     // are kept for every account, so removing one keeps them; an account's
     // saved searches, writing style, the lists it left and what its emails
     // say of tasks and events made from them (`email_tasks`,
