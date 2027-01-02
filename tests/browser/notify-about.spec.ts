@@ -121,7 +121,7 @@ async function openCard(page: Page, name: string) {
   const person = page
     .locator("section[data-message-id]")
     .first()
-    .getByRole("button", { name: new RegExp(`^${name} <`) });
+    .getByRole("button", { name: `${name} <` });
   await person.press("Enter");
   const card = page.getByRole("menu", { name });
   await expect(card).toBeVisible();
