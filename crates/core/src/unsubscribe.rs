@@ -1202,6 +1202,7 @@ mod tests {
             missing_permissions: Vec::new(),
             writing_style: String::new(),
             moving: false,
+            notify_about: crate::model::NotifyAbout::Inbox,
             notifications: true,
             in_all: true,
             active: true,

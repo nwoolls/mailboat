@@ -243,8 +243,39 @@ fn seed_for_accounts(
         .collect::<Result<Vec<_>>>()?;
     crate::saved_searches::seed(&conn, &folders)?;
     seed_photos(&conn, data, added)?;
+    seed_notify_people(&conn, data, added)?;
     drop(conn);
     seed_mail_servers(db, added, &data.mail_servers)
+}
+
+/// The demo's people who notify, unless an earlier run already added them.
+fn seed_notify_people(
+    conn: &rusqlite::Connection,
+    data: &DemoData,
+    added: &[(crate::model::AccountId, String)],
+) -> Result<()> {
+    use crate::mail::notify_people;
+    use crate::model::{Address, NotifyAbout};
+
+    if !notify_people::get(conn)?.people.is_empty() {
+        return Ok(());
+    }
+    for key in &data.notify_people.people {
+        let person = data.people.get(key).ok_or_else(|| {
+            crate::CoreError::Config(format!("No demo person {key} to notify about"))
+        })?;
+        let person = Address {
+            name: Some(person.name.clone()),
+            email: person.email.clone(),
+        };
+        notify_people::add(conn, &person)?;
+    }
+    for (id, email) in added {
+        if data.notify_people.accounts.contains(email) {
+            crate::db::accounts::set_notify_about(conn, *id, NotifyAbout::People)?;
+        }
+    }
+    Ok(())
 }
 
 /// Made-up contact photos (`demo/photos`: drawn avatars, CC0, see its

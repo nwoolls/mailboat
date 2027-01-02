@@ -630,6 +630,25 @@ export const commands = {
 	/**  Turns an account's notifications on or off (Settings → Accounts). */
 	accountSetNotifications: (accountId: AccountId, on: boolean) => typedError<Account, AppError>(__TAURI_INVOKE("account_set_notifications", { accountId, on })),
 	/**
+	 *  Chooses which of an account's new mail notifies (Settings →
+	 *  Notifications).
+	 */
+	accountSetNotifyAbout: (accountId: AccountId, about: NotifyAbout) => typedError<Account, AppError>(__TAURI_INVOKE("account_set_notify_about", { accountId, about })),
+	/**  The same choice for every account there is (first-time setup). */
+	accountsSetNotifyAbout: (about: NotifyAbout) => typedError<null, AppError>(__TAURI_INVOKE("accounts_set_notify_about", { about })),
+	/**  Back to what notifies by default, for "Restore default settings". */
+	notifyAboutDefaults: () => typedError<null, AppError>(__TAURI_INVOKE("notify_about_defaults")),
+	/**  The people whose mail notifies, for accounts set to People. */
+	notifyPeopleGet: () => typedError<NotifyPeople, AppError>(__TAURI_INVOKE("notify_people_get")),
+	/**  Adds someone to them. */
+	notifyPeopleAdd: (person: Address) => typedError<NotifyPeople, AppError>(__TAURI_INVOKE("notify_people_add", { person })),
+	/**  Takes someone off. */
+	notifyPeopleRemove: (email: string) => typedError<NotifyPeople, AppError>(__TAURI_INVOKE("notify_people_remove", { email })),
+	/**  Whether everyone you've written to notifies too. */
+	notifyPeopleSetWrittenTo: (on: boolean) => typedError<NotifyPeople, AppError>(__TAURI_INVOKE("notify_people_set_written_to", { on })),
+	/**  Whether you've written to this address, from any account. */
+	wroteTo: (email: string) => typedError<boolean, AppError>(__TAURI_INVOKE("wrote_to", { email })),
+	/**
 	 *  Shows an account's mail in All accounts, or leaves it out (Settings →
 	 *  Accounts).
 	 */
@@ -1095,6 +1114,8 @@ export type Account = {
 	 *  on for new mail at all.
 	 */
 	notifications: boolean,
+	/**  Which of its new mail notifies (Settings → Notifications). */
+	notifyAbout: NotifyAbout,
 	/**
 	 *  Whether its mail is in the folders of All accounts (Settings →
 	 *  Accounts). Search finds it either way.
@@ -1238,7 +1259,11 @@ export type AppSettings = AppSettings_Serialize | AppSettings_Deserialize;
 export type AppSettings_Deserialize = {
 	/**  Show a macOS notification when new mail arrives in an Inbox. */
 	newMailNotifications?: boolean,
-	/**  Which new mail notifies. */
+	/**
+	 *  Not used any more: each account has its own (`accounts::notify_about`,
+	 *  which started from this). Kept as it was for an older version that
+	 *  someone goes back to.
+	 */
 	notifyFor?: NotifyFor,
 	/**  What a notification shows. */
 	notificationContent?: NotificationContent,
@@ -1314,7 +1339,11 @@ export type AppSettings_Deserialize = {
 export type AppSettings_Serialize = {
 	/**  Show a macOS notification when new mail arrives in an Inbox. */
 	newMailNotifications: boolean,
-	/**  Which new mail notifies. */
+	/**
+	 *  Not used any more: each account has its own (`accounts::notify_about`,
+	 *  which started from this). Kept as it was for an older version that
+	 *  someone goes back to.
+	 */
 	notifyFor: NotifyFor,
 	/**  What a notification shows. */
 	notificationContent: NotificationContent,
@@ -2536,11 +2565,32 @@ export type NotificationOpened = {
  */
 export type NotificationOpenedEvent = null;
 
+/**  Which of an account's new mail notifies. */
+export type NotifyAbout = 
+/**  What arrives in the Inbox (only Primary, with Inbox categories on). */
+"inbox" | 
+/**  Anything new except Spam and Trash (mail a rule skipped the Inbox for). */
+"allNew" | 
 /**
- *  Which new mail notifies: what arrives in an Inbox (the default), or
- *  anything new except Spam and Trash (mail a rule skipped the Inbox for).
+ *  What arrives in the Inbox, in any category, from the people chosen
+ *  (`mail::notify_people`), and sign-in codes from anyone.
+ */
+"people";
+
+/**
+ *  Which new mail notified in every account, before each account had its own
+ *  choice (`model::NotifyAbout`). Never add a value: an older version would
+ *  fail to read it, and take every setting back to its default.
  */
 export type NotifyFor = "inbox" | "allNew";
+
+/**  What the People section shows. */
+export type NotifyPeople = {
+	/**  Whether people written to, from any account, notify too. */
+	writtenTo: boolean,
+	/**  By name, then address. */
+	people: Address[],
+};
 
 /**  Why a conversation is in To Reply or Waiting. */
 export type Nudge = {

@@ -119,6 +119,9 @@ Newer features to try in the demo:
   at Casa Azul" has one over several days: with AI on for tasks and events,
   the form opens with May 16 to May 23. From mid-May to mid-November that is
   too far off for the app to be sure of the year, so choose the days yourself.
+- **Notify about people.** In Settings → Notifications, the work account is
+  on People, with Priya and Lena listed. Open "Fernhill rebrand: round 2
+  feedback" and point at a name to see the bell on the person's card.
 - **The notification area (Windows).** Turn on Settings → General → "Keep
   running when the window closes". The icon appears, with a dot by the choice
   in Settings → Notifications → "Unread dot". Closing the window hides it, and

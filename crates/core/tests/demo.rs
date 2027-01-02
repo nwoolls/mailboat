@@ -571,6 +571,22 @@ async fn prepare_adds_the_accounts_synced_with_their_summaries() {
     assert!(folders.iter().any(|f| f.account.is_some()));
     assert!(folders.iter().any(|f| !f.local));
 
+    // The work account notifies only about a few people, who are listed.
+    let about: Vec<NotifyAbout> = accounts::list(&db.conn())
+        .unwrap()
+        .iter()
+        .map(|a| a.notify_about)
+        .collect();
+    assert_eq!(about, [NotifyAbout::Inbox, NotifyAbout::People]);
+    let people = mail_core::mail::notify_people::get(&db.conn()).unwrap();
+    let names: Vec<_> = people
+        .people
+        .iter()
+        .filter_map(|p| p.name.as_deref())
+        .collect();
+    assert_eq!(names, ["Lena Fischer", "Priya Raman"]);
+    assert!(people.written_to);
+
     // Preparing again kept the same addresses with their own mail server.
     let again: Vec<i64> = mail_core::smtp::list(&db.conn())
         .unwrap()

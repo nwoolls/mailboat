@@ -18,10 +18,11 @@ use mail_core::db::{accounts, erase, now_millis, query, store};
 use mail_core::mail::images::{self, ImagePolicy};
 use mail_core::mail::invite::Answer;
 use mail_core::mail::mailto::Mailto;
+use mail_core::mail::notify_people::{self, NotifyPeople};
 use mail_core::mail::{self, prefetch, SafeMessage};
 use mail_core::model::{
     Account, AccountFilter, AccountId, AccountSyncState, Address, Attachment, AttachmentId,
-    DraftId, KeptDraftId, Label, LabelId, LabelUnread, ListQuery, MailView, MessageId,
+    DraftId, KeptDraftId, Label, LabelId, LabelUnread, ListQuery, MailView, MessageId, NotifyAbout,
     SavedSearchId, TemplateId, ThreadDetail, ThreadId, ThreadPage, ThreadSummary,
 };
 use mail_core::nudges;
@@ -2617,6 +2618,77 @@ pub fn account_set_notifications(
     )?)
 }
 
+/// Chooses which of an account's new mail notifies (Settings →
+/// Notifications).
+#[tauri::command]
+#[specta::specta]
+pub fn account_set_notify_about(
+    state: State<'_, AppState>,
+    account_id: AccountId,
+    about: NotifyAbout,
+) -> CmdResult<Account> {
+    Ok(accounts::set_notify_about(
+        &state.db.conn(),
+        account_id,
+        about,
+    )?)
+}
+
+/// The same choice for every account there is (first-time setup).
+#[tauri::command]
+#[specta::specta]
+pub fn accounts_set_notify_about(state: State<'_, AppState>, about: NotifyAbout) -> CmdResult<()> {
+    Ok(accounts::set_notify_about_all(&state.db.conn(), about)?)
+}
+
+/// Back to what notifies by default, for "Restore default settings".
+#[tauri::command]
+#[specta::specta]
+pub fn notify_about_defaults(state: State<'_, AppState>) -> CmdResult<()> {
+    Ok(notify_people::restore_defaults(&state.db.conn())?)
+}
+
+/// The people whose mail notifies, for accounts set to People.
+#[tauri::command]
+#[specta::specta]
+pub fn notify_people_get(state: State<'_, AppState>) -> CmdResult<NotifyPeople> {
+    Ok(notify_people::get(&state.db.conn())?)
+}
+
+/// Adds someone to them.
+#[tauri::command]
+#[specta::specta]
+pub fn notify_people_add(state: State<'_, AppState>, person: Address) -> CmdResult<NotifyPeople> {
+    Ok(notify_people::add(&state.db.conn(), &person)?)
+}
+
+/// Takes someone off.
+#[tauri::command]
+#[specta::specta]
+pub fn notify_people_remove(state: State<'_, AppState>, email: String) -> CmdResult<NotifyPeople> {
+    Ok(notify_people::remove(&state.db.conn(), &email)?)
+}
+
+/// Whether everyone you've written to notifies too.
+#[tauri::command]
+#[specta::specta]
+pub fn notify_people_set_written_to(
+    state: State<'_, AppState>,
+    on: bool,
+) -> CmdResult<NotifyPeople> {
+    Ok(notify_people::set_written_to(&state.db.conn(), on)?)
+}
+
+/// Whether you've written to this address, from any account.
+#[tauri::command]
+#[specta::specta]
+pub fn wrote_to(state: State<'_, AppState>, email: String) -> CmdResult<bool> {
+    Ok(mail_core::compose::contacts::wrote_to(
+        &state.db.conn(),
+        &email,
+    )?)
+}
+
 /// Shows an account's mail in All accounts, or leaves it out (Settings →
 /// Accounts).
 #[tauri::command]
@@ -3108,6 +3180,7 @@ mod tests {
             missing_permissions: Vec::new(),
             writing_style: String::new(),
             moving: false,
+            notify_about: NotifyAbout::Inbox,
             notifications: true,
             in_all: true,
             active: true,

@@ -3,10 +3,10 @@
 
 use rusqlite::{params, Connection, OptionalExtension};
 
-use crate::db::accounts;
+use crate::db::{accounts, store};
 use crate::error::Result;
-use crate::model::{AccountId, MessageId, SyncStatus, ThreadId};
-use crate::settings::NotificationContent;
+use crate::model::{AccountId, MessageId, NotifyAbout, SyncStatus, ThreadId};
+use crate::settings::{self, NotificationContent};
 
 /// The conversation a notification is about, by Google's own IDs. A
 /// notification can stay on screen longer than the cache it came from (after
@@ -72,6 +72,113 @@ pub fn split_for_body(
         return (wanted.to_vec(), Vec::new());
     }
     wanted.iter().partition(|m| !waiting.contains(m))
+}
+
+/// What to do about an account's new mail.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Plan {
+    /// Shown at once.
+    pub now: Vec<MessageId>,
+    /// Waiting for their bodies (`settle`).
+    pub later: Later,
+}
+
+/// New mail whose body has to be downloaded before its notification.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Later {
+    /// Notifies either way; the body may hold a code to lead with.
+    held: Vec<MessageId>,
+    /// Notifies only if its body holds a code: an account on People, and a
+    /// sender who isn't one of them.
+    if_code: Vec<MessageId>,
+}
+
+impl Later {
+    pub fn is_empty(&self) -> bool {
+        self.held.is_empty() && self.if_code.is_empty()
+    }
+}
+
+/// Which of an account's new mail notifies, and when. `inbox` is what came
+/// to the Inbox, `all` that and what skipped it; `with_code` and `needs_body`
+/// are what `codes::in_messages` found in `inbox`. An error means it couldn't
+/// be told, and nothing is shown.
+pub fn plan(
+    conn: &Connection,
+    account: AccountId,
+    inbox: &[MessageId],
+    all: &[MessageId],
+    with_code: &[MessageId],
+    needs_body: &[MessageId],
+) -> Result<Plan> {
+    let wanted = wanted(conn, account, inbox, all, with_code)?;
+    // A banner that doesn't show codes has nothing to wait for.
+    let leads_with_codes =
+        settings::load(conn)?.notification_content == NotificationContent::Everything;
+    let waiting = if leads_with_codes { needs_body } else { &[] };
+    let (now, held) = split_for_body(&wanted, waiting);
+    // Whoever sent it, a code notifies, whatever "Show" says.
+    let if_code = if accounts::notify_about(conn, account)? == NotifyAbout::People
+        && allowed(conn, account)?
+    {
+        let unsure = inbox.iter().filter(|m| needs_body.contains(m));
+        unsure.copied().filter(|m| !wanted.contains(m)).collect()
+    } else {
+        Vec::new()
+    };
+    Ok(Plan {
+        now,
+        later: Later { held, if_code },
+    })
+}
+
+/// Which of what was waiting shows now, by the settings as they are now. The
+/// first time it's every email that notifies either way, body or not; an
+/// email that needs a code and whose body isn't here yet stays in `later`,
+/// for when it is.
+pub fn settle(conn: &Connection, account: AccountId, later: &mut Later) -> Result<Vec<MessageId>> {
+    let Later { held, if_code } = std::mem::take(later);
+    let ids: Vec<MessageId> = held.iter().chain(&if_code).copied().collect();
+    let (found, needs_body) = super::codes::in_messages(conn, &ids)?;
+    let with_code: Vec<MessageId> = found.iter().map(|c| c.message_id).collect();
+    let wanted = wanted(conn, account, &ids, &ids, &with_code)?;
+    later.if_code = if_code
+        .iter()
+        .copied()
+        .filter(|m| needs_body.contains(m))
+        .collect();
+    Ok(wanted
+        .into_iter()
+        .filter(|m| held.contains(m) || with_code.contains(m))
+        .collect())
+}
+
+/// Which of the account's new mail notifies, by the switches (`allowed`) and
+/// its own choice (Settings → Notifications → Notify about).
+fn wanted(
+    conn: &Connection,
+    account: AccountId,
+    inbox: &[MessageId],
+    all: &[MessageId],
+    with_code: &[MessageId],
+) -> Result<Vec<MessageId>> {
+    if !allowed(conn, account)? {
+        return Ok(Vec::new());
+    }
+    Ok(match accounts::notify_about(conn, account)? {
+        // With Inbox categories on, only Primary, as Gmail's phone app does
+        // (Settings → Viewing).
+        NotifyAbout::Inbox => {
+            let split = settings::load(conn)?.category_split();
+            store::in_primary(conn, inbox, &split).unwrap_or_else(|_| inbox.to_vec())
+        }
+        NotifyAbout::AllNew => all.to_vec(),
+        NotifyAbout::People => {
+            let theirs = super::notify_people::from_them(conn, inbox)?;
+            let notifies = |m: &MessageId| theirs.contains(m) || with_code.contains(m);
+            inbox.iter().copied().filter(notifies).collect()
+        }
+    })
 }
 
 /// The notifications for new mail in one account. `account_label` (its

@@ -19,49 +19,41 @@ use crate::state::AppState;
 pub struct SignInCodeEvent(pub ArrivedCode);
 
 /// The longest to wait for the bodies of messages that may hold a code: a
-/// banner waits that long for the code, and then goes without it.
+/// banner waits that long for the code, and then goes without it (unless it
+/// shows only for a code).
 const BODY_WAIT: Duration = Duration::from_secs(10);
 
-/// Tells the window about codes in these new messages: at once for those
-/// whose subject or snippet shows one, and after downloading the body for
-/// those whose subject says there's a code but the snippet doesn't show it.
+/// Tells the window about codes in new messages (`codes::in_messages`): at
+/// once those `found`, and after downloading the body those in `needs_body`,
+/// whose subject says there's a code but whose snippet doesn't show it.
 ///
-/// Returns the messages whose body is being downloaded to look for a code, and
-/// calls `when_read` with them once that is done or has taken `BODY_WAIT`, so
-/// a banner for them can show the code rather than the snippet's start.
+/// Calls `when_read` once the bodies are read, so a banner can show the code
+/// rather than the snippet's start. When that takes longer than `BODY_WAIT`,
+/// it's called then too, for the banners that don't need the code.
 pub fn arrived(
     app: &AppHandle,
     db: &Arc<Db>,
-    messages: &[MessageId],
-    when_read: impl FnOnce(&[MessageId]) + Send + 'static,
-) -> Vec<MessageId> {
-    let found = codes::in_messages(&db.conn(), messages);
-    let Ok((found, needs_body)) = found else {
-        return Vec::new();
-    };
+    found: Vec<ArrivedCode>,
+    needs_body: Vec<MessageId>,
+    mut when_read: impl FnMut() + Send + 'static,
+) {
     for code in found {
         let _ = SignInCodeEvent(code).emit(app);
     }
     if needs_body.is_empty() {
-        return Vec::new();
+        return;
     }
-    let waiting = needs_body.clone();
-    let (done, finished) = tokio::sync::oneshot::channel();
-    {
-        let (app, db) = (app.clone(), db.clone());
-        tauri::async_runtime::spawn(async move {
-            read_bodies(&app, &db, needs_body).await;
-            let _ = done.send(());
-        });
-    }
-    // The download carries on past `BODY_WAIT` (the window's notice still
-    // gets the code); only the banner stops waiting for it.
-    let again = waiting.clone();
+    let (app, db) = (app.clone(), db.clone());
     tauri::async_runtime::spawn(async move {
-        let _ = tokio::time::timeout(BODY_WAIT, finished).await;
-        when_read(&again);
+        let mut reading = std::pin::pin!(read_bodies(&app, &db, needs_body));
+        // The download carries on past `BODY_WAIT`: the window's notice still
+        // gets the code, and so does a banner only a code is shown for.
+        if tokio::time::timeout(BODY_WAIT, &mut reading).await.is_err() {
+            when_read();
+            reading.await;
+        }
+        when_read();
     });
-    waiting
 }
 
 async fn read_bodies(app: &AppHandle, db: &Arc<Db>, needs_body: Vec<MessageId>) {

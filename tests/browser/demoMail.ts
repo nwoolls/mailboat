@@ -188,6 +188,12 @@ type DemoTemplate = {
 };
 
 /** Demo mode's templates as Rust returns them (empty parts filled in, IDs from 1). */
+/** The demo's people whose mail notifies. */
+export const notifyPeople = mail.notifyPeople.people.map((key) => {
+  const { name, email } = person(key);
+  return { name: name as string | null, email };
+});
+
 export const templates = ((mail as { templates?: DemoTemplate[] }).templates ?? []).map((t, i) => ({
   id: i + 1,
   name: t.name,

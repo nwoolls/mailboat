@@ -37,6 +37,18 @@ pub struct DemoData {
     /// added them. The demo never connects to one.
     #[serde(default)]
     pub mail_servers: Vec<DemoMailServer>,
+    /// The people whose mail notifies, and the accounts that only notify
+    /// about them (Settings → Notifications).
+    #[serde(default)]
+    pub notify_people: DemoNotifyPeople,
+}
+
+/// Accounts by their address, and people by their key.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DemoNotifyPeople {
+    pub accounts: Vec<String>,
+    pub people: Vec<String>,
 }
 
 /// An address with its own mail server in the demo's file, on the account

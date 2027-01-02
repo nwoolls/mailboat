@@ -295,6 +295,7 @@ fn migrate(conn: &mut Connection) -> Result<()> {
         (52, schema::MIGRATION_V52),
         (53, schema::MIGRATION_V53),
         (54, schema::MIGRATION_V54),
+        (55, schema::MIGRATION_V55),
     ];
     for (version, sql) in steps {
         if current < *version {
@@ -325,6 +326,10 @@ pub(crate) fn undo_added_columns(conn: &Connection) {
         .unwrap()
             > 0
     };
+    if !applied(55) {
+        conn.execute_batch("ALTER TABLE accounts DROP COLUMN notify_about")
+            .unwrap();
+    }
     if !applied(54) {
         conn.execute_batch("ALTER TABLE email_events DROP COLUMN last_date")
             .unwrap();
@@ -578,7 +583,7 @@ mod tests {
         let versions: i64 = conn
             .query_row("SELECT COUNT(*) FROM schema_migrations", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(versions, 54);
+        assert_eq!(versions, 55);
         // Migration 22's columns, with Gmail's defaults.
         conn.execute("INSERT INTO accounts (id, google_sub, email, color, oauth_client, created_at) VALUES (1, 's', 'a@example.com', '#5b8def', 'default', 0)", []).unwrap();
         conn.execute("INSERT INTO labels (account_id, gmail_label_id, name, kind) VALUES (1, 'L', 'L', 'user')", []).unwrap();
@@ -888,6 +893,46 @@ mod tests {
             ids("SELECT message_id FROM message_bodies WHERE NOT calendar_read ORDER BY 1"),
             [8]
         );
+    }
+
+    #[test]
+    fn every_account_starts_with_the_notification_choice_there_was_for_all() {
+        for (settings, about) in [
+            (Some(r#"{"notifyFor":"allNew"}"#), "allNew"),
+            (Some(r#"{"notifyFor":"inbox"}"#), "inbox"),
+            (Some("{}"), "inbox"),
+            (Some("not JSON"), "inbox"),
+            (None, "inbox"),
+        ] {
+            let db = Db::open_in_memory().unwrap();
+            let mut conn = db.conn();
+            // As before migration 55, with two accounts.
+            conn.execute_batch(
+                "ALTER TABLE accounts DROP COLUMN notify_about;
+                 DROP TABLE notify_people;
+                 DELETE FROM schema_migrations WHERE version >= 55;
+                 INSERT INTO accounts (id, google_sub, email, color, oauth_client, created_at)
+                 VALUES (1, 'a', 'a@x.example', '#5b8def', 'default', 0),
+                        (2, 'b', 'b@x.example', '#5b8def', 'default', 0);",
+            )
+            .unwrap();
+            if let Some(json) = settings {
+                conn.execute(
+                    "INSERT INTO app_settings (key, value) VALUES ('app', ?1)",
+                    [json],
+                )
+                .unwrap();
+            }
+            migrate(&mut conn).unwrap();
+            let same: i64 = conn
+                .query_row(
+                    "SELECT COUNT(*) FROM accounts WHERE notify_about = ?1",
+                    [about],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert_eq!(same, 2, "{settings:?}");
+        }
     }
 
     /// `cjk_or_replacement` marks what the `GLOB` beta.5 shipped in

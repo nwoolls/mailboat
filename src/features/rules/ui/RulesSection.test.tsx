@@ -13,6 +13,7 @@ const account: Account = {
   writingStyle: "",
   moving: false,
   notifications: true,
+  notifyAbout: "inbox",
   inAll: true,
   active: true,
 };

@@ -3,12 +3,20 @@ import type { AccountId, Address } from "../../../platform/tauri/bindings";
 import { commands } from "../../../platform/tauri/bindings";
 import { unwrap } from "../../../platform/tauri/ipc";
 import { showToast } from "../../../shared/lib/toast";
-import { ComposeIcon, CopyIcon, SearchIcon } from "../../../shared/ui/icons";
+import { ComposeIcon, CopyIcon, NotificationIcon, SearchIcon } from "../../../shared/ui/icons";
 import { Menu, type MenuAnchor } from "../../../shared/ui/Menu";
-import { personName, personSearch } from "../model/personCard";
+import { notifyBell, personName, personSearch } from "../model/personCard";
+import { sameEmail } from "../../compose/model/addresses";
 import { imeKey } from "../../../shared/lib/platform";
 import { ownPicture, photoFor } from "../../../shared/lib/contactPhotos";
-import { useAccounts, useContactPhotos, useIdentities } from "../../../shared/lib/queries";
+import {
+  useAccounts,
+  useChangeNotifyPeople,
+  useContactPhotos,
+  useIdentities,
+  useNotifyPeople,
+  useWroteTo,
+} from "../../../shared/lib/queries";
 import { ContactPhoto, RoundPicture } from "../../../shared/ui/ContactPhoto";
 
 /** What a person's card can do outside the reader. */
@@ -265,6 +273,52 @@ const ICON_BUTTON =
   "flex shrink-0 items-center justify-center rounded-full text-content/60 outline-none hover:bg-selection hover:text-content focus:bg-selection-strong focus:text-content";
 
 /**
+ * Whether this person's mail notifies, and the way to add or remove them
+ * (owner, 2027-01-01): a bell, only on an email in an account that notifies
+ * about people (Settings → Notifications), and never for yourself.
+ */
+function NotifyBell({ accountId, person }: { accountId: AccountId; person: Address }) {
+  const accounts = useAccounts().data;
+  const identities = useIdentities().data;
+  const own = [...(accounts ?? []), ...(identities ?? [])].some((a) =>
+    sameEmail(a.email, person.email),
+  );
+  const shown = !own && accounts?.find((a) => a.id === accountId)?.notifyAbout === "people";
+  const people = useNotifyPeople(shown).data;
+  const wrote = useWroteTo(person.email, shown && people?.writtenTo === true).data;
+  const save = useChangeNotifyPeople();
+  if (!shown) return null;
+  const listed = people?.people.some((p) => sameEmail(p.email, person.email)) ?? false;
+  const known = people !== undefined && (!people.writtenTo || wrote !== undefined);
+  const bell = notifyBell(listed, people?.writtenTo === true && wrote === true);
+  const fixed = !known || bell.fixed;
+  return (
+    <button
+      type="button"
+      role="menuitemcheckbox"
+      aria-checked={bell.on}
+      // Not `disabled`: the keys still reach it, so its reason is read out.
+      aria-disabled={fixed}
+      aria-label={bell.label}
+      title={bell.label}
+      onClick={() => {
+        if (fixed || save.isPending) return;
+        save.mutate(listed ? { remove: person.email } : { add: person }, {
+          onError: (e) => showToast({ tone: "error", message: `Couldn’t save: ${e.message}` }),
+        });
+      }}
+      className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full border outline-none ${
+        bell.on
+          ? "border-transparent bg-accent/18 text-accent"
+          : "border-stroke text-content/60 hover:text-content"
+      } ${fixed ? "opacity-60" : bell.on ? "hover:bg-accent/28 focus:bg-accent/28" : "hover:bg-selection focus:bg-selection-strong"}`}
+    >
+      <NotificationIcon size={15} />
+    </button>
+  );
+}
+
+/**
  * The open card, if any, laid out as Gmail's (owner, 2026-12-03): who, with
  * the address's copy button showing on hover, then a wide New message
  * button and a small search button beside it. Its buttons are the menu's
@@ -348,6 +402,7 @@ export function PersonCard({
             <ComposeIcon size={15} className="text-content/70" />
             New message
           </button>
+          <NotifyBell accountId={accountId} person={person} />
           <button
             type="button"
             role="menuitem"

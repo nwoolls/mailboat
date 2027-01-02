@@ -66,8 +66,9 @@ pub enum DockBadge {
     Off,
 }
 
-/// Which new mail notifies: what arrives in an Inbox (the default), or
-/// anything new except Spam and Trash (mail a rule skipped the Inbox for).
+/// Which new mail notified in every account, before each account had its own
+/// choice (`model::NotifyAbout`). Never add a value: an older version would
+/// fail to read it, and take every setting back to its default.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub enum NotifyFor {
@@ -136,7 +137,9 @@ impl QuietHours {
 pub struct AppSettings {
     /// Show a macOS notification when new mail arrives in an Inbox.
     pub new_mail_notifications: bool,
-    /// Which new mail notifies.
+    /// Not used any more: each account has its own (`accounts::notify_about`,
+    /// which started from this). Kept as it was for an older version that
+    /// someone goes back to.
     pub notify_for: NotifyFor,
     /// What a notification shows.
     pub notification_content: NotificationContent,

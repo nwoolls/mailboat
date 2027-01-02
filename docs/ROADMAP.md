@@ -15170,6 +15170,13 @@ Releasing).*
       - Notifications for each account: a `docs/FEATURES.md` line. Nothing
         new leaves the computer. Demo mode can show it in Settings →
         Accounts.
+      - Notify about, for each account, with People: a `docs/FEATURES.md`
+        line, a line on the notifications card, and a new picture of Settings
+        → Notifications, because the page changed (its `alt` text too). The
+        policy's list of what is stored gains the people on the list (kept
+        when an account is removed, deleted by Delete all data). Nothing new
+        leaves the computer. Demo mode shows it: the work account is on
+        People.
       - Show in All accounts: a `docs/FEATURES.md` line next to it, saying
         that search still covers the account. Nothing new leaves the
         computer.
@@ -15460,8 +15467,28 @@ shouldn't wait for one, it moves out again, with a note.*
             that email only and can be undone. Mail in Spam has no warning.
             Demo mode has an email for each rule.
 
-- Notify only for chosen people: *moved to "Later / unscheduled" (owner,
-  2026-12-30)*
+- [x] Notify only for chosen people *(app survey, owner, 2026-12-28; moved
+      to "Later / unscheduled" on 2026-12-30, and back by the owner on
+      2027-01-01)*. Settings → Notifications → Notify about is a choice for
+      each account: Inbox, All new mail, or People. People means mail in that
+      account's Inbox, in any category, from someone on a list or, while a
+      switch is on, someone you've written to from any account. The list and
+      the switch are shared by all accounts.
+      Permission: none. Effort: medium
+      Built on 2027-01-01 from the owner's choice of mockup (a bell on the
+      sender's card). Sign-in codes notify you no matter who sent them, even
+      when the code is only in the email's body. The People section shows
+      while an account uses it. The bell adds or removes a person, and is on
+      but fixed for someone who already notifies because you've written to
+      them. A new account starts on All new mail when every other account
+      does, and on the Inbox otherwise. First-time setup still offers only
+      Inbox and All new mail. Nothing changes for anyone who doesn't touch it.
+      Settings → Privacy needed no new row: nothing leaves the computer, and
+      its existing line about your choices already covers the list. Demo
+      mode's work account is on People, with two people listed. Known gaps,
+      accepted by the owner: mail from someone new arrives silently, a shop
+      you once replied to still notifies, and a person's second address is
+      added separately.
 
 - [x] Gmail's emoji reactions *(app survey, owner, 2026-12-28)*. First find
       out how a reaction someone sends looks in the app today, and what
@@ -15569,17 +15596,7 @@ owner has published 1.0.0 (`docs/DEVELOPMENT.md` → Releasing).*
 
 ## Later / unscheduled
 
-- [ ] Notify only for chosen people *(app survey, owner, 2026-12-28;
-      "VIP" in the settings plan of 2026-10-17, never built)*. A third
-      choice under Settings → Notifications → Notify about, beside Inbox
-      and All new mail, with a list of people. To decide: whether sign-in
-      codes still notify, and whether the choice is for each account
-      (each account's own switch comes first: none for one that's off).
-      Settings → Privacy may need a row for the list.
-      Permission: none. Effort: medium
-      *(moved from 0.7.0, owner, 2026-12-30. Suggested, not decided: sign-in
-      codes still notify, and one list serves every account. It needs a
-      mockup first.)*
+- Notify only for chosen people: *moved back to 0.7.0 (owner, 2027-01-01)*
 
 - Send an emoji reaction: *moved to 0.7.0 (owner, 2026-12-29)*
 

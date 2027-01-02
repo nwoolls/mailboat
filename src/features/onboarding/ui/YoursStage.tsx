@@ -1,7 +1,13 @@
-import type { AppSettings, NotifyFor, Theme } from "../../../platform/tauri/bindings";
+import type { AppSettings, NotifyAbout, Theme } from "../../../platform/tauri/bindings";
 import { APP_NAME } from "../../../shared/lib/brand";
 import { IS_MAC } from "../../../shared/lib/platform";
-import { useAppInfo, useAppSettings, useSaveAppSettings } from "../../../shared/lib/queries";
+import {
+  useAccounts,
+  useAppInfo,
+  useAppSettings,
+  useSaveAppSettings,
+  useSetNotifyAbout,
+} from "../../../shared/lib/queries";
 import { showToast } from "../../../shared/lib/toast";
 import { ACCENTS } from "../../settings/model/appearance";
 import { iconSetting, shownIcon } from "../../settings/model/appIcon";
@@ -16,7 +22,11 @@ const THEMES: { value: Theme; label: string }[] = [
   { value: "dark", label: "Dark" },
 ];
 
-const NOTIFY: { value: NotifyFor; label: string }[] = [
+const failed = (e: unknown) =>
+  showToast({ tone: "error", message: `Couldn’t save: ${plainError(e)}` });
+
+/** People waits for Settings, where the people are. */
+const NOTIFY: { value: NotifyAbout; label: string }[] = [
   { value: "inbox", label: "Inbox" },
   { value: "allNew", label: "All new mail" },
 ];
@@ -29,15 +39,11 @@ export function YoursStage({ onFinish }: { onFinish: () => void }) {
   const [appearance, setAppearance] = useAppearance();
   const settings = useAppSettings().data;
   const save = useSaveAppSettings();
+  const accounts = useAccounts().data;
+  const setNotifyAbout = useSetNotifyAbout();
   const iconChoices = useAppInfo().data?.iconChoices ?? [];
   const change = (next: Partial<AppSettings>) =>
-    settings &&
-    save.mutate(
-      { ...settings, ...next },
-      {
-        onError: (e) => showToast({ tone: "error", message: `Couldn’t save: ${plainError(e)}` }),
-      },
-    );
+    settings && save.mutate({ ...settings, ...next }, { onError: failed });
 
   return (
     <div className="space-y-6">
@@ -68,10 +74,11 @@ export function YoursStage({ onFinish }: { onFinish: () => void }) {
         <Choice label="Notify me about">
           <Segmented
             label="Notify me about"
-            value={settings?.notifyFor ?? "inbox"}
+            value={accounts?.[0]?.notifyAbout ?? "inbox"}
             options={NOTIFY}
-            onChange={(notifyFor) => change({ notifyFor })}
-            disabled={!settings}
+            // For every account added by now.
+            onChange={(about) => setNotifyAbout.mutate({ about }, { onError: failed })}
+            disabled={!accounts}
           />
         </Choice>
         {IS_MAC && iconChoices.length > 1 && (
