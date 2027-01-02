@@ -112,6 +112,30 @@ test("an account removed while the conversation is loading is noticed", async ({
   await expect(page.getByText("This conversation is no longer here.")).toBeVisible();
 });
 
+test("a sender's card has the notification bell", async ({ page }) => {
+  await page.goto("/tests/browser/harness.html?mode=window&notify=1");
+  const email = cards(page).last();
+  await email.getByRole("button", { name: "Details" }).press("Enter");
+  await email.getByRole("button", { name: "Maya Chen <" }).press("Enter");
+  const card = page.getByRole("menu", { name: "Maya Chen" });
+  await expect(card).toBeVisible();
+  // Its account notifies about the Inbox, until Settings says People.
+  await expect(card.getByRole("menuitemcheckbox")).toHaveCount(0);
+  await page.evaluate(() =>
+    (
+      window as unknown as { __TAURI_INTERNALS__: { invoke: (c: string, a: object) => unknown } }
+    ).__TAURI_INTERNALS__.invoke("account_set_notify_about", { accountId: 1, about: "people" }),
+  );
+  await emit(page, "accounts-changed-event", null);
+  const bell = card.getByRole("menuitemcheckbox");
+  await expect(bell).toBeVisible();
+  const was = await bell.getAttribute("aria-checked");
+  expect(was).toBe("false");
+  await bell.click();
+  await expect(bell).toHaveAttribute("aria-checked", "true");
+  await expect(card.getByRole("menuitem")).toHaveText([""]);
+});
+
 test("replies and the rest go to the main window", async ({ page }) => {
   await openWindow(page);
   await page.getByRole("button", { name: "Reply", exact: true }).click();

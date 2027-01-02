@@ -1749,7 +1749,7 @@ const answer = (cmd: string, args: unknown): unknown => {
       };
     }
     case "accounts_list":
-      if (harnessMode === "shell") return shellAccounts();
+      if (harnessMode === "shell" || harnessMode === "window") return shellAccounts();
       return onboardingAccounts || onboardingParams.get("settings") === "accounts" ? [account] : [];
     case "account_set_notifications": {
       const { accountId, on } = args as { accountId: number; on: boolean };
