@@ -57,6 +57,8 @@ test("on the free route, Subscription offers the paid one beside the one in use"
   await openSubscription(page, "&license=none&freeAccounts");
   await expect(page.getByText("In use")).toBeVisible();
   await expect(page.getByText("You’re signed in this way now.")).toBeVisible();
+  // No room kept for the "Switching" section, which isn't there.
+  await expect(page.getByText(/^Either way, your mail goes/)).toHaveCSS("padding-top", "0px");
   await expect(page.getByRole("button", { name: "Start free trial" })).toBeVisible();
   await expect(page.getByRole("button", { name: /^Remove this/ })).toHaveCount(0);
 });

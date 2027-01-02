@@ -136,7 +136,8 @@ function Pitch({
 }) {
   return (
     <>
-      <p className="mb-5 pt-8 text-[13px] leading-relaxed text-content/70 first:pt-0">
+      {/* Under "Finish switching": the gap sections have between them. */}
+      <p className={`mb-5 text-[13px] leading-relaxed text-content/70 ${unfinished ? "pt-8" : ""}`}>
         Either way, your mail goes straight from Google to this computer.
       </p>
       <RouteCards
