@@ -353,8 +353,8 @@ Nothing goes to `main` directly. For each piece of work:
 
 Before the first push of a branch, before opening its pull request, and
 before each push that updates an open pull request, hand the owner an
-independent review prompt (unless you recommended no review and the owner
-agreed; see "How many reviews" below), made from
+independent review prompt (unless you run the reviewers yourself, or you
+recommended no review and the owner agreed; both are below), made from
 `docs/REVIEW-PROMPT.md` and filled in for the branch (what it does, the
 decisions already made, what to look for), as one code block. Then wait: the
 owner has it reviewed and brings the reviews back. Check each finding against
@@ -365,21 +365,24 @@ every round (owner, 2026-11-26). For a later round, add a "What changed
 since the last round" section inside it, so the fixes are verified first;
 never hand over that section, or any other part, on its own.
 
-When the `codex` and `grok` command-line tools are installed, offer to run
-the reviewers yourself instead of handing the prompt over (owner,
-2026-12-30). Ask before each run, naming how many reviewers and which models,
-and follow `docs/REVIEW-PROMPT.md` → Running the reviewers yourself. Suggest
-Codex at high effort only when the change needs it (owner, 2026-12-31).
+When the `codex` and `grok` command-line tools are installed, run the
+reviewers yourself instead of handing the prompt over (owner, 2026-12-30),
+following `docs/REVIEW-PROMPT.md` → Running the reviewers yourself. A
+branch's first review round needs no OK, with one reviewer or two (owner,
+2027-01-01): choose them by the rules there and tell the owner how many
+you're running, which models and why. Ask before a retry or a later round,
+naming the same, and before skipping the review. Use Codex at high effort
+only when the change needs it (owner, 2026-12-31).
 
 How many reviews (owner, 2026-11-26):
 
 - Two independent reviewers is the baseline for the first round. When you
-  hand over the prompt, recommend a number with a one-line reason: two by
-  default; one, or none, when the risk is low. A branch that only changes
-  docs may need one. A fix for a flaky test may need none: when its diff
-  touches only tests (and the test's entry under Flaky tests), and the full
-  `bun run check` and the repeated runs from `docs/DEVELOPMENT.md` → "A
-  browser test that fails now and then" pass, tell the owner a push and
+  run the reviewers or hand over the prompt, give the number with a one-line
+  reason: two by default; one, or none, when the risk is low. A branch that
+  only changes docs may need one. A fix for a flaky test may need none: when
+  its diff touches only tests (and the test's entry under Flaky tests), and
+  the full `bun run check` and the repeated runs from `docs/DEVELOPMENT.md` →
+  "A browser test that fails now and then" pass, tell the owner a push and
   pull request are safe without review, and why; pushing still waits for
   their OK. Any app code in the fix gets the normal review.
 - After each round, once its findings are dealt with, tell the owner
@@ -395,8 +398,9 @@ How many reviews (owner, 2026-11-26):
   redesign instead of another round of patches. That usually calls
   for design input (below).
 
-The owner decides each of these: the number of reviewers, another round, a
-change of direction.
+The owner decides each of these: no review at all, another round and its
+reviewers, a change of direction. When you hand the prompt over, they also
+decide the first round's number.
 
 Pushing, opening or commenting on a pull request, and merging are all writes
 to the shared repository: confirm with the owner first, as always. Dependabot's
