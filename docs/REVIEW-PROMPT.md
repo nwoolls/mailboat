@@ -43,9 +43,10 @@ How the owner and the writing agent use it:
 
 The writing agent runs the reviewers through the `codex` and `grok`
 command-line tools when they are installed, so the owner doesn't have to copy
-prompts and reviews (owner, 2026-12-30). A branch's first review needs no OK:
-the writing agent tells the owner how many reviewers it is running, which
-models and why (owner, 2027-01-01). A retry or another round still needs one.
+prompts and reviews (owner, 2026-12-30). A branch's first review round needs
+no OK, with one reviewer or two: the writing agent tells the owner how many
+it is running, which models and why (owner, 2027-01-01). A retry, another
+round or skipping the review still needs an OK.
 
 Which reviewers to use (owner, 2026-12-31):
 

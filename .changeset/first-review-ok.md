@@ -1,4 +1,4 @@
 ---
 ---
 
-Instructions for agents: the first review of a branch needs no OK.
+Instructions for agents: a branch's first review round needs no OK.
