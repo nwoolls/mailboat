@@ -46,7 +46,9 @@ use tauri::{AppHandle, Manager, State};
 use tauri_specta::Event;
 
 use crate::error::{AppError, CmdResult};
-use crate::events::{IdentitiesChangedEvent, MailChangedEvent, SubscriptionsFillEvent};
+use crate::events::{
+    AccountsChangedEvent, IdentitiesChangedEvent, MailChangedEvent, SubscriptionsFillEvent,
+};
 use crate::files;
 use crate::state::AppState;
 
@@ -355,6 +357,7 @@ pub struct AccountRemoved {
 #[tauri::command]
 #[specta::specta]
 pub async fn account_remove(
+    app: AppHandle,
     state: State<'_, AppState>,
     account_id: AccountId,
 ) -> CmdResult<AccountRemoved> {
@@ -385,6 +388,7 @@ pub async fn account_remove(
     for account in on.iter().filter(|a| !state.supervisor.is_running(a.id)) {
         let _ = state.start_sync(account.id);
     }
+    let _ = AccountsChangedEvent.emit(&app);
     Ok(AccountRemoved { revoked })
 }
 
@@ -477,9 +481,13 @@ async fn delete_everything(
             &state.images.dir,
         )?;
     }
+    // Conversations open in windows of their own are gone: they say so now,
+    // whatever the steps below do.
+    let _ = AccountsChangedEvent.emit(app);
     crate::license::forget(&state.db, state.secrets.as_ref()).await?;
     state.todoist.disconnect().await?;
     erase::erase_all(&mut state.db.conn())?;
+    tauri::Manager::state::<crate::conversation_windows::PageSettings>(app).forget();
     // What Rust shows of the settings it just lost: here, as a later step can
     // fail.
     let defaults = AppSettings::default();
@@ -955,8 +963,8 @@ pub fn text_copy(text: String) -> CmdResult<()> {
 /// right-click menu offers "Translate selection" only over an email (macOS).
 #[tauri::command]
 #[specta::specta]
-pub fn page_selection_set(selected: bool) -> CmdResult<()> {
-    crate::email_menu::set_page_selection(selected);
+pub fn page_selection_set(window: tauri::WebviewWindow, selected: bool) -> CmdResult<()> {
+    crate::email_menu::set_page_selection(window.label(), selected);
     Ok(())
 }
 
@@ -976,15 +984,22 @@ pub fn code_copy(code: String) -> CmdResult<()> {
 #[tauri::command]
 #[specta::specta]
 pub fn sender_original_colors(
+    window: tauri::WebviewWindow,
     state: State<'_, AppState>,
     sender_email: String,
     original: bool,
 ) -> CmdResult<()> {
-    Ok(store::set_sender_original_colors(
-        &state.db.conn(),
-        &sender_email,
-        original,
-    )?)
+    store::set_sender_original_colors(&state.db.conn(), &sender_email, original)?;
+    settings_changed(&window);
+    Ok(())
+}
+
+/// Tells the other windows to read the settings and senders' choices again.
+fn settings_changed(window: &tauri::WebviewWindow) {
+    let _ = crate::conversation_windows::SettingsChangedEvent {
+        window: window.label().into(),
+    }
+    .emit(window);
 }
 
 /// What an action on conversations did: the conversations Gmail took, and
@@ -1684,15 +1699,14 @@ pub fn email_link_copy(link: String) -> CmdResult<()> {
 #[tauri::command]
 #[specta::specta]
 pub fn sender_allow_images(
+    window: tauri::WebviewWindow,
     state: State<'_, AppState>,
     sender_email: String,
     allow: bool,
 ) -> CmdResult<()> {
-    Ok(store::set_sender_allows_images(
-        &state.db.conn(),
-        &sender_email,
-        allow,
-    )?)
+    store::set_sender_allows_images(&state.db.conn(), &sender_email, allow)?;
+    settings_changed(&window);
+    Ok(())
 }
 
 /// Every address mail can be sent from: each account and its Gmail "Send
@@ -2566,6 +2580,7 @@ pub fn settings_get(state: State<'_, AppState>) -> CmdResult<AppSettings> {
 #[specta::specta]
 pub fn settings_set(
     app: AppHandle,
+    window: tauri::WebviewWindow,
     state: State<'_, AppState>,
     settings: AppSettings,
 ) -> CmdResult<()> {
@@ -2580,6 +2595,7 @@ pub fn settings_set(
     crate::dock::set_icon(&app, crate::app_icon::png(settings.app_icon.as_deref()));
     #[cfg(windows)]
     crate::tray::follow(&app, settings.keep_running);
+    settings_changed(&window);
     Ok(())
 }
 
@@ -2596,11 +2612,14 @@ pub fn settings_defaults(state: State<'_, AppState>) -> CmdResult<AppSettings> {
 #[tauri::command]
 #[specta::specta]
 pub fn account_set_color(
+    app: AppHandle,
     state: State<'_, AppState>,
     account_id: AccountId,
     color: String,
 ) -> CmdResult<Account> {
-    Ok(accounts::set_color(&state.db.conn(), account_id, &color)?)
+    let account = accounts::set_color(&state.db.conn(), account_id, &color)?;
+    let _ = AccountsChangedEvent.emit(&app);
+    Ok(account)
 }
 
 /// Turns an account's notifications on or off (Settings → Accounts).
@@ -2707,11 +2726,15 @@ pub fn account_set_in_all(
 #[tauri::command]
 #[specta::specta]
 pub async fn account_set_active(
+    app: AppHandle,
     state: State<'_, AppState>,
     account_id: AccountId,
     on: bool,
 ) -> CmdResult<Account> {
-    Ok(state.set_account_active(account_id, on).await?)
+    let account = state.set_account_active(account_id, on).await?;
+    // Its conversations open in windows of their own are gone, or back.
+    let _ = AccountsChangedEvent.emit(&app);
+    Ok(account)
 }
 
 /// Saves how the AI writing assistant writes for an account (Settings → AI
@@ -3015,21 +3038,28 @@ pub fn open_at_login_settings() {
     crate::login_item::open_system_settings();
 }
 
-/// Puts the window's commands in the menu bar (see `menu.rs`).
+/// Puts the main window's commands in the menu bar (see `menu.rs`).
 #[tauri::command]
 #[specta::specta]
-pub fn menu_bar_set(app: AppHandle, menus: Vec<crate::menu::MenuSpec>) -> CmdResult<()> {
-    crate::menu::set(&app, &menus).map_err(|e| AppError {
+pub fn menu_bar_set(
+    window: tauri::WebviewWindow,
+    menus: Vec<crate::menu::MenuSpec>,
+) -> CmdResult<()> {
+    crate::menu::set(&window, &menus).map_err(|e| AppError {
         kind: "platform".into(),
         message: e.to_string(),
     })
 }
 
-/// New names and on/off states for the menu bar's commands.
+/// New names and on/off states for the menu bar's commands, while the
+/// window that says them is in front.
 #[tauri::command]
 #[specta::specta]
-pub fn menu_bar_update(app: AppHandle, items: Vec<crate::menu::MenuItemState>) -> CmdResult<()> {
-    crate::menu::update(&app, &items).map_err(|e| AppError {
+pub fn menu_bar_update(
+    window: tauri::WebviewWindow,
+    items: Vec<crate::menu::MenuItemState>,
+) -> CmdResult<()> {
+    crate::menu::update(&window, items).map_err(|e| AppError {
         kind: "platform".into(),
         message: e.to_string(),
     })

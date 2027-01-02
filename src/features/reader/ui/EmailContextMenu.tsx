@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { commands, events } from "../../../platform/tauri/bindings";
 import { IS_TAURI, unwrap } from "../../../platform/tauri/ipc";
+import { toThisWindow } from "../../../platform/tauri/thisWindow";
 import { IS_MAC, revealLabel } from "../../../shared/lib/platform";
 import { showToast } from "../../../shared/lib/toast";
 import { ImageIcon, LinkIcon, PopOutIcon, PreviewIcon, SaveIcon } from "../../../shared/ui/icons";
@@ -37,7 +38,7 @@ export function EmailContextMenu() {
 
   useEffect(() => {
     if (!IS_TAURI) return;
-    const unlisten = events.emailMenuEvent.listen(({ payload }) => {
+    const unlisten = toThisWindow(events.emailMenuEvent).listen(({ payload }) => {
       // Rust's floats arrive as `number | null` (null for NaN, never sent).
       const x = payload.x ?? 0;
       const y = payload.y ?? 0;

@@ -12,6 +12,7 @@ import {
 import { useEffect, useState } from "react";
 import { refreshOpenedMessages } from "./refreshMessages";
 import { commands, events } from "../../platform/tauri/bindings";
+import { windowLabel } from "../../platform/tauri/thisWindow";
 import type {
   Address,
   NotifyAbout,
@@ -1751,6 +1752,13 @@ export function useMailEvents() {
         void qc.invalidateQueries({ queryKey: keys.identities });
         void qc.invalidateQueries({ queryKey: keys.smtpIdentities });
         void qc.invalidateQueries({ queryKey: keys.vacations });
+      }),
+      // A setting or a sender's choice changed in another window (the one it
+      // changed in has seen to itself).
+      events.settingsChangedEvent.listen(({ payload }) => {
+        if (payload.window === windowLabel()) return;
+        void qc.invalidateQueries({ queryKey: keys.appSettings });
+        void refreshImageRules(qc);
       }),
       events.identitiesChangedEvent.listen(() => {
         void qc.invalidateQueries({ queryKey: keys.identities });

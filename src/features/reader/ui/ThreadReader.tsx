@@ -223,6 +223,7 @@ export function ThreadReader({
   inTrashView = false,
   visit = 0,
   visible = true,
+  readOnly = false,
 }: {
   threadId: ThreadId;
   accounts: AccountIndex;
@@ -238,6 +239,13 @@ export function ThreadReader({
    * still waiting (Settings → Viewing → after a few seconds).
    */
   visible?: boolean;
+  /**
+   * Only for reading, in a conversation's own window until its actions are
+   * built: nothing is marked read, and the buttons that change mail or the
+   * calendar are left out, as is the AI summary, which would be asked for
+   * once by each window.
+   */
+  readOnly?: boolean;
   /**
    * Opened from the Trash: its emails outside the Trash fold into a line,
    * where elsewhere the ones in it do (`foldedEmails`).
@@ -296,6 +304,7 @@ export function ThreadReader({
       inTrashView={inTrashView}
       visit={visit}
       visible={visible}
+      readOnly={readOnly}
     />
   );
 }
@@ -315,6 +324,7 @@ function ThreadBody({
   inTrashView,
   visit,
   visible,
+  readOnly,
 }: {
   detail: ThreadDetail;
   accounts: AccountIndex;
@@ -324,6 +334,7 @@ function ThreadBody({
   inTrashView: boolean;
   visit: number;
   visible: boolean;
+  readOnly: boolean;
   renderFooter?: (detail: ThreadDetail) => React.ReactNode;
   back?: ReaderBack;
   people?: PersonActions;
@@ -415,6 +426,7 @@ function ThreadBody({
   // last one while the next loads (a wait running then is cancelled).
   useEffect(() => {
     if (
+      readOnly ||
       !visible ||
       leaving ||
       readRequests <= Math.max(keptAt, sent.current) ||
@@ -428,7 +440,7 @@ function ThreadBody({
     if (markRead === "open") return read();
     const timer = window.setTimeout(read, MARK_READ_DELAY_MS);
     return () => window.clearTimeout(timer);
-  }, [threadId, readRequests, keptAt, markRead, act, visible, leaving]);
+  }, [threadId, readRequests, keptAt, markRead, act, visible, leaving, readOnly]);
   // A draft reply opens as the reply being written at the foot (as in
   // Gmail), so it isn't listed as a message too. A conversation that's
   // only a draft still shows it.
@@ -616,20 +628,23 @@ function ThreadBody({
         {data.thread.muted && !leaving && (
           <div style={{ zoom }}>
             <MuteBanner
-              onUnmute={() =>
-                onUnmute
-                  ? onUnmute(threadId)
-                  : act({ ids: [threadId], action: { kind: "mute", muted: false } })
+              onUnmute={
+                readOnly
+                  ? undefined
+                  : () =>
+                      onUnmute
+                        ? onUnmute(threadId)
+                        : act({ ids: [threadId], action: { kind: "mute", muted: false } })
               }
             />
           </div>
         )}
         {data.thread.nudge && !dismissedNudges.has(nudgeKey(data.thread.nudge)) && !leaving && (
           <div style={{ zoom }}>
-            <NudgeBanner nudge={data.thread.nudge} />
+            <NudgeBanner nudge={data.thread.nudge} readOnly={readOnly} />
           </div>
         )}
-        <ThreadSummaryCard detail={data} zoom={zoom} />
+        {!readOnly && <ThreadSummaryCard detail={data} zoom={zoom} />}
         {/* Each message is a card on the glass, edged and rounded like the
           list panel; collapsed ones are a shade lighter. Avatar, notice and
           body share one left edge (16px), as does the subject above. */}
@@ -912,6 +927,7 @@ function ThreadBody({
                       <MessageFrame
                         messageId={m.id}
                         headersKnown={m.unsubscribe.state !== "unknown"}
+                        readOnly={readOnly}
                         onReportSpam={
                           leaving
                             ? undefined

@@ -36,6 +36,7 @@ import {
 } from "../../src/features/accounts/ui/SignedOutNotices";
 import { systemSelection } from "../../src/features/mailbox/model/views";
 import { Onboarding } from "../../src/features/onboarding/ui/Onboarding";
+import { ConversationWindow } from "../../src/app/ConversationWindow";
 import { Shell } from "../../src/app/Shell";
 import {
   useAccounts,
@@ -64,7 +65,17 @@ const listRows = inbox()
   .slice(0, 5);
 
 /** The components under test (harness.tsx sets up the fake Rust side). */
-export function Harness({
+export function Harness(props: { account: Account; identity: Identity; detail: ThreadDetail }) {
+  // Alone, without the listeners the other modes get here: the window has
+  // to have its own.
+  return params.get("mode") === "window" ? (
+    <ConversationWindow threadId={props.detail.thread.id} />
+  ) : (
+    <Components {...props} />
+  );
+}
+
+function Components({
   account,
   identity,
   detail,

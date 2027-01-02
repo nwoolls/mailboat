@@ -9,6 +9,7 @@ import {
   menuBarSpecs,
   menuStates,
   moreMenu,
+  windowCommands,
 } from "./commands";
 
 const row = (over: Partial<Parameters<typeof conversationCommands>[0][number]> = {}) => ({
@@ -289,7 +290,7 @@ describe("the toolbar's More menu", () => {
       conversationCommands(rows, { ...none, tasks }),
       (["labels", "move"] as const).slice(0, moved),
     ).map((group) => group.map((c) => c.id));
-  const rest = ["filterLike", "block", "find", "original", "print"];
+  const rest = ["filterLike", "block", "openWindow", "find", "original", "print"];
 
   it("holds what has no button, after the toolbar's that didn't fit", () => {
     expect(ids([row()], true, 2)).toEqual([
@@ -304,7 +305,7 @@ describe("the toolbar's More menu", () => {
     expect(ids([row({ inSent: true })], true)).toEqual([
       ["sendAgain", "createTask", "createEvent"],
       ["important", "mute"],
-      ["filterLike", "saveAsTemplate", "block", "find", "original", "print"],
+      ["filterLike", "saveAsTemplate", "block", "openWindow", "find", "original", "print"],
     ]);
   });
 
@@ -338,5 +339,39 @@ describe("menu bar specs", () => {
     expect(isCommandId("go:i")).toBe(true);
     expect(isCommandId("archive")).toBe(true);
     expect(isCommandId("rm -rf")).toBe(false);
+  });
+});
+
+describe("a conversation's own window", () => {
+  const on = (rows: Parameters<typeof windowCommands>[0], write = false) =>
+    windowCommands(rows, { write, hasAccounts: true })
+      .filter((c) => c.enabled)
+      .map((c) => c.id);
+
+  it("reads the conversation, and hands replies and the rest to the main window", () => {
+    const ids = on(row({ inInbox: true, unread: true, inSent: true }));
+    expect(ids.slice(0, 7)).toEqual([
+      "reply",
+      "replyAll",
+      "forward",
+      "find",
+      "original",
+      "print",
+      "translate",
+    ]);
+    expect(ids).toEqual(expect.arrayContaining(["new", "search", "palette", "go:i"]));
+  });
+
+  // They would act, unseen, on what the main window has selected.
+  it("has nothing on that changes the conversation or the main window's panels", () => {
+    const ids = on(row({ inInbox: true, unread: true, inSent: true }), true);
+    for (const id of ["archive", "trash", "read", "star", "labels", "mute", "sendAgain"])
+      expect(ids).not.toContain(id);
+    for (const id of ["openWindow", "sidebar", "reader"]) expect(ids).not.toContain(id);
+    expect(ids).toContain("replyAi");
+  });
+
+  it("has nothing of a conversation that's gone", () => {
+    for (const id of ["reply", "find", "original", "print"]) expect(on(null)).not.toContain(id);
   });
 });

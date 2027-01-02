@@ -15057,6 +15057,11 @@ Releasing).*
         them for the cards, `docs/FEATURES.md` and the README
         (`docs/DEVELOPMENT.md` → Releasing → What's new pages). It also
         adds a feature card for What's new itself once the app shows it.
+      - A conversation in its own window: a feature card and a
+        `docs/FEATURES.md` line, and `⌘O` and the double-click in the
+        README's shortcuts. What it can do depends on the steps shipped by
+        then. Nothing new leaves the computer. Demo mode can show two
+        windows side by side for a picture.
       - Saved searches: retake the pictures and loops that show a ring on a
         saved search's row, or a cloud beside it.
       - Move to: a `docs/FEATURES.md` line, `v` in the README's shortcuts, and
@@ -15585,7 +15590,15 @@ shouldn't wait for one, it moves out again, with a note.*
       forward. They aren't reopened after a restart. Design: `docs/ARCHITECTURE.md`
       → Decisions, 2027-01-02. Each step can ship without the next, with the
       missing controls left out:
-      - [ ] The window, for reading. Reply opens the main window
+      - [x] The window, for reading. Reply opens the main window. Open in new
+            window is in the right-click menu, the More menu, ⌘K and the File
+            menu (⌘O), and a double-click on a conversation in the list does
+            the same. The window stays open when its conversation is moved,
+            and says so when it's gone. It doesn't mark mail read: that comes
+            with the actions. A reply started in the main window shows as a
+            line with Show it. The AI summary isn't shown yet, since each
+            window would ask for its own. Demo mode has it. Built on
+            2027-01-02
       - [ ] Archive, labels, star and the other actions, with Undo. The order
             of changes and whether an Undo is still safe move to Rust
       - [ ] Reactions. Their wait for Undo moves to Rust

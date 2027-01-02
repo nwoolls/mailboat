@@ -31,9 +31,12 @@ const ANSWERS: { answer: Answer; label: string }[] = [
 export function InviteCard({
   messageId,
   accountId,
+  readOnly,
 }: {
   messageId: MessageId;
   accountId: AccountId;
+  /** What the invitation says and your answer, without the buttons that change it. */
+  readOnly: boolean;
 }) {
   const query = useInviteCard(messageId, true);
   const action = useInviteAction(messageId);
@@ -52,6 +55,8 @@ export function InviteCard({
           message: failedAction(what, e),
         }),
     });
+  const answers = canAnswer(card) && !readOnly;
+  const removes = canRemove(card) && !readOnly;
   const details = [
     whenText(invite.start, invite.end),
     invite.location,
@@ -69,7 +74,7 @@ export function InviteCard({
           <div className="selectable truncate font-medium">{invite.title ?? "Untitled event"}</div>
           <div className="selectable mt-0.5 text-xs text-content/60">{details.join(" · ")}</div>
           {clash && <div className="mt-0.5 text-xs text-warn">{clash}</div>}
-          {calendar.kind === "needsSignIn" && (
+          {calendar.kind === "needsSignIn" && !readOnly && (
             <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-content/60">
               {signIn.pending
                 ? "Waiting for you to finish in the browser."
@@ -106,7 +111,7 @@ export function InviteCard({
           )}
           {(canAnswer(card) || canRemove(card)) && (
             <div className="mt-2 flex flex-wrap items-center gap-1.5">
-              {canAnswer(card) &&
+              {answers &&
                 ANSWERS.map(({ answer: a, label }) => (
                   <button
                     key={a}
@@ -123,7 +128,7 @@ export function InviteCard({
                     {label}
                   </button>
                 ))}
-              {canRemove(card) && (
+              {removes && (
                 <button
                   type="button"
                   disabled={action.isPending}
@@ -134,7 +139,9 @@ export function InviteCard({
                 </button>
               )}
               {canAnswer(card) && (
-                <span className="ml-1 text-xs text-content/50">{answerText(answer)}</span>
+                <span className={`${answers ? "ml-1" : ""} text-xs text-content/50`}>
+                  {answerText(answer)}
+                </span>
               )}
               {calendar.kind === "onCalendar" && calendar.link && (
                 <button

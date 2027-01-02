@@ -48,8 +48,16 @@ export type ConversationCommandId =
   | "saveAsTemplate"
   | "block"
   | "find"
+  | "openWindow"
   | "original"
   | "print";
+
+/** The ones that start a reply, which is written in its conversation. */
+export type ReplyCommandId = "reply" | "replyAll" | "forward" | "replyAi";
+
+export function isReplyCommand(id: string): id is ReplyCommandId {
+  return id === "reply" || id === "replyAll" || id === "forward" || id === "replyAi";
+}
 
 export type AppCommandId =
   | "new"
@@ -193,6 +201,15 @@ export function conversationCommands(
       title: o.blockEmail ? `Block ${o.blockEmail}…` : "Block sender…",
       enabled: some && o.blockEmail !== null,
     },
+    // A window of its own (`conversation_windows.rs`). Mail's File → Open
+    // Message. Not for a draft, which opens in the composer.
+    {
+      id: "openWindow",
+      title: "Open in new window",
+      key: accelLabel("Cmd+O"),
+      accel: "Cmd+O",
+      enabled: one,
+    },
     // Text in the open conversation's emails (`reader/ui/FindBar`). The key
     // finds text everywhere else, so it isn't the mail search (0.5.0).
     {
@@ -306,6 +323,44 @@ export function appCommands(o: {
   ];
 }
 
+/** What a conversation's own window does itself: it only reads, for now. */
+const IN_WINDOW = new Set<CommandId>(["find", "original", "print", "translate"]);
+/** What it leaves out of what it hands over: the main window's own panels. */
+const MAIN_ONLY = new Set<CommandId>(["sidebar", "reader"]);
+
+/**
+ * Every command as a conversation's own window has it, for the menu bar
+ * while it's in front. Its conversation is read there, a reply to it is
+ * written in the main window, and so is everything that isn't about it
+ * (New message, Search). The rest is off, rather than acting unseen on
+ * what the main window has selected.
+ */
+export function windowCommands(
+  thread: Rows[number] | null,
+  o: { write: boolean; hasAccounts: boolean },
+): Command[] {
+  const own = conversationCommands(thread ? [thread] : [], {
+    ...NO_CONVERSATION,
+    ai: { summarize: false, write: o.write },
+  });
+  const app = appCommands({
+    sidebarOpen: true,
+    readerOpen: true,
+    hasConversation: false,
+    hasAccounts: o.hasAccounts,
+    // Its menu has the item only with a license.
+    licensed: true,
+  });
+  for (const c of own) c.enabled &&= IN_WINDOW.has(c.id) || isReplyCommand(c.id);
+  for (const c of app) c.enabled &&= !MAIN_ONLY.has(c.id);
+  return [...own, ...app];
+}
+
+/** Whether a conversation's own window runs a command itself. */
+export function runsInWindow(id: CommandId): boolean {
+  return IN_WINDOW.has(id);
+}
+
 /** A menu in the menu bar: commands by ID, with separators. */
 export type MenuSpec = { title: string; items: (CommandId | "-")[] };
 
@@ -315,7 +370,7 @@ export type MenuSpec = { title: string; items: (CommandId | "-")[] };
  * are the app's.
  */
 export const MENU_BAR: MenuSpec[] = [
-  { title: "File", items: ["new", "-", "import", "-", "print"] },
+  { title: "File", items: ["new", "openWindow", "-", "import", "-", "print"] },
   { title: "View", items: ["sidebar", "reader", "-", "palette", "shortcuts"] },
   {
     title: "Mailbox",
@@ -373,7 +428,10 @@ export const MENU_BAR: MenuSpec[] = [
 const MORE_MENU: { always: ConversationCommandId[]; whenEnabled: ConversationCommandId[] }[] = [
   { always: [], whenEnabled: ["sendAgain", "createTask", "createEvent"] },
   { always: ["important", "mute"], whenEnabled: [] },
-  { always: ["filterLike", "block", "find", "original", "print"], whenEnabled: ["saveAsTemplate"] },
+  {
+    always: ["filterLike", "block", "openWindow", "find", "original", "print"],
+    whenEnabled: ["saveAsTemplate"],
+  },
 ];
 
 /**

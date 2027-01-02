@@ -306,7 +306,7 @@ export function Toolbar({
   );
 }
 
-function ToolButton({
+export function ToolButton({
   id,
   icon: Icon,
   label,

@@ -10,9 +10,16 @@ import { ConversationNotice } from "./ConversationNotice";
  * it's there, and the way to take it out. Dismissing is about its last
  * email, so a later one can bring the conversation back.
  */
-export function NudgeBanner({ nudge }: { nudge: Nudge }) {
+export function NudgeBanner({ nudge, readOnly }: { nudge: Nudge; readOnly: boolean }) {
   const dismiss = useDismissNudge();
   const words = nudgeWords(nudge);
+  const icon = nudge.kind === "reply" ? ReplyIcon : WaitingIcon;
+  if (readOnly)
+    return (
+      <ConversationNotice icon={icon} action={words.dismiss}>
+        {words.line}
+      </ConversationNotice>
+    );
   const set = (dismissed: boolean) =>
     dismiss(nudge, dismissed).catch((e: unknown) => {
       showToast({
@@ -23,7 +30,7 @@ export function NudgeBanner({ nudge }: { nudge: Nudge }) {
     });
   return (
     <ConversationNotice
-      icon={nudge.kind === "reply" ? ReplyIcon : WaitingIcon}
+      icon={icon}
       action={words.dismiss}
       onAction={() =>
         void set(true).then(

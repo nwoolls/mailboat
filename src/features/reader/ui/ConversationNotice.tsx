@@ -15,7 +15,8 @@ export function ConversationNotice({
   icon: typeof MutedIcon;
   children: ReactNode;
   action: string;
-  onAction: () => void;
+  /** Without it (a conversation's own window, for now) there's no button. */
+  onAction?: () => void;
 }) {
   return (
     <div
@@ -24,13 +25,15 @@ export function ConversationNotice({
     >
       <Icon size={13} strokeWidth={2} className="shrink-0 text-content/50" aria-hidden />
       <span className="min-w-0">{children}</span>
-      <button
-        type="button"
-        className="ml-auto shrink-0 pl-3 text-accent hover:underline"
-        onClick={onAction}
-      >
-        {action}
-      </button>
+      {onAction && (
+        <button
+          type="button"
+          className="ml-auto shrink-0 pl-3 text-accent hover:underline"
+          onClick={onAction}
+        >
+          {action}
+        </button>
+      )}
     </div>
   );
 }

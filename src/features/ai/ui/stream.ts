@@ -20,7 +20,9 @@ function listen() {
   });
 }
 
-let counter = Math.floor(Math.random() * 1_000_000);
+// Anywhere in the range: each window counts for itself, and two with the
+// same ID would show each other's answers.
+let counter = Math.floor(Math.random() * 4_000_000_000);
 /** A new request's ID (fits Rust's u32). */
 export function newRequestId(): number {
   counter = (counter + 1) % 4_000_000_000;

@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use mail_core::compose;
 use mail_core::compose::mime::{self, MimeMessage};
+use mail_core::conversation_window::{self, Opening};
 use mail_core::db::{accounts, query, Db};
 use mail_core::demo::{self, DemoData, FakeGoogle, Timing};
 use mail_core::gmail::GmailClient;
@@ -248,6 +249,9 @@ async fn both_demo_accounts_sync_into_a_unified_inbox() {
 
     let lisbon = subject_in(&inbox, "Lisbon in May?");
     assert_eq!(lisbon.message_count, 5);
+    // It opens in a window of its own, named by its subject.
+    let opening = conversation_window::opening(&db.conn(), ["main"].into_iter(), lisbon.id);
+    assert!(matches!(opening, Ok(Opening::New { title, .. }) if title == "Lisbon in May?"));
     assert!(lisbon.unread && lisbon.starred && lisbon.has_attachments);
     assert_eq!(lisbon.label_ids.len(), 1, "Travel");
     let names: Vec<_> = lisbon.senders.iter().map(|s| s.name.clone()).collect();

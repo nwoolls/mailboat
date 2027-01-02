@@ -18,8 +18,10 @@ vi.mock("../../platform/tauri/bindings", () => ({
     accountsChangedEvent: { listen: listen("accounts") },
     identitiesChangedEvent: { listen: listen("identities") },
     importProgressEvent: { listen: listen("import") },
+    settingsChangedEvent: { listen: listen("settings") },
   },
 }));
+vi.mock("../../platform/tauri/thisWindow", () => ({ windowLabel: () => "main" }));
 
 const { useMailEvents } = await import("./queries");
 
@@ -46,6 +48,22 @@ describe("useMailEvents", () => {
     send({ payload: { id: 3, state: "done", done: 2 } });
     expect(qc.getQueryData(["importStatus"])).toMatchObject({ state: "done" });
     expect(qc.getQueryState(["labels", { kind: "all" }])?.isInvalidated).toBe(true);
+  });
+
+  it("reads the settings again when another window changed them", () => {
+    const qc = new QueryClient();
+    qc.setQueryData(["appSettings"], {});
+    render(
+      <QueryClientProvider client={qc}>
+        <Listen />
+      </QueryClientProvider>,
+    );
+    const send = listeners.settings as unknown as (e: { payload: { window: string } }) => void;
+    // Its own change, which it has shown already.
+    send({ payload: { window: "main" } });
+    expect(qc.getQueryState(["appSettings"])?.isInvalidated).toBe(false);
+    send({ payload: { window: "conversation-4" } });
+    expect(qc.getQueryState(["appSettings"])?.isInvalidated).toBe(true);
   });
 
   // Code review R9-02: when mail changed, the screen kept its own copy of a

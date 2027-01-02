@@ -1,8 +1,10 @@
 mod ai;
 mod app_icon;
+mod app_window;
 mod badge;
 mod codes;
 mod commands;
+mod conversation_windows;
 mod dock;
 mod email_events;
 mod email_menu;
@@ -82,6 +84,11 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::message_print,
             commands::message_search_document,
             commands::window_print,
+            conversation_windows::conversation_window_open,
+            conversation_windows::conversation_window_close,
+            conversation_windows::main_window_command,
+            conversation_windows::page_setting_share,
+            conversation_windows::page_settings_shared,
             commands::threads_set_read,
             commands::threads_set_archived,
             commands::threads_set_starred,
@@ -307,6 +314,9 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             MailtoEvent,
             ViewRequestEvent,
             MenuCommandEvent,
+            conversation_windows::MainWindowCommandEvent,
+            conversation_windows::PageSettingEvent,
+            conversation_windows::SettingsChangedEvent,
             notifications::NotificationOpenedEvent,
             trackpad::TrackpadEvent,
             email_menu::EmailMenuEvent,
@@ -382,7 +392,9 @@ pub fn run() {
     };
     app
         // Remembers the window's position, size and maximized/full-screen
-        // state between launches (Rust only: no web permission).
+        // state between launches (Rust only: no web permission). Only the
+        // main window's: a conversation's window doesn't open again by
+        // itself, and its name would stay in the file for good.
         .plugin(
             tauri_plugin_window_state::Builder::default()
                 .with_state_flags(
@@ -392,6 +404,7 @@ pub fn run() {
                         | tauri_plugin_window_state::StateFlags::FULLSCREEN,
                 )
                 .with_filename(mode.window_state_file())
+                .with_filter(|label| label == app_window::MAIN)
                 .build(),
         )
         // New-mail notifications, shown from Rust (no web permission).
@@ -403,6 +416,9 @@ pub fn run() {
         .manage(jump_list::ViewRequest::default())
         .manage(notifications::Opened::default())
         .manage(menu::MenuBar::default())
+        .manage(mode)
+        .manage(conversation_windows::PageSettings::default())
+        .manage(conversation_windows::LastOpened::default())
         .manage(ai::AiState::new())
         .manage(login_item::Offered(mode.is_normal()))
         // Closing the window can keep the app running (keep_running.rs).
@@ -411,6 +427,7 @@ pub fn run() {
                 license::came_back();
             }
             keep_running::on_window_event(window, event);
+            conversation_windows::on_window_event(window, event);
         })
         .register_uri_scheme_protocol(mail_core::mail::links::SCHEME, |ctx, request| {
             links::handle(ctx.app_handle(), &request)
@@ -472,12 +489,12 @@ pub fn run() {
                 Ok(opened) => opened,
                 Err(mail_core::db::cache::CacheError::Keychain(_)) => {
                     app.manage(startup::Startup::stopped(startup::StartupProblem::Keychain));
-                    open_window(app, mode)?;
+                    open_window(app)?;
                     return Ok(());
                 }
                 Err(mail_core::db::cache::CacheError::InUse) => {
                     app.manage(startup::Startup::stopped(startup::StartupProblem::InUse));
-                    open_window(app, mode)?;
+                    open_window(app)?;
                     return Ok(());
                 }
                 Err(mail_core::db::cache::CacheError::Other(e)) => return Err(e.into()),
@@ -649,8 +666,9 @@ pub fn run() {
             app.manage(updates::whats_new_start(updates_enabled, mode == mode::Mode::Demo, &db));
             app.manage(updates::UpdatesEnabled(updates_enabled));
             updates::watch(app.handle().clone());
+            conversation_windows::follow_mail(app.handle());
             sync_demo_changes(app.handle());
-            open_window(app, mode)?;
+            open_window(app)?;
             #[cfg(windows)]
             tray::follow(app.handle(), saved.keep_running);
             // AI apps reach the app through a socket in the normal data
@@ -686,16 +704,8 @@ pub fn run() {
             }
             // The Dock icon clicked with the window closed (keep_running.rs).
             #[cfg(target_os = "macos")]
-            if let tauri::RunEvent::Reopen {
-                has_visible_windows,
-                ..
-            } = event
-            {
-                if has_visible_windows {
-                    keep_running::keep_shown();
-                } else {
-                    keep_running::show_window(app);
-                }
+            if let tauri::RunEvent::Reopen { .. } = event {
+                keep_running::dock_clicked(app);
             }
             if let tauri::RunEvent::Exit = event {
                 ai::forget_unkept_summaries(app);
@@ -760,39 +770,9 @@ fn sync_demo_changes(app: &tauri::AppHandle) {
     }));
 }
 
-/// The main window, from the config file (where it isn't created by
-/// itself, so it opens after the state its first requests need). Outside
-/// the normal mode its web storage (saved settings, recent searches) is
-/// its own and gone when it quits.
-fn open_window(app: &tauri::App, mode: mode::Mode) -> tauri::Result<()> {
-    let config = app
-        .config()
-        .app
-        .windows
-        .iter()
-        .find(|w| w.label == "main")
-        .cloned()
-        .ok_or_else(|| tauri::Error::WindowNotFound)?;
-    // The dev server, in development only (`navigation::allowed`).
-    let dev_url = if tauri::is_dev() {
-        app.config().build.dev_url.clone()
-    } else {
-        None
-    };
-    tauri::WebviewWindowBuilder::from_config(app.handle(), &config)?
-        .incognito(!mode.is_normal())
-        .on_navigation(move |url| navigation::allowed(url, dev_url.as_ref()))
-        // A link in the What's new page (`target="_blank"`) opens in the
-        // browser. No window is ever opened for it.
-        .on_new_window(|url, _features| {
-            if navigation::open_in_browser(&url) {
-                if let Err(e) = open::that_detached(url.as_str()) {
-                    // Only the kind: the launcher's message names the link.
-                    eprintln!("could not open a link ({:?})", e.kind());
-                }
-            }
-            tauri::webview::NewWindowResponse::Deny
-        })
+/// The main window (`app_window`).
+fn open_window(app: &tauri::App) -> tauri::Result<()> {
+    app_window::builder(app.handle(), |_| {})?
         // The demo's scheduled mail counts from when the window is up.
         .on_page_load(|webview, payload| {
             if payload.event() == tauri::webview::PageLoadEvent::Finished {

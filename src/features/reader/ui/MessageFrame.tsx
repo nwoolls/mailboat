@@ -77,12 +77,15 @@ export function MessageFrame({
   messageId,
   headersKnown,
   onReportSpam,
+  readOnly = false,
 }: {
   messageId: MessageId;
   /** Whether its mailing-list headers have been read (`SuspicionBanner`). */
   headersKnown: boolean;
   /** Report spam in the warning above it (`SuspicionBanner`). */
   onReportSpam?: () => void;
+  /** Without what changes mail or the calendar (`ThreadReader`). */
+  readOnly?: boolean;
 }) {
   const qc = useQueryClient();
   const message = useOpenedMessage(messageId);
@@ -226,8 +229,9 @@ export function MessageFrame({
         messageId={m.messageId}
         headersKnown={headersKnown}
         onReportSpam={onReportSpam}
+        readOnly={readOnly}
       />
-      <InviteCard messageId={m.messageId} accountId={m.accountId} />
+      <InviteCard messageId={m.messageId} accountId={m.accountId} readOnly={readOnly} />
       {m.shipment && <ShipmentCard shipment={m.shipment} />}
       <TaskCards messageId={m.messageId} />
       <EventCards messageId={m.messageId} />

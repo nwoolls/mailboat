@@ -102,6 +102,9 @@ Newer features to try in the demo:
 - **Find in this conversation.** In the personal account, open "Lisbon in
   May?" and press `⌘F` (`Ctrl+F` on Windows and Linux). "tomas" finds Tomás
   in the open email and in a closed one, which opens when you step to it.
+- **A conversation in its own window.** Double-click one in the list, or press
+  `⌘O` (`Ctrl+O` on Windows and Linux). Start a reply in the main window, and
+  the conversation's window says where it is.
 - **Stacked toasts.** Send a reply, then archive four conversations with `e`
   within a few seconds. "Sending…" keeps its Undo, and the older toasts wait
   behind the top one until you point at them. `⌘Z` (`Ctrl+Z` on Windows and

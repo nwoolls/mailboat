@@ -73,6 +73,7 @@ export const SHORTCUTS: { group: string; keys: [string, string][] }[] = [
       ["Space", "Scroll down"],
       [accelLabel("Shift+Space"), "Scroll up"],
       ["n / p", "Next / previous email"],
+      [accelLabel("Cmd+O"), "Open the conversation in a new window"],
       [accelLabel("Cmd+F"), "Find in the open conversation"],
       [`${accelLabel("Cmd+G")} / ${accelLabel("Shift+Cmd+G")}`, "Next / previous match"],
     ],

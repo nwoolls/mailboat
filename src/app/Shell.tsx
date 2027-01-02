@@ -48,6 +48,7 @@ import {
 } from "../features/mailbox/ui/CategoryTabs";
 import { onlineManager, useQueryClient } from "@tanstack/react-query";
 import { IS_TAURI, isNotFound, unwrap } from "../platform/tauri/ipc";
+import { toThisWindow } from "../platform/tauri/thisWindow";
 import { indexAccounts, syncAttention } from "../features/accounts/model/accounts";
 import { Sidebar } from "../features/accounts/ui/Sidebar";
 import {
@@ -90,13 +91,11 @@ import {
   focusReader,
   inConversation,
   leaveReader,
-  pageReader,
-  stepEmail,
+  readingKey,
 } from "../features/reader/ui/readerKeys";
 import { stepFind } from "../features/reader/ui/useFind";
 import { isEditable } from "../shared/lib/editable";
 import { listenThenDrain } from "../shared/lib/listenThenDrain";
-import { watchPageSelection } from "../shared/lib/pageSelection";
 import {
   actionTargets,
   type Checked,
@@ -141,6 +140,8 @@ import { type ActionDone, useThreadAction } from "../features/mailbox/ui/useThre
 import { anchorBelow, Menu, type MenuAnchor, MenuItem, MenuSeparator } from "../shared/ui/Menu";
 import { MoreIcon } from "../shared/ui/icons";
 import { commandIcon } from "./commandIcons";
+import { usePageBasics } from "./usePageBasics";
+import { useDoubleClickOpens } from "./useDoubleClickOpens";
 import { newestUndo, runToast, showToast } from "../shared/lib/toast";
 import { Toasts } from "../shared/ui/Toasts";
 import {
@@ -182,11 +183,13 @@ import {
   conversationCommands,
   labelableRows,
   isCommandId,
+  isReplyCommand,
   MENU_BAR,
   menuBarSpecs,
   type MenuState,
   menuStates,
   moreMenu,
+  type ReplyCommandId,
 } from "../features/commands/model/commands";
 import { criteriaLikeThreads, senderToBlock } from "../features/rules/model/likeThis";
 import { BlockSenderDialog } from "../features/rules/ui/BlockSenderDialog";
@@ -349,55 +352,14 @@ function enterOpens(target: EventTarget | null): boolean {
   );
 }
 
-/**
- * A file dropped outside a composer does nothing. (With Tauri's own file
- * drop turned off so composers can take files, the web view would
- * otherwise open the file in place of the app.)
- *
- * While files are dragged over the window, the frames mail is shown in (an
- * email; a composer's signature and quoted message) let the pointer through
- * (`:root[data-file-drag]`), so the drag reaches what's under them: the
- * composer, which takes the files, or the page, which ignores them. A frame
- * runs no scripts, so nothing in it could see the drop, and the web view
- * opened the file in place of the whole app (owner, 2026-11-19: a PDF
- * dropped on a reply's signature). The drag sends `dragover` every few
- * dozen milliseconds, so a pause means it has left the window.
- */
-function useIgnoreStrayDrops() {
-  useEffect(() => {
-    const root = document.documentElement;
-    let timer = 0;
-    const done = () => {
-      window.clearTimeout(timer);
-      delete root.dataset.fileDrag;
-    };
-    const over = (e: DragEvent) => {
-      if (!e.dataTransfer?.types.includes("Files")) return;
-      e.preventDefault();
-      root.dataset.fileDrag = "";
-      window.clearTimeout(timer);
-      timer = window.setTimeout(done, FILE_DRAG_PAUSE_MS);
-    };
-    const drop = (e: DragEvent) => {
-      if (e.dataTransfer?.types.includes("Files")) e.preventDefault();
-      done();
-    };
-    window.addEventListener("dragenter", over, true);
-    window.addEventListener("dragover", over, true);
-    window.addEventListener("drop", drop, true);
-    window.addEventListener("dragend", done, true);
-    return () => {
-      done();
-      window.removeEventListener("dragenter", over, true);
-      window.removeEventListener("dragover", over, true);
-      window.removeEventListener("drop", drop, true);
-      window.removeEventListener("dragend", done, true);
-    };
-  }, []);
-}
-
-/** How long without a `dragover` before a file drag counts as gone. */
-const FILE_DRAG_PAUSE_MS = 400;
+/** A conversation in a window of its own (⌘O, or a double-click in the list). */
+const openInWindow = (threadId: ThreadId) =>
+  void unwrap(commands.conversationWindowOpen(threadId)).catch((e: unknown) =>
+    showToast({
+      tone: "error",
+      message: `Couldn’t open the window: ${e instanceof Error ? e.message : String(e)}`,
+    }),
+  );
 
 /** Send and archive: how long "Message sent" waits for the archive, to say both. */
 const ARCHIVE_WAIT_MS = 3000;
@@ -464,7 +426,7 @@ export function Shell() {
   useMailEvents();
   useUpdateEvents();
   useEffect(() => void restoreKeptDrafts(), []);
-  useIgnoreStrayDrops();
+  usePageBasics();
   const accountsQuery = useAccounts();
   const setup = useOAuthSetup();
   const onboardingProgress = onboarding.use();
@@ -1858,13 +1820,6 @@ export function Shell() {
         }),
     );
   }, [mailtoAccount, startFromMailto]);
-  // The right-click menu's "Translate selection" (macOS) is offered only
-  // over text selected in an email: Rust can't tell which frame WebKit's
-  // selection is in, so the page says whether it has one of its own.
-  useEffect(() => {
-    if (!IS_TAURI || !IS_MAC) return;
-    return watchPageSelection(document, (selected) => void commands.pageSelectionSet(selected));
-  }, []);
   // A clicked new-mail notification opens its conversation, as in Mail:
   // in the list if it's there, otherwise from the Inbox (Settings, if
   // open, makes way): All Inboxes, or its account's own if All accounts
@@ -2084,6 +2039,8 @@ export function Shell() {
   });
   const allCommands = [...conversationList, ...appList];
 
+  const rowClicked = useDoubleClickOpens(openInWindow);
+
   /** Find in this conversation (⌘F), which has to be showing. */
   const openFind = (threadId: ThreadId) => {
     if (threadId !== selectedId) {
@@ -2092,6 +2049,20 @@ export function Shell() {
     }
     setReaderOpen(true);
     setFinding((f) => ({ threadId, run: (f?.run ?? 0) + 1 }));
+  };
+
+  /** Starts a reply in the open conversation. */
+  const startReplying = (id: ReplyCommandId, threadId: ThreadId, trash = inTrashView) => {
+    if (id === "replyAi") {
+      // As the reader's Reply with AI button: a plain Reply with the
+      // writing assistant open, its chips started while it loads.
+      openAssistantForNextReply(threadId);
+      prefetchIdeas(threadId, ai.writingProvider, {
+        inTrashView: trash,
+        kept: replyKeptIn(threadId)?.draft,
+      });
+    }
+    void compose.startReply(id === "replyAi" ? "reply" : id, threadId, { inTrashView: trash });
   };
 
   /**
@@ -2122,16 +2093,7 @@ export function Shell() {
           requestSummary(row.id);
           return;
         }
-        if (id === "replyAi") {
-          // As the reader's Reply with AI button: a plain Reply with the
-          // writing assistant open, its chips started while it loads.
-          openAssistantForNextReply(row.id);
-          prefetchIdeas(row.id, ai.writingProvider, {
-            inTrashView,
-            kept: replyKeptIn(row.id)?.draft,
-          });
-        }
-        void compose.startReply(id === "replyAi" ? "reply" : id, row.id, { inTrashView });
+        startReplying(id, row.id);
         return;
       }
       case "sendAgain":
@@ -2206,6 +2168,9 @@ export function Shell() {
         return;
       case "find":
         if (ids[0] !== undefined) openFind(ids[0]);
+        return;
+      case "openWindow":
+        if (ids[0] !== undefined) openInWindow(ids[0]);
         return;
       case "original":
         setOriginalFor(ids[0] === undefined ? null : { threadId: ids[0] });
@@ -2292,6 +2257,10 @@ export function Shell() {
   // their names and on/off states. Its clicks come back as events.
   const runRef = useRef(runCommand);
   const findShownRef = useRef(() => {});
+  // Reply, Reply all, Forward or Reply with AI, pressed in a conversation's
+  // own window: it's written here, in the conversation, which opens from
+  // whatever is showing.
+  const answerRef = useRef<(command: string, threadId: ThreadId) => void>(() => {});
   const commandsRef = useRef(allCommands);
   useEffect(() => {
     runRef.current = runCommand;
@@ -2301,6 +2270,17 @@ export function Shell() {
       else runCommand("find");
     };
     commandsRef.current = allCommands;
+    answerRef.current = (command, threadId) => {
+      if (document.querySelector("dialog[open]")) return;
+      if (!isReplyCommand(command)) return;
+      setSettings(null);
+      setSubscriptions(null);
+      setChecked(NONE);
+      setSelectedId(threadId);
+      setReaderOpen(true);
+      // As its window shows it, whatever view this one is on.
+      startReplying(command, threadId, false);
+    };
   });
   const menuStatesKey = JSON.stringify(menuStates(allCommands));
   // The commands it was built with: one that comes or goes (Create a task,
@@ -2319,14 +2299,26 @@ export function Shell() {
   }, [menuStatesKey]);
   useEffect(() => {
     if (!IS_TAURI) return;
-    const unlisten = events.menuCommandEvent.listen((e) => {
+    const run = (command: string) => {
       // The menu bar stays on while a dialog asks something, and its
       // shortcuts don't pass through the page: they'd act on the mail behind.
       if (document.querySelector("dialog[open]")) return;
-      if (isCommandId(e.payload)) runRef.current(e.payload);
-    });
-    return () => void unlisten.then((fn) => fn());
-  }, [runRef]);
+      if (isCommandId(command)) runRef.current(command);
+    };
+    const unlisteners = [
+      toThisWindow(events.menuCommandEvent).listen((e) => run(e.payload)),
+      // From a conversation's own window, which brought this one forward.
+      toThisWindow(events.mainWindowCommandEvent).listen(({ payload }) => {
+        const { command, threadId } = payload;
+        if (threadId !== null) answerRef.current(command, threadId);
+        else if (command === "settings") openSettings();
+        else run(command);
+      }),
+    ];
+    return () => {
+      for (const u of unlisteners) void u.then((fn) => fn());
+    };
+  }, [runRef, answerRef, openSettings]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -2640,22 +2632,8 @@ export function Shell() {
         e.preventDefault();
         return;
       }
-      // Space / ⇧Space: the open email a screenful down or up (not on a
-      // focused button, which Space presses).
-      if (
-        plain &&
-        e.key === " " &&
-        previewing &&
-        !(e.target instanceof Element && e.target.closest("button, a"))
-      ) {
-        if (pageReader(e.shiftKey ? -1 : 1)) e.preventDefault();
-        return;
-      }
-      // n / p: the next or previous email in the open conversation.
-      if (plain && !e.shiftKey && (e.key === "n" || e.key === "p") && previewing) {
-        if (stepEmail(e.key === "n" ? "next" : "prev")) e.preventDefault();
-        return;
-      }
+      // Space and n / p go through the open conversation.
+      if (previewing && readingKey(e)) return;
       // ⇧↓ / ⇧↑: pick the rows from the selected one to here, as in Mail.
       const grow = rangeKeyFor(e, isEditable(e.target));
       if (grow) {
@@ -3157,6 +3135,7 @@ export function Shell() {
                       void resumeThreadDraft(id);
                       return;
                     }
+                    rowClicked(id);
                     setSelectedId(id);
                     // Clicking the open conversation again also brings it back.
                     setReaderOpen(true);
@@ -3487,7 +3466,7 @@ export function Shell() {
             const line =
               (c.id === "archive" && list[0]?.enabled) ||
               c.id === "filterLike" ||
-              c.id === "original";
+              c.id === "openWindow";
             return (
               <Fragment key={c.id}>
                 {line && <MenuSeparator />}

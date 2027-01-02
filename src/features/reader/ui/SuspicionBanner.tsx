@@ -13,12 +13,15 @@ export function SuspicionBanner({
   messageId,
   headersKnown,
   onReportSpam,
+  readOnly,
 }: {
   messageId: MessageId;
   /** Until its mailing-list headers are read, an email's links aren't judged. */
   headersKnown: boolean;
   /** None while the next conversation loads and this one is on its way out. */
   onReportSpam?: () => void;
+  /** Only the warning: nothing to press. */
+  readOnly: boolean;
 }) {
   const { data: suspicion, isLoading } = useSuspicion(messageId, headersKnown);
   const dismiss = useDismissSuspicion(messageId);
@@ -45,34 +48,38 @@ export function SuspicionBanner({
       <span className="selectable min-w-0 flex-1 [overflow-wrap:anywhere]">
         <Words suspicion={suspicion} />
       </span>
-      <button
-        type="button"
-        className="shrink-0 text-accent hover:underline"
-        disabled={!onReportSpam}
-        onClick={onReportSpam}
-      >
-        Report spam
-      </button>
-      <button
-        type="button"
-        className="shrink-0 text-content/55 hover:text-content hover:underline"
-        onClick={() =>
-          void set(true).then(
-            () =>
-              showToast({
-                message: "Warning dismissed",
-                action: {
-                  label: "Undo",
-                  undo: true,
-                  run: () => void set(false).catch(() => {}),
-                },
-              }),
-            () => {},
-          )
-        }
-      >
-        Dismiss
-      </button>
+      {!readOnly && (
+        <>
+          <button
+            type="button"
+            className="shrink-0 text-accent hover:underline"
+            disabled={!onReportSpam}
+            onClick={onReportSpam}
+          >
+            Report spam
+          </button>
+          <button
+            type="button"
+            className="shrink-0 text-content/55 hover:text-content hover:underline"
+            onClick={() =>
+              void set(true).then(
+                () =>
+                  showToast({
+                    message: "Warning dismissed",
+                    action: {
+                      label: "Undo",
+                      undo: true,
+                      run: () => void set(false).catch(() => {}),
+                    },
+                  }),
+                () => {},
+              )
+            }
+          >
+            Dismiss
+          </button>
+        </>
+      )}
     </div>
   );
 }
