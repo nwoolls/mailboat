@@ -13,8 +13,8 @@ How the owner and the writing agent use it:
   from one branch to the next.
 - The writing agent says how many reviewers the branch needs: two by
   default, one or none when the risk is low ("Pull requests" in `AGENTS.md`
-  says when). The owner decides, and runs that many reviewers, if any. Each
-  returns one Markdown block.
+  says when). When the prompt is handed over, the owner decides, and runs
+  that many reviewers, if any. Each returns one Markdown block.
 - Always hand over the "How to report" section word for word, even in a lean
   prompt for a small change. A shortened version ("return one Markdown
   block") let a reviewer answer with loose headings and several fences, which
@@ -41,16 +41,18 @@ How the owner and the writing agent use it:
 
 ## Running the reviewers yourself
 
-The writing agent can run the reviewers through the `codex` and `grok`
-command-line tools, so the owner doesn't have to copy prompts and reviews
-(owner, 2026-12-30). The owner approves each run first: how many reviewers,
-and which models. A retry or another round needs a new OK.
+The writing agent runs the reviewers through the `codex` and `grok`
+command-line tools when they are installed, so the owner doesn't have to copy
+prompts and reviews (owner, 2026-12-30). A branch's first review round needs
+no OK, with one reviewer or two: the writing agent tells the owner how many
+it is running, which models and why (owner, 2027-01-01). A retry, another
+round or skipping the review still needs an OK.
 
-Which reviewers to suggest (owner, 2026-12-31):
+Which reviewers to use (owner, 2026-12-31):
 
 - When the change calls for two: Grok, and Codex at medium effort.
 - A small, well-tested change: Grok alone, or Codex at medium effort.
-- Codex at high effort uses much more of the plan's allowance. Suggest it
+- Codex at high effort uses much more of the plan's allowance. Use it
   only when the change needs it, such as one to sign-in, stored data, or
   sending and deleting mail, and say why.
 
